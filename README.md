@@ -49,6 +49,13 @@ setup_firewall_ADMIN.bat        & rem once, as Administrator
 start_server.bat                & rem or install_autostart_ADMIN.bat to start at boot
 update_server.bat               & rem later: stop, git pull, then start again
 ```
+Or from the Mac: `scripts/deploy.sh` (push + pull/restart on the PC over SSH; needs OpenSSH Server
+on the PC, an `onhm-pc` host in `~/.ssh/config` and the autostart task). `--logs` follows the PC log.
+
+**Admin tools on the PC server** (character editor, item spawner, vanities, bag):
+`http://192.168.0.26:8081/admin/items`, `/admin/character`, `/admin/guide`, reachable from any device
+on the home network (private-profile firewall only, no password). Settings added to
+`config.windows.json` are merged into the PC's `config.json` on every start.
 First start copies `server/config.windows.json` to `server/config.json` and
 `server/data/ocserver.seed.sqlite3` to `server/data/ocserver.sqlite3`. Both copies stay local
 (gitignored), so pulling new code never touches the live character DB.

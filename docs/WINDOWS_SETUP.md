@@ -45,7 +45,7 @@ reference/                  reverse-engineering notes from the Mac: decompiled C
 9. Install **`testing-192.168.0.26.ipa`** on the phone with Sideloadly (same as before). The old
    `testing.ipa` points at the Mac (`192.168.0.215`) and won't reach this laptop.
 
-Admin item spawner: `http://127.0.0.1:8080/admin/items` (on this PC only, by design).
+Admin tools (items, vanities, character editor): `http://192.168.0.26:8081/admin/items`, from this PC or any device on the home network.
 
 ## Part 2: for Codex
 

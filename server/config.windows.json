@@ -21,5 +21,7 @@
   "auth_bind_host": "192.168.0.26",
   "gameplay_enabled": true,
   "gameplay_spawn_radius": 120.0,
-  "gameplay_max_creatures": 12
+  "gameplay_max_creatures": 12,
+  "admin_bind_host": "192.168.0.26",
+  "admin_port": 8081
 }
