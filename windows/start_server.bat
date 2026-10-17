@@ -1,7 +1,7 @@
 @echo off
 rem Starts the ONHM local server (world TCP 7011 + auth/admin HTTP 8080).
 rem The phone app is hard-wired to 192.168.0.26 - this PC must have 192.168.0.26.
-rem Admin tools (character editor, items, vanities): http://192.168.0.26:8081/admin/items
+rem Admin tools (character editor, items, vanities): http://192.168.0.26:8090/admin/items
 rem First run seeds config.json and the DB from the committed templates; both are then
 rem local to this PC (git ignores them), so a git pull never overwrites your character.
 cd /d "%~dp0..\server"
