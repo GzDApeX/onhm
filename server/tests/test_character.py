@@ -76,6 +76,16 @@ class RecordShapeTests(unittest.TestCase):
             self.assertEqual(got[off], value)
         self.assertEqual(got[0xEC], 0)  # bit 0 would clear the helmet field
 
+    def test_record_sends_race_body_display_id(self):
+        # Field 6 picks the body; 0 makes the client fall back to Human (ReloadPlayerModel).
+        for race, gender, display in ((2, 0, 1686), (1, 0, 1688), (0, 1, 1685), (7, 1, 2619)):
+            c = character.Character(guid=1, name="A", race=race, gender=gender)
+            r = PacketReader(character.serialize_list_record(c))
+            r.u64(); r.str16()
+            b1 = [r.u32() for _ in range(character.RECORD_U32_BLOCK1)]
+            self.assertEqual(b1[4], display)
+        self.assertEqual(character.player_display_id(9, 0), 0)
+
     def test_parse_create_request(self):
         payload = (PacketWriter().str16("Zed").u8(4).u8(5).u16(9)
                    .u8(1).u8(2).u8(3).u8(4).u8(5).bytes())

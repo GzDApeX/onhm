@@ -223,6 +223,7 @@ class WorldSession:
             hp = 100  # [U] placeholder until stats are modelled
             fields = {character.F_LEVEL: r["level"], character.F_GENDER: r["gender"],
                       character.F_RACE: r["race"], character.F_CLASS: r["class"],
+                      character.F_DISPLAY_ID: character.player_display_id(r["race"], r["gender"]),
                       character.F_MONEY: r["money"],
                       character.F_HP: hp, character.F_MAX_HP: hp,
                       # [I] typical walk/run speeds; 0 means the hero cannot move.

@@ -49,6 +49,17 @@ F_MONEY = 59
 # [C] Creature::UpdateDisplay @0x100105094 reads m_values+0x18 (field 6),
 # stores it at +0x6d8, then LoadModelsAndAnimations @0x100102be4 looks up CreatureDisplayInfo.
 F_DISPLAY_ID = 6
+# [C] Player::ReloadPlayerModel @0x1001313e0 also builds the player body from field 6. When that
+# CreatureDisplayInfo lookup fails (e.g. 0) it falls back to CharacterRace row 0 (Human), column
+# 3 + gender, so every player rendered as a human male. [C data] character_race.tbl
+# (race -> (col 3 male, col 4 female) display ids):
+RACE_DISPLAY_IDS = {0: (1684, 1685), 1: (1688, 1689), 2: (1686, 1687), 3: (1690, 1691),
+                    7: (2566, 2619)}
+
+
+def player_display_id(race: int, gender: int) -> int:
+    pair = RACE_DISPLAY_IDS.get(race)
+    return pair[gender] if pair and gender in (0, 1) else 0
 # Appearance: ChangeOutward::InitCurrentAndNewHeroAppear @0x1000ddaec reads the hero's look from
 # fields 5, 4, 34, 35, 36, 37, 79; the 0x47 create request carries 5 appearance bytes from the
 # appearance dialog (+0x314..+0x324). Mapped in order to fields 34,35,36,37,79.            [I]
@@ -108,6 +119,7 @@ def serialize_list_record(c: Character) -> bytes:
     b1[1] = c.level      # field 3
     b1[2] = c.race       # field 5
     b1[3] = c.klass      # field 33
+    b1[4] = player_display_id(c.race, c.gender)  # field 6: body model
     for i, v in enumerate(c.appearance[:5]):  # fields 34,35,36,37,79 (b1 slots 5..9)
         b1[5 + i] = v
     b1[10] = c.map_id    # object map id
