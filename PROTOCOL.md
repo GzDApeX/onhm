@@ -179,9 +179,8 @@ verified against the real client (no local parser for a character record). Imple
 u32 count
 count × ( u64 guid
           str16 name
-          f32
-          u32 ×11          # [U] slot meanings; server guesses level,race,class,gender,map in [0..4]
-          f32 ×2
+          u32 ×11          # [C] fields 4 gender, 3 level, 5 race, 33 class, 6, 34-37, 79, then map
+          f32 ×3           # [C] position x,y,z -> vt+0x68 setter (no f32 before block 1)
           u32 ×19          # [U]
           u32 ×6           # VIP sub-block, Player::LoadFromVipInfoPacket 0x10013286c [U]
           u32 ×4 )         # [U]

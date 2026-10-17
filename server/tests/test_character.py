@@ -22,17 +22,35 @@ class RecordShapeTests(unittest.TestCase):
         self.assertEqual(r.u32(), 1)                 # count
         self.assertEqual(r.u64(), (0x20A << 32) | c.guid)  # player guid (type 0x20a in hi)
         self.assertEqual(r.str16(), "Hero")          # name
-        self.assertEqual(r.f32(), 0.0)
         block1 = [r.u32() for _ in range(character.RECORD_U32_BLOCK1)]
         # fields 4 (gender), 3 (level), 5 (race), 33 (class) ... then object map id
         self.assertEqual(block1[:4], [1, 7, 2, 3])
         self.assertEqual(block1[5:10], [2, 11, 5, 6, 1])  # appearance -> fields 34..37, 79
         self.assertEqual(block1[10], 5)
-        r.f32(); r.f32()
+        self.assertEqual([r.f32() for _ in range(3)], [0.0, 0.0, 0.0])  # position x, y, z
         for _ in range(character.RECORD_U32_BLOCK2 + character.RECORD_VIP_U32 + character.RECORD_U32_TAIL):
             r.u32()
         self.assertEqual(r.u32(), 0)                 # trailing rename flag
         self.assertEqual(r.remaining(), 0)           # consumed exactly
+
+    def test_second_record_starts_where_client_reader_ends(self):
+        # Client reader per record: u64 guid, str16 name, u32 x11, f32 x3, u32 x19, VIP u32 x6,
+        # u32 x4 (Player::LoadFromCharacterListPacket @0x100131f50). Walk two records that way.
+        chars = [character.Character(guid=1, name="SoReZ", race=2, klass=2, level=70),
+                 character.Character(guid=2, name="GM_Arch", race=1, klass=3, level=1)]
+        r = PacketReader(character.build_character_list(chars))
+        self.assertEqual(r.u32(), 2)
+        for c in chars:
+            self.assertEqual(r.u64(), (0x20A << 32) | c.guid)
+            self.assertEqual(r.str16(), c.name)
+            b1 = [r.u32() for _ in range(character.RECORD_U32_BLOCK1)]
+            self.assertEqual(b1[:4], [c.gender, c.level, c.race, c.klass])
+            for _ in range(3):
+                r.f32()
+            for _ in range(character.RECORD_U32_BLOCK2 + character.RECORD_VIP_U32 + character.RECORD_U32_TAIL):
+                r.u32()
+        self.assertEqual(r.u32(), 0)
+        self.assertEqual(r.remaining(), 0)
 
     def test_parse_create_request(self):
         payload = (PacketWriter().str16("Zed").u8(4).u8(5).u16(9)

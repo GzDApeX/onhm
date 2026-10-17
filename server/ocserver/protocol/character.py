@@ -90,7 +90,6 @@ def serialize_list_record(c: Character) -> bytes:
     documented guess ([U]) — enough to not overrun the client's reader, pending verification.
     """
     w = PacketWriter().u64(wire_guid(c.guid)).str16(c.name)
-    w.f32(0.0)
     b1 = [0] * RECORD_U32_BLOCK1
     # Block 1 lands in update fields 4,3,5,33,6,34,35,36,37,79 then LocatableObject+0x1c4 (map),
     # per the store order in Player::LoadFromCharacterListPacket @0x100131f50.            [C]
@@ -103,7 +102,11 @@ def serialize_list_record(c: Character) -> bytes:
     b1[10] = c.map_id    # object map id
     for v in b1:
         w.u32(v)
-    w.f32(0.0).f32(0.0)
+    # [C] Block 1 starts right after the name; the 3 floats follow it and go to the position
+    # setter (vt+0x68, as in CharacterLoginResp) @0x1001322c4..0x10013230c. A leading f32 here
+    # shifted every field by one (race read from level: SoReZ showed as race 70, and a level-1
+    # character crashed character select).
+    w.f32(0.0).f32(0.0).f32(0.0)
     for _ in range(RECORD_U32_BLOCK2):
         w.u32(0)
     for _ in range(RECORD_VIP_U32):      # VIP sub-block
