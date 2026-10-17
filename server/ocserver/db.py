@@ -1,0 +1,289 @@
+"""SQLite persistence. Schema is versioned with PRAGMA user_version.
+
+One connection is shared by the asyncio world server and the threaded HTTP auth handlers, so the
+connection is opened with check_same_thread=False and every access is serialized with a lock.
+"""
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+SCHEMA = [
+    # v1
+    """
+    CREATE TABLE accounts (
+        id            INTEGER PRIMARY KEY,
+        name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        token         TEXT,
+        level         INTEGER NOT NULL DEFAULT 0,
+        created_at    INTEGER NOT NULL,
+        last_login_at INTEGER
+    );
+    CREATE TABLE characters (
+        guid        INTEGER PRIMARY KEY,
+        account_id  INTEGER NOT NULL REFERENCES accounts(id),
+        name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        race        INTEGER NOT NULL,
+        class       INTEGER NOT NULL,
+        gender      INTEGER NOT NULL,
+        level       INTEGER NOT NULL DEFAULT 1,
+        map_id      INTEGER NOT NULL DEFAULT 0,
+        x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0, z REAL NOT NULL DEFAULT 0,
+        appearance  BLOB,
+        created_at  INTEGER NOT NULL,
+        deleted     INTEGER NOT NULL DEFAULT 0
+    );
+    """,
+    # v2: unique slots and serial allocation survive relog/restart.
+    """
+    CREATE TABLE items (
+        guid INTEGER PRIMARY KEY, character_guid INTEGER NOT NULL REFERENCES characters(guid),
+        entry_id INTEGER NOT NULL, count INTEGER NOT NULL CHECK(count > 0),
+        slot INTEGER NOT NULL, created_at INTEGER NOT NULL,
+        UNIQUE(character_guid, slot)
+    );
+    CREATE TABLE item_serial (id INTEGER PRIMARY KEY CHECK(id = 1), value INTEGER NOT NULL);
+    INSERT INTO item_serial VALUES (1, 0);
+    """,
+    # v3: primary currency balance (Hero::GetMoney(0), field 59).
+    "ALTER TABLE characters ADD COLUMN money INTEGER NOT NULL DEFAULT 0;",
+    # v4: learned spells and action-bar bindings, replayed through confirmed SpellInit.
+    """
+    CREATE TABLE character_spells (
+        character_guid INTEGER NOT NULL REFERENCES characters(guid),
+        spell_id INTEGER NOT NULL, class_id INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(character_guid, spell_id)
+    );
+    CREATE TABLE character_actions (
+        character_guid INTEGER NOT NULL REFERENCES characters(guid), slot INTEGER NOT NULL,
+        entry INTEGER NOT NULL, kind INTEGER NOT NULL, extra INTEGER NOT NULL,
+        PRIMARY KEY(character_guid, slot)
+    );
+    """,
+
+]
+
+
+class Database:
+    def __init__(self, path: str):
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self._lock = threading.RLock()
+        self._migrate()
+
+    def _migrate(self):
+        with self._lock:
+            version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+            for i, script in enumerate(SCHEMA[version:], start=version + 1):
+                self.conn.executescript(script)
+                self.conn.execute(f"PRAGMA user_version = {i}")
+            self.conn.commit()
+
+    def get_account(self, name: str):
+        with self._lock:
+            return self.conn.execute("SELECT * FROM accounts WHERE name = ?", (name,)).fetchone()
+
+    def create_account(self, name: str, token: str | None = None, level: int = 0):
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO accounts (name, token, level, created_at) VALUES (?, ?, ?, ?)",
+                (name, token, level, int(time.time())))
+            self.conn.commit()
+            return self.get_account(name)
+
+    def upsert_account_token(self, name: str, token: str, level: int = 0):
+        """Create the account if new, else just refresh its token. Used by the auth server so a
+        later world-server Logon with this token is accepted even when accept_any_token is off."""
+        with self._lock:
+            row = self.get_account(name)
+            if row is None:
+                return self.create_account(name, token, level)
+            self.conn.execute("UPDATE accounts SET token = ? WHERE id = ?", (token, row["id"]))
+            self.conn.commit()
+            return self.get_account(name)
+
+    def touch_login(self, account_id: int):
+        with self._lock:
+            self.conn.execute("UPDATE accounts SET last_login_at = ? WHERE id = ?",
+                              (int(time.time()), account_id))
+            self.conn.commit()
+
+    def list_characters(self, account_id: int):
+        with self._lock:
+            return self.conn.execute(
+                "SELECT * FROM characters WHERE account_id = ? AND deleted = 0 ORDER BY guid",
+                (account_id,)).fetchall()
+
+    def get_character(self, guid: int):
+        with self._lock:
+            return self.conn.execute("SELECT * FROM characters WHERE guid = ?", (guid,)).fetchone()
+
+    def create_character(self, account_id: int, name: str, race: int, klass: int,
+                         gender: int = 0, appearance: bytes = b"") -> "sqlite3.Row":
+        with self._lock:
+            cur = self.conn.execute(
+                "INSERT INTO characters (account_id, name, race, class, gender, level, "
+                "map_id, appearance, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)",
+                (account_id, name, race, klass, gender, appearance, int(time.time())))
+            self.conn.commit()
+            return self.conn.execute("SELECT * FROM characters WHERE guid = ?",
+                                     (cur.lastrowid,)).fetchone()
+
+    def admin_characters(self):
+        with self._lock:
+            return self.conn.execute(
+                "SELECT c.*, a.name AS account FROM characters c JOIN accounts a "
+                "ON a.id = c.account_id WHERE c.deleted = 0 ORDER BY c.guid").fetchall()
+
+    def update_character(self, guid, changes):
+        """Apply already validated editor fields in one transaction."""
+        allowed = {'level', 'race', 'class', 'gender', 'appearance', 'money'}
+        if not changes or not set(changes) <= allowed:
+            raise ValueError('unsupported character changes')
+        columns = list(changes)
+        assignments = ', '.join('"' + key + '" = ?' for key in columns)
+        with self._lock, self.conn:
+            self.conn.execute('UPDATE characters SET ' + assignments +
+                              ' WHERE guid = ? AND deleted = 0',
+                              [changes[key] for key in columns] + [guid])
+
+    def set_character_level(self, guid: int, level: int):
+        with self._lock:
+            self.conn.execute("UPDATE characters SET level = ? WHERE guid = ?", (level, guid))
+            self.conn.commit()
+
+    def delete_character(self, guid: int, account_id: int) -> bool:
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE characters SET deleted = 1 WHERE guid = ? AND account_id = ?",
+                (guid, account_id))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def find_character(self, identifier):
+        with self._lock:
+            if type(identifier) is int:
+                return self.conn.execute(
+                    "SELECT * FROM characters WHERE guid = ? AND deleted = 0",
+                    (identifier,)).fetchone()
+            return self.conn.execute(
+                "SELECT * FROM characters WHERE name = ? AND deleted = 0",
+                (identifier,)).fetchone()
+
+    def list_items(self, character_guid):
+        with self._lock:
+            return self.conn.execute(
+                "SELECT * FROM items WHERE character_guid = ? ORDER BY slot",
+                (character_guid,)).fetchall()
+
+    def next_free_slot(self, character_guid):
+        from .protocol.item import BAG_START, BAG_END
+        with self._lock:
+            used = {r["slot"] for r in self.list_items(character_guid)}
+            return next((s for s in range(BAG_START, BAG_END) if s not in used), None)
+
+    def add_item(self, character_guid, entry_id, count=1):
+        """Atomically reserve a bag slot and globally unique high-word-4 guid."""
+        if type(entry_id) is not int or not 0 < entry_id <= 0xffffffff:
+            raise ValueError("invalid item entry")
+        if type(count) is not int or not 0 < count <= 0xffffffff:
+            raise ValueError("invalid item count")
+        with self._lock:
+            try:
+                self.conn.execute("BEGIN IMMEDIATE")
+                if self.find_character(character_guid) is None:
+                    raise ValueError("unknown character")
+                slot = self.next_free_slot(character_guid)
+                if slot is None:
+                    raise OverflowError("bag is full")
+                serial = self.conn.execute("SELECT value FROM item_serial WHERE id = 1").fetchone()[0] + 1
+                if serial > 0xffffffff:
+                    raise OverflowError("item serial space exhausted")
+                guid = (4 << 32) | serial
+                self.conn.execute("UPDATE item_serial SET value = ? WHERE id = 1", (serial,))
+                self.conn.execute("INSERT INTO items VALUES (?, ?, ?, ?, ?, ?)",
+                                  (guid, character_guid, entry_id, count, slot, int(time.time())))
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+            return self.conn.execute("SELECT * FROM items WHERE guid = ?", (guid,)).fetchone()
+
+    def delete_bag_item(self, character_guid, guid, slot, count):
+        """Atomically delete a whole/partial stack; reject stale guid/slot and equipped items."""
+        from .protocol.item import BAG_START, BAG_END
+        if type(count) is not int or count <= 0 or not BAG_START <= slot < BAG_END:
+            raise ValueError('positive count and a bag slot required')
+        with self._lock:
+            try:
+                self.conn.execute('BEGIN IMMEDIATE')
+                row = self.conn.execute(
+                    'SELECT * FROM items WHERE guid=? AND character_guid=? AND slot=?',
+                    (guid, character_guid, slot)).fetchone()
+                if row is None:
+                    raise ValueError('item no longer occupies that bag slot')
+                if count > row['count']:
+                    raise ValueError('delete count exceeds the stack')
+                remaining = row['count'] - count
+                if remaining:
+                    self.conn.execute('UPDATE items SET count=? WHERE guid=?', (remaining, guid))
+                else:
+                    self.conn.execute('DELETE FROM items WHERE guid=?', (guid,))
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+            return remaining
+
+    def move_item(self, character_guid, item_guid, dst_slot):
+        """Move an item to dst_slot, swapping with whatever is there. Returns the swapped item's
+        guid (or None). UNIQUE(character, slot) is respected via a temporary slot."""
+        with self._lock:
+            try:
+                self.conn.execute("BEGIN IMMEDIATE")
+                row = self.conn.execute(
+                    "SELECT * FROM items WHERE guid = ? AND character_guid = ?",
+                    (item_guid, character_guid)).fetchone()
+                if row is None:
+                    raise ValueError("unknown item")
+                other = self.conn.execute(
+                    "SELECT * FROM items WHERE character_guid = ? AND slot = ?",
+                    (character_guid, dst_slot)).fetchone()
+                src_slot = row["slot"]
+                self.conn.execute("UPDATE items SET slot = -1 WHERE guid = ?", (item_guid,))
+                if other is not None:
+                    self.conn.execute("UPDATE items SET slot = ? WHERE guid = ?",
+                                      (src_slot, other["guid"]))
+                self.conn.execute("UPDATE items SET slot = ? WHERE guid = ?", (dst_slot, item_guid))
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+            return None if other is None else other["guid"]
+
+    def learn_spell(self, guid, spell_id, class_id=0):
+        with self._lock, self.conn:
+            self.conn.execute('INSERT OR IGNORE INTO character_spells VALUES(?,?,?)', (guid, spell_id, class_id))
+
+    def character_spells(self, guid, class_id):
+        with self._lock:
+            return [r[0] for r in self.conn.execute(
+                'SELECT spell_id FROM character_spells WHERE character_guid=? AND class_id IN (0,?) ORDER BY spell_id',
+                (guid, class_id))]
+
+    def character_actions(self, guid):
+        with self._lock:
+            return {r['slot']: (r['entry'], r['kind'], r['extra']) for r in self.conn.execute(
+                'SELECT * FROM character_actions WHERE character_guid=?', (guid,))}
+
+    def set_character_action(self, guid, slot, entry, kind, extra):
+        with self._lock, self.conn:
+            self.conn.execute('INSERT OR REPLACE INTO character_actions VALUES(?,?,?,?,?)',
+                              (guid, slot, entry, kind, extra))
+
+    def close(self):
+        with self._lock:
+            self.conn.close()

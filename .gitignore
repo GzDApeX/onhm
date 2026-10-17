@@ -1,0 +1,22 @@
+# Large / machine-local artifacts (kept on the Mac SSD, not in git)
+build/
+dist/
+ipa_extract/
+re/bin/
+re/ghidra_proj/
+.venv*/
+logs_*.txt
+logs_*.out
+*.ipa
+*.zip
+
+# Per-machine runtime state (seeded from the committed templates on first run)
+server/config.json
+server/data/ocserver.sqlite3
+server/data/ocserver.sqlite3-*
+server/logs/
+windows/logs_server.out
+
+__pycache__/
+*.pyc
+.DS_Store

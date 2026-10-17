@@ -1,0 +1,124 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+
+from ocserver.config import Config
+from ocserver.db import Database
+from ocserver.gameserver import WorldServer
+from ocserver.protocol import character, messages as msg
+from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder
+from ocserver.protocol.packet import PacketReader, PacketWriter
+
+from test_protocol import sample_logon
+
+
+class RecordShapeTests(unittest.TestCase):
+    def test_list_record_roundtrips_shape(self):
+        c = character.Character(guid=0x55667788, name="Hero", race=2, klass=3,
+                                gender=1, level=7, map_id=5, appearance=bytes([2, 11, 5, 6, 1]))
+        blob = character.build_character_list([c])
+        r = PacketReader(blob)
+        self.assertEqual(r.u32(), 1)                 # count
+        self.assertEqual(r.u64(), (0x20A << 32) | c.guid)  # player guid (type 0x20a in hi)
+        self.assertEqual(r.str16(), "Hero")          # name
+        self.assertEqual(r.f32(), 0.0)
+        block1 = [r.u32() for _ in range(character.RECORD_U32_BLOCK1)]
+        # fields 4 (gender), 3 (level), 5 (race), 33 (class) ... then object map id
+        self.assertEqual(block1[:4], [1, 7, 2, 3])
+        self.assertEqual(block1[5:10], [2, 11, 5, 6, 1])  # appearance -> fields 34..37, 79
+        self.assertEqual(block1[10], 5)
+        r.f32(); r.f32()
+        for _ in range(character.RECORD_U32_BLOCK2 + character.RECORD_VIP_U32 + character.RECORD_U32_TAIL):
+            r.u32()
+        self.assertEqual(r.u32(), 0)                 # trailing rename flag
+        self.assertEqual(r.remaining(), 0)           # consumed exactly
+
+    def test_parse_create_request(self):
+        payload = (PacketWriter().str16("Zed").u8(4).u8(5).u16(9)
+                   .u8(1).u8(2).u8(3).u8(4).u8(5).bytes())
+        req = character.parse_create_request(payload)
+        self.assertEqual(req["name"], "Zed")
+        # u8 class, u8 gender, u16 race (DlgInputName::RequestCreate @0x100239af0)
+        self.assertEqual((req["klass"], req["gender"], req["race"]), (4, 5, 9))
+        self.assertEqual(req["appearance"], [1, 2, 3, 4, 5])
+
+    def test_parse_select_request(self):
+        self.assertEqual(character.parse_select_request(PacketWriter().u64(42).bytes()), 42)
+        wire = (0x20A << 32) | 42
+        self.assertEqual(character.parse_select_request(PacketWriter().u64(wire).bytes()), 42)
+
+
+async def read_frame(reader):
+    header = await asyncio.wait_for(reader.readexactly(HEADER_SIZE), 2)
+    total, opcode, _ = HEADER.unpack(header)
+    return opcode, await reader.readexactly(total - HEADER_SIZE)
+
+
+class CharacterFlowTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = Config(bind_host="127.0.0.1", capture_dir=str(Path(self.tmp.name) / "cap"))
+        self.db = Database(":memory:")
+        self.server = WorldServer(self.cfg, self.db)
+        await self.server.start(port=0)
+        self.reader, self.writer = await asyncio.open_connection("127.0.0.1", self.server.port)
+        self.enc = C2SEncoder()
+        self.writer.write(self.enc.encode(0x04, sample_logon("alice").build()))
+        op, _ = await read_frame(self.reader)
+        assert op == 0x05
+
+    async def asyncTearDown(self):
+        self.writer.close()
+        await self.writer.wait_closed()
+        await self.server.stop()
+        self.db.close()
+        self.tmp.cleanup()
+
+    def send(self, opcode, payload=b""):
+        self.writer.write(self.enc.encode(opcode, payload))
+
+    async def test_create_then_list_then_select(self):
+        # empty list first
+        self.send(0x4B)
+        op, body = await read_frame(self.reader)
+        self.assertEqual((op, PacketReader(body).u32()), (0x4C, 0))
+
+        # create
+        req = (PacketWriter().str16("Gandalf").u8(1).u8(2).u16(0)
+               .u8(0).u8(0).u8(0).u8(0).u8(0).bytes())
+        self.send(0x47, req)
+        op, body = await read_frame(self.reader)            # 0x48 create resp
+        self.assertEqual(op, 0x48)
+        self.assertEqual(PacketReader(body).u32(), msg.GERR_OK)
+        op, body = await read_frame(self.reader)            # followed by refreshed list
+        self.assertEqual(op, 0x4C)
+        r = PacketReader(body)
+        self.assertEqual(r.u32(), 1)
+        guid = r.u64()
+        self.assertEqual(r.str16(), "Gandalf")
+
+        # select
+        self.send(0x43, PacketWriter().u64(guid).bytes())
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x44)
+        r = PacketReader(body)
+        self.assertEqual(r.u32(), msg.GERR_OK)
+        self.assertEqual(r.u64(), guid)
+        # HandleCharacterLoginResp @0x10001e728: u16, vec3, str16 name — and nothing after.
+        r.u16(); r.f32(); r.f32(); r.f32()
+        self.assertEqual(r.str16(), "Gandalf")
+        self.assertEqual(r.remaining(), 0)
+
+    async def test_duplicate_name_rejected(self):
+        req = (PacketWriter().str16("Dup").u8(1).u8(1).u16(0).u8(0).u8(0).u8(0).u8(0).u8(0).bytes())
+        self.send(0x47, req)
+        await read_frame(self.reader); await read_frame(self.reader)  # 0x48 + list
+        self.send(0x47, req)
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x48)
+        self.assertNotEqual(PacketReader(body).u32(), msg.GERR_OK)
+
+
+if __name__ == "__main__":
+    unittest.main()

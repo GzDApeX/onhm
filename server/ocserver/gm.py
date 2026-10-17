@@ -1,0 +1,329 @@
+"""In-game GM commands, typed into the normal chat box (".level 10").
+
+The client has no GM UI we can drive without modding its Flash UI, so commands ride on the chat
+leg: C2S 0x0420 in, S2C 0x0421 replies (as a "GM" speaker in the same channel), and the effects
+use packets reversed from the client:
+  0x009E ObjectValueUpdate  - change hero update fields live (level, hp, speed)
+  0x00A1 GetExp             - level-up effect / "+N XP" text
+Local single-player server: every logged-in account may use them (cfg.gm_enabled).
+"""
+import logging
+import struct
+
+from .protocol import character, chat, world
+
+log = logging.getLogger("ocserver.gm")
+
+PREFIX = "."
+MAX_LEVEL = 80        # [U] cap until the client's level table is read; MaxLevelInfo (0x0E) exists
+GM_NAME = "GM"
+
+
+class GMCommands:
+    def __init__(self, session):
+        self.s = session
+
+    # -- plumbing ---------------------------------------------------------
+    def reply(self, text: str, chat_type: int):
+        hero = character.wire_guid(self.s.selected_guid) if self.s.selected_guid else 0
+        # Speaker = the hero's own guid so the client resolves it as a player line. [I]
+        self.s.send(0x0421, chat.build_chat_message(hero, GM_NAME, chat_type, text))
+
+    def set_fields(self, values: dict[int, int]):
+        self.s.hero_fields.update(values)
+        self.s.send(0x009E, world.build_value_update(character.wire_guid(self.s.selected_guid),
+                                                     values))
+
+    def handle(self, msg: chat.ChatIn) -> bool:
+        """Returns True if the message was a GM command (and so must not be treated as chat)."""
+        text = msg.text.strip()
+        if not text.startswith(PREFIX) or self.s.selected_guid is None:
+            return False
+        parts = text[len(PREFIX):].split()
+        if not parts:
+            return False
+        cmd, args = parts[0].lower(), parts[1:]
+        fn = getattr(self, "cmd_" + cmd, None)
+        log.info("%s GM %r %s", self.s.peer, cmd, args)
+        if fn is None:
+            self.reply(f"Unknown command .{cmd} - try .help", msg.type)
+            return True
+        try:
+            fn(args, msg.type)
+        except (ValueError, IndexError):
+            self.reply(f"Usage: {fn.__doc__}", msg.type)
+        return True
+
+    # -- commands ---------------------------------------------------------
+    def cmd_help(self, args, t):
+        """.help"""
+        names = sorted(n[4:] for n in dir(self) if n.startswith("cmd_"))
+        self.reply("Commands: " + ", ".join("." + n for n in names), t)
+
+    def cmd_admin(self, args, t):
+        """.admin [items|character|guide] - in-game admin menu"""
+        page = args[0].lower() if args else ''
+        if page == 'skills':
+            self.reply('Skills: .skills lists your starter spells; select a creature and use the action bar or .cast <id>.', t)
+        elif page == 'world':
+            self.reply('World: .enemies lists nearby wildlife; .mobs <name> searches templates; .mob <id> spawns one nearby.', t)
+        elif page == 'items':
+            self.reply('Bag: .bag lists slots; .delete <slot> [count] removes items, saved across relog.', t)
+            self.reply("Items: .items <name> to search; .spawn <item id> [count] to give yourself an item.", t)
+            self.reply("Equip from your bag as usual. .gear lists worn items; .refreshgear reloads their appearance.", t)
+        elif page == 'character':
+            self.reply("Character: .character | .level <1-80> | .money [base units]", t)
+            self.reply("Live stats: .hp <max HP> | .heal | .speed <0.5-50>. Identity edits need logout and the Mac Character page.", t)
+        elif page == 'guide':
+            self.reply("Local private server. Admin commands work in normal chat; no extra app install needed.", t)
+            self.reply("On the Mac: http://127.0.0.1:8080/admin/character | /admin/items | /admin/guide", t)
+        elif not page:
+            self.reply("ADMIN MENU: .admin items | .admin character | .admin skills | .admin world | .admin guide", t)
+            self.reply("Quick start: .items staff -> .spawn <id> -> equip from your bag. Type .help for all commands.", t)
+        else:
+            raise ValueError
+
+    def cmd_menu(self, args, t):
+        """.menu [items|character|guide] - alias for .admin"""
+        self.cmd_admin(args, t)
+
+    def cmd_items(self, args, t):
+        """.items <name or id> - show up to five catalog matches"""
+        from .catalog import item_facets
+        query = ' '.join(args).strip().casefold()
+        if not query:
+            raise ValueError
+        rows = [r for r in self.s.server.item_catalog.values()
+                if query in (r.get('name') or '').casefold() or query in str(r['id'])]
+        rows.sort(key=lambda r: (str(r['id']) != query, not (r.get('name') or '').casefold().startswith(query), r['id']))
+        if not rows:
+            self.reply("No matching items. Try a shorter name or an item ID.", t)
+            return
+        for row in rows[:5]:
+            info = item_facets(row)
+            self.reply(f"#{row['id']} {row.get('name') or 'Unnamed item'} [{info['rarity_name']}]", t)
+        self.reply(f"{len(rows)} matches. Use .spawn <id> [count]" + ("; refine your search for more." if len(rows) > 5 else "."), t)
+
+    def cmd_spawn(self, args, t):
+        """.spawn <item id> [count] - saved item in your bag"""
+        from .item_service import spawn_item
+        if len(args) not in (1, 2):
+            raise ValueError
+        entry, count = int(args[0]), int(args[1]) if len(args) == 2 else 1
+        if not getattr(self.s, 'world_ready', False):
+            self.reply("Finish entering the world before spawning items.", t)
+            return
+        status, result = spawn_item(self.s.server, self.s.db, self.s.server.item_catalog,
+                                    self.s.selected_guid, entry, count)
+        if status != 200:
+            self.reply(result['error'], t)
+            return
+        name = self.s.server.item_catalog[entry].get('name') or f'Item {entry}'
+        self.reply(f"Saved {name} x{count} in bag slot {result['slot']}.", t)
+
+    def cmd_bag(self, args, t):
+        """.bag - list bag slots, counts and item IDs"""
+        if args:
+            raise ValueError
+        rows = [r for r in self.s.db.list_items(self.s.selected_guid) if 21 <= r['slot'] < 141]
+        for row in rows[:12]:
+            name = self.s.server.item_catalog.get(row['entry_id'], {}).get('name') or f"Item {row['entry_id']}"
+            self.reply(f"Slot {row['slot']}: {name} x{row['count']} (#{row['entry_id']})", t)
+        self.reply(f"{len(rows)} occupied bag slots. .delete <slot> [count] deletes from your bag.", t)
+
+    def cmd_delete(self, args, t):
+        """.delete <bag slot> [count] - delete a stack or part of it"""
+        from .item_service import delete_bag_item
+        if len(args) not in (1, 2):
+            raise ValueError
+        slot = int(args[0])
+        row = next((r for r in self.s.db.list_items(self.s.selected_guid) if r['slot'] == slot), None)
+        if row is None or not 21 <= slot < 141:
+            self.reply('Choose an occupied bag slot; equipped items must be unequipped first.', t)
+            return
+        count = int(args[1]) if len(args) == 2 else row['count']
+        status, result = delete_bag_item(self.s.server, self.s.db, self.s.selected_guid,
+                                        row['guid'], slot, count)
+        self.reply(f"Deleted {count}; {result['remaining']} remaining." if status == 200 else result['error'], t)
+
+    def _gameplay(self):
+        gameplay = getattr(self.s, 'gameplay', None)
+        if gameplay is None or not self.s.world_ready:
+            raise ValueError('local gameplay is not enabled or character not ready')
+        return gameplay
+
+    def cmd_skills(self, args, t):
+        """.skills - show your supported local starter skills"""
+        gameplay = self._gameplay()
+        for entry in sorted(gameplay.known):
+            self.reply(f"#{entry}: {gameplay.spells[entry]['name']}", t)
+        self.reply('Starter skills are on the action bar. Target a nearby creature and tap a skill. .cast <id> also casts at your selected target.', t)
+
+    def cmd_cast(self, args, t):
+        """.cast <spell id> [creature guid] - cast a learned starter skill"""
+        if len(args) not in (1, 2):
+            raise ValueError
+        gameplay = self._gameplay()
+        gameplay.cast(int(args[0]), int(args[1], 0) if len(args) == 2 else gameplay.target)
+
+    def cmd_mobs(self, args, t):
+        """.mobs <name or id> - find creature templates"""
+        gameplay = self._gameplay()
+        query = ' '.join(args).strip().casefold()
+        if not query:
+            raise ValueError
+        rows = [r for r in gameplay.templates.values() if query in r['name'].casefold() or query == str(r['id'])]
+        for row in rows[:5]:
+            self.reply(f"#{row['id']} {row['name']}", t)
+        self.reply(f"{len(rows)} templates. .mob <id> spawns one beside you.", t)
+
+    def cmd_mob(self, args, t):
+        """.mob <creature template id> - spawn one nearby local creature"""
+        if len(args) != 1:
+            raise ValueError
+        gameplay = self._gameplay()
+        entry = int(args[0])
+        try:
+            guid = gameplay.add_creature(entry, replace_farthest=True)
+        except ValueError as exc:
+            self.reply(str(exc), t)
+            return
+        self.reply(f"Spawned {gameplay.creatures[guid]['name']} (guid {guid}). Target it and use a skill.", t)
+
+    def cmd_enemies(self, args, t):
+        """.enemies - list nearby spawned local creatures"""
+        gameplay = self._gameplay()
+        for guid, mob in list(gameplay.creatures.items())[:12]:
+            self.reply(f"{mob['name']}: HP {mob['hp']}/{mob['max_hp']}, guid {guid}", t)
+        self.reply(f"{len(gameplay.creatures)} nearby creatures. .mobs <name> searches templates.", t)
+
+    def cmd_character(self, args, t):
+        """.character - show your current character and admin controls"""
+        if args:
+            raise ValueError
+        row = self.s.db.get_character(self.s.selected_guid)
+        fields = self.s.hero_fields
+        level = fields.get(character.F_LEVEL, row['level'])
+        self.reply(f"{row['name']} | level {level} | HP {fields.get(character.F_HP, 0)}/{fields.get(character.F_MAX_HP, 0)}", t)
+        def speed(index):
+            return struct.unpack('<f', struct.pack('<I', fields.get(index, 0)))[0]
+        self.reply(f"Walk {speed(character.F_WALK_SPEED):g}, run {speed(character.F_RUN_SPEED):g} | money {row['money']} base units", t)
+        self.reply(".admin character lists editing commands. Race/class/appearance are edited offline on the Mac.", t)
+
+    def cmd_stats(self, args, t):
+        """.stats [mob <template id>] - inspect values and their verification status"""
+        from .stats_audit import character_stats_audit, creature_stats_audit
+        if args:
+            if len(args) != 2 or args[0].lower() != 'mob':
+                raise ValueError
+            game = self._gameplay()
+            entry = int(args[1])
+            try:
+                audit = creature_stats_audit(game, entry)
+            except ValueError as exc:
+                self.reply(str(exc), t)
+                return
+            self.reply(f"#{entry} {audit['name']}: prototype level {audit['prototype_level']}, HP {audit['prototype_hp']}. Original stats UNVERIFIED.", t)
+            raw = audit['raw_candidates']
+            self.reply('Raw table columns: ' + ', '.join(f'{key}={value}' for key, value in raw.items()), t)
+            self.reply('These columns are candidates, not verified stat meanings. This command does not spawn anything.', t)
+            return
+        row = self.s.db.get_character(self.s.selected_guid)
+        audit = character_stats_audit(row, self.s)
+        hp = audit['health']
+        self.reply(f"{row['name']}: saved level {row['level']}; HP {hp['current']}/{hp['maximum']} is a local test value. Original stats UNVERIFIED.", t)
+        self.reply('Mana, base attributes, armour, damage and gear bonuses are not implemented. Level edits do not recalculate stats.', t)
+        self.reply('Detailed attributes are currently zeroed. Combat uses prototype damage, not original formulas.', t)
+
+    def cmd_money(self, args, t):
+        """.money [0-4294967295] - saved primary currency in client base units"""
+        if len(args) > 1:
+            raise ValueError
+        if not args:
+            self.reply(f"Money: {self.s.db.get_character(self.s.selected_guid)['money']} base units", t)
+            return
+        value = int(args[0])
+        if not 0 <= value <= 0xffffffff:
+            raise ValueError
+        self.s.db.update_character(self.s.selected_guid, {'money': value})
+        self.set_fields({character.F_MONEY: value})
+        self.s.selected_row = self.s.db.get_character(self.s.selected_guid)
+        self.reply(f"Money saved: {value} base units.", t)
+
+    def cmd_gear(self, args, t):
+        """.gear - list equipped items"""
+        if args:
+            raise ValueError
+        rows = [r for r in self.s.db.list_items(self.s.selected_guid) if 0 <= r['slot'] < 20]
+        if not rows:
+            self.reply("No equipped items. Spawn an item, then equip it from the bag.", t)
+        for row in rows:
+            name = self.s.server.item_catalog.get(row['entry_id'], {}).get('name') or f"Item {row['entry_id']}"
+            self.reply(f"Slot {row['slot']}: #{row['entry_id']} {name}", t)
+
+    def cmd_refreshgear(self, args, t):
+        """.refreshgear - resend your saved equipment appearance"""
+        from .protocol.item import build_equip_appearance
+        if args:
+            raise ValueError
+        # [C] HandleEquipAppearance @0x10004e358; same builder as normal equip.
+        self.s.send(0x0315, build_equip_appearance(character.wire_guid(self.s.selected_guid), self.s._equip_block()))
+        self.reply("Equipment appearance refreshed from your saved gear.", t)
+
+    def cmd_level(self, args, t):
+        """.level <1-80>"""
+        new = int(args[0])
+        if not 1 <= new <= MAX_LEVEL:
+            raise ValueError
+        old = self.set_level(new)
+        self.reply(f"Level {old} -> {new}", t)
+
+    def set_level(self, new, persist=True):
+        """Shared level editor; 0x9E field 3 + 0xA1 only on an increase.
+
+        [C] readers: HandleObjectValueUpdate @0x100025fb0,
+        HandleGetExp @0x100025e74. No synthetic XP-bar value is sent.
+        """
+        if type(new) is not int or not 1 <= new <= MAX_LEVEL:
+            raise ValueError('invalid level')
+        old = self.s.hero_fields.get(character.F_LEVEL, 1)
+        if persist:
+            self.s.db.set_character_level(self.s.selected_guid, new)
+        self.set_fields({character.F_LEVEL: new})
+        if new > old:
+            self.s.send(0x00A1, world.build_get_exp(0, level_up=True))
+        return old
+
+    def cmd_levelup(self, args, t):
+        """.levelup [n]"""
+        n = int(args[0]) if args else 1
+        cur = self.s.hero_fields.get(character.F_LEVEL, 1)
+        self.cmd_level([str(min(MAX_LEVEL, cur + n))], t)
+
+    def cmd_speed(self, args, t):
+        """.speed <0.5-50>"""
+        v = float(args[0])
+        if not 0.5 <= v <= 50:
+            raise ValueError
+        bits = character.f32_bits(v)
+        self.set_fields({character.F_WALK_SPEED: bits, character.F_RUN_SPEED: bits})
+        self.reply(f"Speed {v}", t)
+
+    def cmd_hp(self, args, t):
+        """.hp <max hp>"""
+        v = int(args[0])
+        if not 1 <= v <= 0xffffffff:
+            raise ValueError
+        self.set_fields({character.F_HP: v, character.F_MAX_HP: v})
+        self.reply(f"HP {v}/{v}", t)
+
+    def cmd_heal(self, args, t):
+        """.heal"""
+        mx = self.s.hero_fields.get(character.F_MAX_HP, 100)
+        self.set_fields({character.F_HP: mx})
+        self.reply("Healed", t)
+
+    def cmd_gps(self, args, t):
+        """.gps"""
+        x, y, z = self.s.hero_pos
+        self.reply(f"map {self.s.map_id}  x {x:.1f}  y {y:.1f}  z {z:.1f}", t)

@@ -1,0 +1,233 @@
+            ;-- func.10007f790:
+            ;-- WebSession::AcceptIOSStartupPolicy(std::__1::map<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> >, std::__1::less<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > >, std::__1::allocator<std::__1::pair<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > const, std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char> > > > > const&):
+/ 840: method.WebSession.AcceptIOSStartupPolicy_std::__1::map_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::less_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_______std::__1::allocator_std::__1::pair_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const__std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char__________const_ (int64_t arg1, int64_t arg2);
+| `- args(x0, x1) vars(13:sp[0x10..0x98])
+|           0x10007f790      ff8301d1       sub sp, sp, 0x60
+|           0x10007f794      f85f02a9       stp x24, x23, [var_20h]
+|           0x10007f798      f65703a9       stp x22, x21, [var_30h]
+|           0x10007f79c      f44f04a9       stp x20, x19, [var_40h]
+|           0x10007f7a0      fd7b05a9       stp x29, x30, [var_50h]
+|           0x10007f7a4      fd430191       add x29, sp, 0x50
+|           0x10007f7a8      f30300aa       mov x19, x0                ; arg1
+|           0x10007f7ac      14201491       add x20, x0, 0x508         ; arg1
+|           0x10007f7b0      9f0201eb       cmp x20, x1                ; arg2
+|       ,=< 0x10007f7b4      60030054       b.eq 0x10007f820
+|       |   0x10007f7b8      f50301aa       mov x21, x1                ; arg2
+|       |   0x10007f7bc      688e42f9       ldr x8, [x19, 0x518]
+|      ,==< 0x10007f7c0      480100b4       cbz x8, 0x10007f7e8
+|      ||   0x10007f7c4      618a42f9       ldr x1, [x19, 0x510]
+|      ||   0x10007f7c8      a20640f9       ldr x2, [x21, 8]
+|      ||   0x10007f7cc      e00314aa       mov x0, x20
+|      ||   0x10007f7d0      e30314aa       mov x3, x20
+|      ||   0x10007f7d4      c9030094       bl sym.func.1000806f8
+|      ||   0x10007f7d8      608a02f9       str x0, [x19, 0x510]
+|     ,===< 0x10007f7dc      600100b5       cbnz x0, 0x10007f808
+|     |||   0x10007f7e0      68421491       add x8, x19, 0x510
+|    ,====< 0x10007f7e4      0c000014       b 0x10007f814
+|    ||`--> 0x10007f7e8      a10640f9       ldr x1, [x21, 8]
+|    || |   0x10007f7ec      e00314aa       mov x0, x20
+|    || |   0x10007f7f0      e20314aa       mov x2, x20
+|    || |   0x10007f7f4      1f040094       bl sym.func.100080870
+|    || |   0x10007f7f8      68421491       add x8, x19, 0x510
+|    || |   0x10007f7fc      608a02f9       str x0, [x19, 0x510]
+|    ||,==< 0x10007f800      a00000b4       cbz x0, 0x10007f814
+|    ||||   0x10007f804      080800f9       str x8, [x0, 0x10]
+|   .-`---> 0x10007f808      e80300aa       mov x8, x0
+|   :| ||   0x10007f80c      000040f9       ldr x0, [x0]
+|   `=====< 0x10007f810      c0ffffb5       cbnz x0, 0x10007f808
+|    | ||   ; CODE XREF from method.WebSession.AcceptIOSStartupPolicy_std::__1::map_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::less_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_______std::__1::allocator_std::__1::pair_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const__std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char__________const_ @ 0x10007f7e4(x)
+|    `-`--> 0x10007f814      688602f9       str x8, [x19, 0x508]
+|       |   0x10007f818      a80a40f9       ldr x8, [x21, 0x10]
+|       |   0x10007f81c      688e02f9       str x8, [x19, 0x518]
+|       `-> 0x10007f820      28008052       mov w8, 1
+|           0x10007f824      68821439       strb w8, [x19, 0x520]
+|           0x10007f828      08018052       mov w8, 8
+|           0x10007f82c      e87f0039       strb w8, [var_1fh]
+|           0x10007f830      08ae8ed2       mov x8, 0x7570             ; 'pu'
+|           0x10007f834      488cadf2       movk x8, 0x6c62, lsl 16    ; 'bl'
+|           0x10007f838      286dccf2       movk x8, 0x6369, lsl 32    ; 'ic'
+|           0x10007f83c      e84becf2       movk x8, 0x625f, lsl 48    ; '_b'
+|           0x10007f840      e80700f9       str x8, [var_8h]
+|           0x10007f844      ff430039       strb wzr, [var_10h]        ; arg1
+|           ;-- try.1595.10007f790.from:
+|           0x10007f848      e1230091       add x1, sp, 8
+|           0x10007f84c      e00314aa       mov x0, x20
+|           0x10007f850      42c18152       mov w2, 0xe0a              ; '\n\x0e'
+|           0x10007f854      6200a072       movk w2, 3, lsl 16
+|           0x10007f858      23008052       mov w3, 1
+|           0x10007f85c      a6000094       bl sym.func.10007faf4
+|           ;-- try.1595.10007f790.to:
+|           0x10007f860      e87fc039       ldrsb w8, [var_1fh]
+|       ,=< 0x10007f864      c800f836       tbz w8, 0x1f, 0x10007f87c
+|       |   0x10007f868      e80740f9       ldr x8, [var_8h]
+|       |   0x10007f86c      f40300aa       mov x20, x0
+|       |   0x10007f870      e00308aa       mov x0, x8
+|       |   0x10007f874      b7482e94       bl sym.imp.operator_delete_void_ ; operator delete(void*)
+|       |   0x10007f878      e00314aa       mov x0, x20
+|       `-> 0x10007f87c      1f000071       cmp w0, 0
+|           0x10007f880      e8179f1a       cset w8, eq
+|           0x10007f884      68821439       strb w8, [x19, 0x520]
+|           0x10007f888      1f080071       cmp w0, 2
+|       ,=< 0x10007f88c      61000054       b.ne 0x10007f898
+|       |   0x10007f890      e3d52d94       bl sym.__ZN13onhm_ios_auth17IsVersionRejectedEv
+|      ,==< 0x10007f894      a0000034       cbz w0, 0x10007f8a8
+|      |`-> 0x10007f898      00008052       mov w0, 0
+|      |    0x10007f89c      7f320c39       strb wzr, [x19, 0x30c]
+|      |    0x10007f8a0      7f220c39       strb wzr, [x19, 0x308]
+|      |,=< 0x10007f8a4      41000014       b 0x10007f9a8
+|      `--> 0x10007f8a8      e87700b0       adrp x8, reloc.AVAudioSessionMediaServicesWereResetNotification ; 0x100f7c000
+|       |   0x10007f8ac      085147f9       ldr x8, [x8, 0xea0]
+|       |   0x10007f8b0      08fddf08       ldarb w8, [x8]
+|      ,==< 0x10007f8b4      68080036       tbz w8, 0, 0x10007f9c0
+|      ||   ; CODE XREF from method.WebSession.AcceptIOSStartupPolicy_std::__1::map_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::less_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_______std::__1::allocator_std::__1::pair_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const__std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char__________const_ @ 0x10007fa04(x)
+|    ..---> 0x10007f8b8      681243b9       ldr w8, [x19, 0x310]
+|    ::||   0x10007f8bc      080d0051       sub w8, w8, 3
+|    ::||   0x10007f8c0      1f0d0071       cmp w8, 3
+|    ::||   0x10007f8c4      e827889a       csinc x8, xzr, x8, hs
+|    ::||   0x10007f8c8      09078052       mov w9, 0x38               ; '8'
+|    ::||   0x10007f8cc      8a6f00d0       adrp x10, 0x100e71000
+|    ::||   0x10007f8d0      4ae10d91       add x10, x10, 0x378
+|    ::||   0x10007f8d4      0829099b       madd x8, x8, x9, x10
+|    ::||   0x10007f8d8      141140f9       ldr x20, [x8, 0x20]
+|    ::||   0x10007f8dc      e00314aa       mov x0, x20
+|    ::||   0x10007f8e0      1c4d2e94       bl sym.imp.strlen
+|    ::||   0x10007f8e4      08018092       mov x8, -9
+|    ::||   0x10007f8e8      e8ffeff2       movk x8, 0x7fff, lsl 48
+|    ::||   0x10007f8ec      1f0008eb       cmp x0, x8
+|   ,=====< 0x10007f8f0      c2080054       b.hs 0x10007fa08
+|   |::||   0x10007f8f4      f50300aa       mov x21, x0
+|   |::||   0x10007f8f8      1f5800f1       cmp x0, 0x16
+|  ,======< 0x10007f8fc      88000054       b.hi 0x10007f90c
+|  ||::||   0x10007f900      f57f0039       strb w21, [var_1fh]
+|  ||::||   0x10007f904      f6230091       add x22, sp, 8
+| ,=======< 0x10007f908      0c000014       b 0x10007f938
+| |`------> 0x10007f90c      a8ee7d92       and x8, x21, 0x7ffffffffffffff8
+| | |::||   0x10007f910      08210091       add x8, x8, 8
+| | |::||   0x10007f914      1f6100f1       cmp x8, 0x18
+| | |::||   0x10007f918      29038052       mov w9, 0x19
+| | |::||   0x10007f91c      3701889a       csel x23, x9, x8, eq
+| | |::||   0x10007f920      e00317aa       mov x0, x23
+| | |::||   0x10007f924      94482e94       bl sym.imp.operator_new_unsigned_long_ ; operator new(unsigned long)
+| | |::||   0x10007f928      f60300aa       mov x22, x0
+| | |::||   0x10007f92c      e80241b2       orr x8, x23, 0x8000000000000000
+| | |::||   0x10007f930      e0d700a9       stp x0, x21, [var_8h]
+| | |::||   0x10007f934      e80f00f9       str x8, [var_18h]
+| | |::||   ; CODE XREF from method.WebSession.AcceptIOSStartupPolicy_std::__1::map_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::less_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_______std::__1::allocator_std::__1::pair_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const__std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char__________const_ @ 0x10007f908(x)
+| `-------> 0x10007f938      e00316aa       mov x0, x22
+|   |::||   0x10007f93c      e10314aa       mov x1, x20
+|   |::||   0x10007f940      e20315aa       mov x2, x21
+|   |::||   0x10007f944      924b2e94       bl sym.imp.memmove
+|   |::||   0x10007f948      df6a3538       strb wzr, [x22, x21]
+|   |::||   0x10007f94c      c87a00d0       adrp x8, sym.__ZN5gloox13XMLNS_X_EVENTE_1 ; 0x100fd9000
+|   |::||   0x10007f950      08012491       add x8, x8, 0x900
+|   |::||   0x10007f954      29008052       mov w9, 1
+|   |::||   0x10007f958      09010039       strb w9, [x8]
+|   |::||   0x10007f95c      e97f4039       ldrb w9, [var_1fh]
+|   |::||   0x10007f960      281d0013       sxtb w8, w9
+|   |::||   0x10007f964      ea0b40f9       ldr x10, [var_10h]
+|   |::||   0x10007f968      1f010071       cmp w8, 0
+|   |::||   0x10007f96c      49b1899a       csel x9, x10, x9, lt
+|  ,======< 0x10007f970      c90000b4       cbz x9, 0x10007f988
+|  ||::||   ;-- try.1596.10007f790.from:
+|  ||::||   0x10007f974      c07a00d0       adrp x0, sym.__ZN5gloox13XMLNS_X_EVENTE_1 ; 0x100fd9000
+|  ||::||   0x10007f978      00202491       add x0, x0, 0x908
+|  ||::||   0x10007f97c      e1230091       add x1, sp, 8
+|  ||::||   0x10007f980      f3472e94       bl method.std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char___.operator_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const_
+|  ||::||   ;-- try.1596.10007f790.to:
+|  ||::||   0x10007f984      e87f4039       ldrb w8, [var_1fh]
+| ,`------> 0x10007f988      68003836       tbz w8, 7, 0x10007f994
+| | |::||   0x10007f98c      e00740f9       ldr x0, [var_8h]
+| | |::||   0x10007f990      70482e94       bl sym.imp.operator_delete_void_ ; operator delete(void*)
+| `-------> 0x10007f994      20008052       mov w0, 1
+|   |::||   0x10007f998      60220c39       strb w0, [x19, 0x308]
+|   |::||   0x10007f99c      682e0c91       add x8, x19, 0x30b
+|   |::||   0x10007f9a0      09208052       mov w9, 0x100
+|   |::||   0x10007f9a4      09010079       strh w9, [x8]
+|   |::||   ; CODE XREF from method.WebSession.AcceptIOSStartupPolicy_std::__1::map_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::less_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_______std::__1::allocator_std::__1::pair_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const__std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char__________const_ @ 0x10007f8a4(x)
+|   |::|`-> 0x10007f9a8      fd7b45a9       ldp x29, x30, [var_50h]
+|   |::|    0x10007f9ac      f44f44a9       ldp x20, x19, [var_40h]
+|   |::|    0x10007f9b0      f65743a9       ldp x22, x21, [var_30h]
+|   |::|    0x10007f9b4      f85f42a9       ldp x24, x23, [var_20h]
+|   |::|    0x10007f9b8      ff830191       add sp, sp, 0x60
+|   |::|    0x10007f9bc      c0035fd6       ret
+|   |::`--> 0x10007f9c0      e07700b0       adrp x0, reloc.AVAudioSessionMediaServicesWereResetNotification ; 0x100f7c000
+|   |::     0x10007f9c4      005047f9       ldr x0, [x0, 0xea0]
+|   |::     0x10007f9c8      83482e94       bl sym.imp.__cxa_guard_acquire
+|   |`====< 0x10007f9cc      60f7ff34       cbz w0, 0x10007f8b8
+|   | :     ;-- try.1597.10007f790.from:
+|   | :     0x10007f9d0      e07700d0       adrp x0, reloc.guard_variable_for_glitch::collada::animation_track::CVirtualEx_glitch::collada::animation_track::CApplyValueEx_glitch::core::vector3d_float___glitch::collada::animation_track::CSceneNodeScaleComponentMixin_glitch::collada::animation_track::CSceneNodeScaleZEx_char___2__char_____::getInstance__::s_Instance ; 0x100f7d000
+|   | :     0x10007f9d4      00e446f9       ldr x0, [x0, 0xdc8]
+|   | :     0x10007f9d8      559b1c94       bl sym.XPlayerLib::ServerConfig.__ZN10XPlayerLib12ServerConfigC1Ev
+|   | :     ;-- try.1597.10007f790.to:
+|   | :     0x10007f9dc      203900f0       adrp x0, 0x1007a6000
+|   | :     0x10007f9e0      00f01e91       add x0, x0, 0x7bc
+|   | :     0x10007f9e4      e17700d0       adrp x1, reloc.guard_variable_for_glitch::collada::animation_track::CVirtualEx_glitch::collada::animation_track::CApplyValueEx_glitch::core::vector3d_float___glitch::collada::animation_track::CSceneNodeScaleComponentMixin_glitch::collada::animation_track::CSceneNodeScaleZEx_char___2__char_____::getInstance__::s_Instance ; 0x100f7d000
+|   | :     0x10007f9e8      21e446f9       ldr x1, [x1, 0xdc8]
+|   | :     0x10007f9ec      02fcffb0       adrp x2, sym.__mh_execute_header ; 0x100000000
+|   | :     0x10007f9f0      42000091       add x2, x2, 0
+|   | :     0x10007f9f4      69482e94       bl sym.imp.__cxa_atexit
+|   | :     0x10007f9f8      e07700b0       adrp x0, reloc.AVAudioSessionMediaServicesWereResetNotification ; 0x100f7c000
+|   | :     0x10007f9fc      005047f9       ldr x0, [x0, 0xea0]
+|   | :     0x10007fa00      78482e94       bl sym.imp.__cxa_guard_release
+|   | `===< 0x10007fa04      adffff17       b 0x10007f8b8
+|   `-----> 0x10007fa08      7a28fe97       bl sym.func.100009bf0
+|           ;-- try.1597.10007f790.cleanup:
+|           0x10007fa0c      f30300aa       mov x19, x0
+|           0x10007fa10      e07700b0       adrp x0, reloc.AVAudioSessionMediaServicesWereResetNotification ; 0x100f7c000
+|           0x10007fa14      005047f9       ldr x0, [x0, 0xea0]
+|           0x10007fa18      6c482e94       bl sym.imp.__cxa_guard_abort
+|           0x10007fa1c      e00313aa       mov x0, x19
+|           0x10007fa20      7f452e94       bl sym.imp._Unwind_Resume
+|           ;-- try.1596.10007f790.cleanup:
+|       ,=< 0x10007fa24      01000014       b try.1595.10007f790.cleanup
+|       |   ;-- try.1595.10007f790.cleanup:
+|       |   ; CODE XREF from method.WebSession.AcceptIOSStartupPolicy_std::__1::map_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_____std::__1::less_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char_______std::__1::allocator_std::__1::pair_std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char____const__std::__1::basic_string_char__std::__1::char_traits_char___std::__1::allocator_char__________const_ @ 0x10007fa24(x)
+|       `-> 0x10007fa28      f30300aa       mov x19, x0
+|           0x10007fa2c      e87fc039       ldrsb w8, [var_1fh]
+|       ,=< 0x10007fa30      6800f836       tbz w8, 0x1f, 0x10007fa3c
+|       |   0x10007fa34      e00740f9       ldr x0, [var_8h]
+|       |   0x10007fa38      46482e94       bl sym.imp.operator_delete_void_ ; operator delete(void*)
+|       `-> 0x10007fa3c      e00313aa       mov x0, x19
+|           0x10007fa40      77452e94       bl sym.imp._Unwind_Resume
+|           ;-- method.WebSession.IsLatestVersion__:
+|           ;-- func.10007fa44:
+|           ;-- WebSession::IsLatestVersion():
+|           0x10007fa44      ff0301d1       sub sp, sp, 0x40
+|           0x10007fa48      f44f02a9       stp x20, x19, [var_20h_2]
+|           0x10007fa4c      fd7b03a9       stp x29, x30, [var_30h_2]
+|           0x10007fa50      fdc30091       add x29, sp, 0x30
+|           0x10007fa54      f30300aa       mov x19, x0
+|           0x10007fa58      28008052       mov w8, 1
+|           0x10007fa5c      08801439       strb w8, [x0, 0x520]
+|           0x10007fa60      08018052       mov w8, 8
+|           0x10007fa64      e87f0039       strb w8, [var_1fh_2]
+|           0x10007fa68      08ae8ed2       mov x8, 0x7570             ; 'pu'
+|           0x10007fa6c      488cadf2       movk x8, 0x6c62, lsl 16    ; 'bl'
+|           0x10007fa70      286dccf2       movk x8, 0x6369, lsl 32    ; 'ic'
+|           0x10007fa74      e84becf2       movk x8, 0x625f, lsl 48    ; '_b'
+|           0x10007fa78      e80700f9       str x8, [var_8h_2]
+|           0x10007fa7c      ff430039       strb wzr, [var_10h_2]
+|           ;-- try.1598.10007fa44.from:
+|           0x10007fa80      00201491       add x0, x0, 0x508
+|           0x10007fa84      e1230091       add x1, sp, 8
+|           0x10007fa88      42c18152       mov w2, 0xe0a              ; '\n\x0e'
+|           0x10007fa8c      6200a072       movk w2, 3, lsl 16
+|           0x10007fa90      23008052       mov w3, 1
+|           0x10007fa94      18000094       bl sym.func.10007faf4
+|           ;-- try.1598.10007fa44.to:
+|           0x10007fa98      e87fc039       ldrsb w8, [var_1fh_2]
+|       ,=< 0x10007fa9c      c800f836       tbz w8, 0x1f, 0x10007fab4
+|       |   0x10007faa0      e80740f9       ldr x8, [var_8h_2]
+|       |   0x10007faa4      f40300aa       mov x20, x0
+|       |   0x10007faa8      e00308aa       mov x0, x8
+|       |   0x10007faac      29482e94       bl sym.imp.operator_delete_void_ ; operator delete(void*)
+|       |   0x10007fab0      e00314aa       mov x0, x20
+|       `-> 0x10007fab4      1f000071       cmp w0, 0
+|           0x10007fab8      e8179f1a       cset w8, eq
+|           0x10007fabc      68821439       strb w8, [x19, 0x520]
+|           0x10007fac0      1f080071       cmp w0, 2
+|           0x10007fac4      e0179f1a       cset w0, eq
+|           0x10007fac8      fd7b43a9       ldp x29, x30, [var_30h_2]
+|           0x10007facc      f44f42a9       ldp x20, x19, [var_20h_2]
+|           0x10007fad0      ff030191       add sp, sp, 0x40
+\           0x10007fad4      c0035fd6       ret

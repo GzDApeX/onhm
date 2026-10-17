@@ -1,0 +1,151 @@
+{
+  "source": "Direct read-only local asset parser; not REA-returned Evidence.",
+  "strings": {
+    "path": "build/ipa/Payload/ONHMClient.app/ONHMAssets/string.bin",
+    "member": "strings/en.bar",
+    "sha256": "4687f1cac01154f2eda6952e3fd0710636c55bebb59d881b7cc3f5c736e0dd55",
+    "count": 2268,
+    "layout_evidence": "dec_string_pack_format.c, CStringPack::Load @0x1003d3394 / GetString @0x1003d340c",
+    "rows": [
+      {
+        "id": 336,
+        "member_offset": 14778,
+        "value": "Level: %d"
+      },
+      {
+        "id": 337,
+        "member_offset": 14790,
+        "value": "Exp"
+      },
+      {
+        "id": 338,
+        "member_offset": 14794,
+        "value": "HP"
+      },
+      {
+        "id": 341,
+        "member_offset": 14814,
+        "value": "MP"
+      },
+      {
+        "id": 342,
+        "member_offset": 14818,
+        "value": "Morale"
+      },
+      {
+        "id": 343,
+        "member_offset": 14826,
+        "value": "Vigor"
+      },
+      {
+        "id": 344,
+        "member_offset": 14834,
+        "value": "Strength"
+      },
+      {
+        "id": 345,
+        "member_offset": 14846,
+        "value": "Stamina"
+      },
+      {
+        "id": 346,
+        "member_offset": 14854,
+        "value": "Agility"
+      },
+      {
+        "id": 347,
+        "member_offset": 14862,
+        "value": "Wisdom"
+      },
+      {
+        "id": 1662,
+        "member_offset": 52818,
+        "value": "Speed"
+      }
+    ]
+  },
+  "table_name_inventory": [
+    "tables/ZoneSpecialMusic.tbl",
+    "tables/achievement.tbl",
+    "tables/achievement_guild.tbl",
+    "tables/achievement_type.tbl",
+    "tables/c_animationdata.tbl",
+    "tables/c_sound.tbl",
+    "tables/c_sound_bank.tbl",
+    "tables/c_spellvisual.tbl",
+    "tables/c_spellvisualeffect.tbl",
+    "tables/c_spellvisualstate.tbl",
+    "tables/character_class.tbl",
+    "tables/character_race.tbl",
+    "tables/chat_menu.tbl",
+    "tables/creature_ai.tbl",
+    "tables/creature_appearance.tbl",
+    "tables/creature_display_filter.tbl",
+    "tables/creature_displayinfo_shortcut.tbl",
+    "tables/creature_machant_sell_program.tbl",
+    "tables/creature_machant_sell_program_item.tbl",
+    "tables/creature_proto.tbl",
+    "tables/creature_quest_finisher.tbl",
+    "tables/creature_quest_starter.tbl",
+    "tables/creature_shout.tbl",
+    "tables/creature_skill.tbl",
+    "tables/creature_spawns.tbl",
+    "tables/creature_vender.tbl",
+    "tables/creaturedisplayinfo.tbl",
+    "tables/creaturedisplayinfoextra.tbl",
+    "tables/creaturemodeldata.tbl",
+    "tables/daily_bonus.tbl",
+    "tables/daily_dungeon.tbl",
+    "tables/dailyevent_type.tbl",
+    "tables/dungeon_reward.tbl",
+    "tables/event_calendar.tbl",
+    "tables/festival.tbl",
+    "tables/item_set.tbl",
+    "tables/itemdisplayinfo.tbl",
+    "tables/itemmodeldata.tbl",
+    "tables/items.tbl",
+    "tables/items_vip_ext.tbl",
+    "tables/list_faction.tbl",
+    "tables/map_graveyard.tbl",
+    "tables/map_info.tbl",
+    "tables/mountprototype.tbl",
+    "tables/prefixes.tbl",
+    "tables/quests.tbl",
+    "tables/quests_zones.tbl",
+    "tables/sound_solution.tbl",
+    "tables/spell_affect_type.tbl",
+    "tables/spell_aura_sub.tbl",
+    "tables/spell_creation.tbl",
+    "tables/spell_effect.tbl",
+    "tables/spell_imm_sub.tbl",
+    "tables/spell_new.tbl",
+    "tables/spell_skillset.tbl",
+    "tables/spell_talent.tbl",
+    "tables/spell_tool_filter.tbl",
+    "tables/spellfilter.tbl",
+    "tables/staticobject_displayinfo.tbl",
+    "tables/staticobject_guidepost.tbl",
+    "tables/staticobject_proto.tbl",
+    "tables/staticobject_quest_finisher.tbl",
+    "tables/staticobject_quest_item_binding.tbl",
+    "tables/staticobject_quest_starter.tbl",
+    "tables/staticobject_spawns.tbl",
+    "tables/sticker.tbl",
+    "tables/sticker_package.tbl",
+    "tables/storage_upgrade.tbl",
+    "tables/t_bus_route.tbl",
+    "tables/teleport_spot.tbl",
+    "tables/teleport_spot_displayinfo.tbl",
+    "tables/title.tbl",
+    "tables/tracking_achievement_name_game_internal_id.tbl",
+    "tables/tracking_gem_id_game_internal_id.tbl",
+    "tables/tracking_item_name_game_internal_id.tbl",
+    "tables/tracking_npc_mount_id_game_internal_id.tbl",
+    "tables/tracking_quest_name_game_internal_id.tbl",
+    "tables/tracking_skill_id_game_internal_id.tbl",
+    "tables/tracking_zone_name_game_internal_id.tbl",
+    "tables/weather.tbl",
+    "tables/zones.tbl"
+  ],
+  "search_boundary": "81 non-localization table names only. Absence of an obvious base-stat/growth name does not prove absence of formulas elsewhere."
+}

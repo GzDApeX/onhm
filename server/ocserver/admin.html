@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ONHM · Item workshop</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#111819;color:#e8eeea}*{box-sizing:border-box}body{margin:0}main{max-width:1440px;margin:auto;padding:40px 32px}header{display:flex;justify-content:space-between;align-items:start;gap:24px}h1{font-size:36px;letter-spacing:-1.5px;margin:8px 0}p{color:#9fada7}.eyebrow{font:11px monospace;letter-spacing:3px;color:#b8da80}.target{min-width:240px}label{display:block;font-size:12px;color:#afbeb5;margin-bottom:7px}input,select,button{font:inherit;border:1px solid #35453d;border-radius:7px;background:#1b2722;color:inherit;padding:10px}button{cursor:pointer}button:hover{border-color:#b8da80}button:disabled{opacity:.4;cursor:default}.toolbar{display:flex;gap:10px;flex-wrap:wrap;padding:24px 0 12px}.toolbar label{margin:0}.search{flex:1;min-width:220px}.search input{width:100%}.range input{width:110px}#status{min-height:30px;font-size:13px;color:#a5b7aa}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px;margin:12px 0 24px}.card{border:1px solid #2b3a32;background:#19221e;padding:18px;border-radius:10px;display:flex;flex-direction:column;min-height:225px}.icon{width:52px;height:52px;display:grid;place-items:center;background:#101713;border:1px solid #3a4a3c;border-radius:8px;color:#73856c;font-size:25px}.icon img{width:48px;height:48px;object-fit:contain}.name{font-size:14px;font-weight:600;line-height:1.4;margin:14px 0 5px}.id{font:11px monospace;color:#85978b}.actions{display:flex;gap:8px;margin-top:auto;padding-top:18px}.actions input{width:66px;min-width:0}.spawn{flex:1;background:#b8da80;color:#182314;border:0;font-weight:600}.pager{display:flex;justify-content:center;align-items:center;gap:18px}#toast{position:fixed;bottom:24px;right:24px;max-width:400px;padding:16px 22px;background:#b8da80;color:#14200e;border-radius:9px;box-shadow:0 8px 40px #0008;display:none}#toast.error{background:#ffb4a6}select{max-width:100%;width:100%}footer{margin-top:28px;color:#708578;font-size:12px}@media(max-width:650px){main{padding:24px 16px}header{flex-direction:column}.target{width:100%}h1{font-size:30px}#grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:12px}.actions{flex-wrap:wrap}}
+</style>
+<main>
+<nav style="display:flex;gap:18px;margin-bottom:28px"><a href="/admin/items" style="color:#b8da80">Items</a><a href="/admin/character" style="color:#afbeb5">Character</a><a href="/admin/guide" style="color:#afbeb5">Guide</a></nav><header><div><div class="eyebrow">LOCAL SERVER / ADMIN</div><h1>Item workshop</h1><p>The world’s inventory, at your fingertips.</p></div><div class="target"><label for="target">TARGET CHARACTER · ONLINE</label><select id="target"><option value="">No character online</option></select><p id="connection" role="status" style="font-size:12px">Checking world sessions…</p></div></header>
+<nav aria-label="Item sections" style="display:flex;gap:10px;margin-top:20px"><button data-section="all" aria-pressed="true">All items</button><button data-section="vanity" aria-pressed="false">Vanities</button><button data-section="bag" aria-pressed="false">Your bag</button></nav><div class="toolbar"><label class="search">Search by name or ID<input id="q" type="search" placeholder="Search 8,098 items…"></label><label>Icon category<select id="prefix"><option value="">All icons</option><option>icon_weapon_</option><option>icon_armor_</option><option>icon_item_</option></select></label><label>Rarity<select id="rarity"><option value="">All rarities</option></select></label><label>Usable by class<select id="class"><option value="">All classes</option></select></label><label class="range">Min. required level<input id="min_level" type="number" min="0" placeholder="0"></label><label class="range">Max. required level<input id="max_level" type="number" min="0" placeholder="Any"></label><label>Tier<select disabled title="A separate tier field has not been confirmed in the client data"><option>Not yet decoded</option></select></label><label class="range">Minimum ID<input id="min" type="number" min="0" placeholder="0"></label><label class="range">Maximum ID<input id="max" type="number" min="0" placeholder="Any"></label></div>
+<div id="status" role="status" aria-live="polite"></div><div id="grid"></div><nav class="pager" aria-label="Catalog pages"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></nav><footer>Local assets only · Unconfirmed item attributes remain unlabelled · Items are saved before delivery.</footer>
+</main><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=id=>document.getElementById(id),limit=60;
+let offset=0,total=0,revision=0,timer,toastTimer,section=new URLSearchParams(location.search).get('section')||'all';
+if(!['all','vanity','bag'].includes(section))section='all';
+const filterIds=['q','prefix','min','max','rarity','class','min_level','max_level'];
+function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node}
+function toast(message,error=false){$('toast').textContent=message;$('toast').className=error?'error':'';$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',5000)}
+async function request(url,options){const response=await fetch(url,options),data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');return data}
+function enableActions(){document.querySelectorAll('.item-action').forEach(button=>button.disabled=!$('target').value||button.dataset.busy==='1')}
+function cardFor(item,bag){
+ const card=el('article',undefined,'card'),icon=el('div','◇','icon');
+ if(item.icon){const img=el('img');img.src='/admin/icons/'+encodeURIComponent(item.icon);img.alt='';img.loading='lazy';img.onerror=()=>img.remove();icon.replaceChildren(img)}
+ card.append(icon,el('div',item.name||'Unnamed item','name'),el('div','#'+item.id+(bag?' · Slot '+item.slot+' · ×'+item.count:''),'id'));
+ const badge=el('div',item.vanity_kind||item.rarity_name||'Item');badge.style.cssText='font-size:12px;margin-top:8px;color:'+({1:'#a4a9a5',2:'#e7eee8',3:'#83d77b',4:'#75b7ff',5:'#c99aff',6:'#f7be62'}[item.rarity]||'#afbeb5');card.append(badge);
+ if(!bag){const details=el('div',`Req. level ${item.required_level||'—'} · ${item.class_mask===0?'All classes':(item.classes||[]).join(', ')||'Class unknown'}`);details.style.cssText='color:#98ac9f;font-size:11px;line-height:1.5;margin-top:5px';card.append(details)}
+ const actions=el('div',undefined,'actions'),count=el('input'),button=el('button',bag?'Delete':'Spawn','item-action '+(bag?'delete':'spawn'));
+ count.type='number';count.min=1;count.max=bag?item.count:4294967295;count.value=bag?item.count:1;count.setAttribute('aria-label',(bag?'Delete count for ':'Count for ')+(item.name||item.id));
+ button.disabled=!$('target').value;
+ button.onclick=async()=>{
+  const n=Number(count.value),character=Number($('target').value);
+  if(!Number.isInteger(n)||n<1||n>Number(count.max)){toast('Enter a valid positive whole count.',true);return}
+  if(bag&&!window.confirm(`Delete ${n} × ${item.name||'#'+item.id} from bag slot ${item.slot}?`))return;
+  button.dataset.busy='1';button.disabled=true;
+  try{const result=await request(bag?'/admin/api/delete-item':'/admin/api/spawn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(bag?{character,item_guid:item.item_guid,slot:item.slot,count:n}:{character,item_id:item.id,count:n})});toast(bag?`Deleted ${n} · ${result.remaining} remaining`:`${item.name||'#'+item.id} ×${n} saved to slot ${result.slot}${result.delivered?' · delivered':' · available on relog'}`);if(bag)await catalog()}
+  catch(error){toast(error.message,true)}finally{button.dataset.busy='0';enableActions()}
+ };actions.append(count,button);card.append(actions);return card;
+}
+async function catalog(){
+ const version=++revision,bag=section==='bag';$('status').textContent='Loading…';
+ if(bag&&!$('target').value){$('grid').replaceChildren();$('status').textContent='Log into a character and select it to manage its bag.';$('page').textContent='';$('prev').disabled=$('next').disabled=true;return}
+ const params=new URLSearchParams({q:$('q').value,prefix:$('prefix').value,offset,limit,section});
+ for(const id of ['rarity','class','min_level','max_level'])if($(id).value)params.set(id,$(id).value);
+ if($('min').value)params.set('min_id',$('min').value);if($('max').value)params.set('max_id',$('max').value);
+ try{
+  const data=await request(bag?'/admin/api/inventory?character='+encodeURIComponent($('target').value):'/admin/api/items?'+params);if(version!==revision)return;total=data.total;
+  if(!$('rarity').dataset.loaded){for(const id of ['rarity','class'])for(const optionData of id==='rarity'?data.filters.rarities:data.filters.classes){const option=el('option',optionData.name);option.value=optionData.id;$(id).append(option)}const option=el('option','Unrestricted only');option.value=0;$('class').append(option);$('rarity').dataset.loaded='1'}
+  $('grid').replaceChildren(...data.items.map(item=>cardFor(item,bag)));
+  $('status').textContent=bag?`${total} occupied bag slots · Deletions are saved across relog.`:`${total.toLocaleString()} matching ${section==='vanity'?'vanities':'items'} · ${data.missing_names} unnamed · ${data.missing_icons} missing icons`;
+  $('page').textContent=bag?'':total?`${Math.floor(offset/limit)+1} / ${Math.ceil(total/limit)}`:'0 / 0';$('prev').disabled=bag||offset===0;$('next').disabled=bag||offset+limit>=total;
+  if(!total)$('grid').append(el('p',bag?'Your bag is empty.':'No items match your filters.'));
+ }catch(error){if(version===revision)$('status').textContent=error.message}
+}
+async function online(){
+ try{const data=await request('/admin/api/online'),selected=$('target').value;$('target').replaceChildren();
+  if(!data.characters.length){const option=el('option','No character online');option.value='';$('target').append(option)}
+  for(const character of data.characters){const option=el('option',character.name+' · #'+character.guid);option.value=character.guid;$('target').append(option)}
+  if([...$('target').options].some(option=>option.value===selected))$('target').value=selected;
+  $('connection').textContent=data.characters.length?'Connected to local world server':'Log in on your iPhone to manage items.';
+ }catch(error){$('target').replaceChildren(el('option','World server unavailable'));$('target').firstChild.value='';$('connection').textContent=error.message}enableActions();
+}
+for(const id of filterIds)$(id).addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{offset=0;catalog()},200)});
+for(const button of document.querySelectorAll('[data-section]'))button.onclick=()=>{section=button.dataset.section;offset=0;for(const tab of document.querySelectorAll('[data-section]')){tab.setAttribute('aria-pressed',tab===button);tab.style.borderColor=tab===button?'#b8da80':''}for(const id of filterIds)$(id).disabled=section==='bag';catalog()};
+$('target').onchange=()=>{enableActions();if(section==='bag')catalog()};$('prev').onclick=()=>{offset=Math.max(0,offset-limit);catalog()};$('next').onclick=()=>{offset+=limit;catalog()};for(const tab of document.querySelectorAll('[data-section]')){tab.setAttribute('aria-pressed',tab.dataset.section===section);tab.style.borderColor=tab.dataset.section===section?'#b8da80':''}for(const id of filterIds)$(id).disabled=section==='bag';online().then(catalog);setInterval(async()=>{await online();if(section==='bag')catalog()},5000);
+</script>
+</html>

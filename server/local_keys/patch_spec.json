@@ -1,0 +1,24 @@
+{
+  "patches": [
+    {
+      "name": "auth_url",
+      "find": "https://b-auth.worldofchaos.is",
+      "replace": "http://192.168.0.215:8080"
+    },
+    {
+      "name": "api_url",
+      "find": "https://b-api.worldofchaos.is/ope/iphone_subscription_player.php",
+      "replace": "http://192.168.0.215:8080/ope/iphone_subscription_player.php"
+    },
+    {
+      "name": "world_host",
+      "find": "18.167.142.163",
+      "replace": "192.168.0.215"
+    },
+    {
+      "name": "policy_pubkey",
+      "find": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYVF8O/jXdcoKWBXDGHeVmYdTQKrf5MNBysebk3PAmHXmq5H+C+89RtgDdBo5NReeoxB+9GsXjGle3l/D3urKMQ==",
+      "replace": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENCN/jQSjeR1F3owMHv29u9V6oBxECJVRpO9f7jKRwnLrKmQZR2YUwrtindYMnwpiBcT16LpFzcAB8RM9rLmMBA=="
+    }
+  ]
+}

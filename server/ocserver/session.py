@@ -1,0 +1,363 @@
+"""Per-connection world session: decode frames, dispatch by opcode, capture traffic."""
+import json
+import logging
+import math
+import time
+from pathlib import Path
+
+from . import gm
+from .protocol import chat, character, spell, world, messages as msg
+from .protocol.framing import FrameDecoder, encode_s2c
+from .protocol.opcodes import c2s_name, s2c_name
+
+log = logging.getLogger("ocserver.session")
+
+# Opcodes (C2S) the client sends during login that need no reply yet.
+# Logged so captures show them, but answered later when their formats are known.
+QUIET_C2S = {0x0018}
+
+
+class Capture:
+    """Append-only JSONL capture of every frame, one file per connection."""
+
+    def __init__(self, directory: str, peer: str):
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        safe_peer = peer.replace(":", "_").replace("[", "").replace("]", "")
+        self.path = Path(directory) / f"{stamp}_{safe_peer}.jsonl"
+        self.fh = self.path.open("a", buffering=1)
+
+    def record(self, direction: str, opcode: int, payload: bytes, check: int | None = None):
+        name = c2s_name(opcode) if direction == "C2S" else s2c_name(opcode)
+        self.fh.write(json.dumps({
+            "t": round(time.time(), 3), "dir": direction, "op": f"0x{opcode:04X}",
+            "name": name, "check": check, "len": len(payload), "hex": payload.hex(),
+        }) + "\n")
+
+    def close(self):
+        self.fh.close()
+
+
+class WorldSession:
+    def __init__(self, server, writer, peer: str):
+        self.server = server
+        self.cfg = server.cfg
+        self.db = server.db
+        self.writer = writer
+        self.peer = peer
+        self.decoder = FrameDecoder()
+        self.capture = Capture(self.cfg.capture_dir, peer)
+        self.account = None
+        self.selected_guid = None
+        self.selected_row = None
+        self.map_id = None
+        self.world_ready = False
+        self.inventory_initialized = False
+        self.hero_fields: dict[int, int] = {}     # live hero update fields (for GM edits)
+        self.hero_pos = (0.0, 0.0, 0.0)
+        self.gm = gm.GMCommands(self)
+        self.gameplay = None
+        if self.cfg.gameplay_enabled and getattr(server, 'gameplay_data', None):
+            from .gameplay import Gameplay
+            self.gameplay = Gameplay(self, server.gameplay_data)
+        self.handlers = {
+            0x0004: self.on_logon,
+            0x0015: self.on_ping,
+            0x022D: self.on_map_ping,
+            0x004B: self.on_req_list_character,
+            0x0047: self.on_create_character,
+            0x0049: self.on_delete_character,
+            0x0043: self.on_select_character,
+            0x004E: self.on_load_map_finish,
+            0x0420: self.on_chat,
+            0x0319: self.on_equip_item,
+            0x0313: self.on_swap_item,
+            0x0318: self.on_destroy_item,
+            0x0224: self.on_player_state,
+            # [C] SendPlayerState @0x10003c608 and SendStartTurn @0x10003c4e8
+            # all serialize the same MoveInfo prefix via write @0x1003d96d4.
+            0x0223: self.on_player_state,
+            0x0229: self.on_player_state,
+            0x022a: self.on_player_state,
+            0x022b: self.on_player_state,
+            0x022c: self.on_player_state,
+            0x0247: self.on_spell_cast,
+            0x0242: self.on_set_action,
+            0x0138: self.on_change_target,
+            0x0137: self.on_start_attack,
+        }
+
+    # -- transport --------------------------------------------------------
+    def send(self, opcode: int, payload: bytes = b""):
+        self.capture.record("S2C", opcode, payload)
+        log.debug("%s <- %s (0x%04X) %d bytes", self.peer, s2c_name(opcode), opcode, len(payload))
+        self.writer.write(encode_s2c(opcode, payload))
+
+    def feed(self, data: bytes):
+        for opcode, check, payload in self.decoder.feed(data):
+            self.capture.record("C2S", opcode, payload, check)
+            handler = self.handlers.get(opcode)
+            if handler is None:
+                level = logging.DEBUG if opcode in QUIET_C2S else logging.INFO
+                log.log(level, "%s -> unhandled %s (0x%04X) %d bytes: %s", self.peer,
+                        c2s_name(opcode), opcode, len(payload), payload[:64].hex())
+                continue
+            log.debug("%s -> %s (0x%04X) %d bytes", self.peer, c2s_name(opcode), opcode, len(payload))
+            try:
+                handler(payload)
+            except EOFError as exc:
+                log.warning("%s malformed %s: %s; payload=%s", self.peer, c2s_name(opcode), exc, payload.hex())
+
+    def close(self):
+        if self.gameplay:
+            self.gameplay.close()
+        self.capture.close()
+
+    # -- handlers ---------------------------------------------------------
+    def on_ping(self, payload: bytes):
+        self.send(0x0016, msg.build_pong(msg.parse_ping(payload)))
+
+    def on_map_ping(self, payload: bytes):
+        # MapPong layout INFERRED to mirror Pong (u32 echo); verify with _HandleMapPong.
+        self.send(0x022E, msg.build_pong(msg.parse_ping(payload)))
+
+    def on_logon(self, payload: bytes):
+        logon = msg.Logon.parse(payload)
+        log.info("%s Logon account=%r proto=%d platform=%d gllive=%r", self.peer,
+                 logon.account, logon.proto_version, logon.platform, logon.gllive_version)
+        account = self.db.get_account(logon.account)
+        if account is None and self.cfg.auto_register:
+            account = self.db.create_account(logon.account, logon.token, self.cfg.default_account_level)
+            log.info("%s auto-registered account %r", self.peer, logon.account)
+        if account is None or not (self.cfg.accept_any_token or account["token"] == logon.token):
+            log.info("%s Logon rejected for %r", self.peer, logon.account)
+            self.send(0x0005, msg.build_login_resp(msg.GERR_TOKEN_EXPIRED))
+            return
+        self.account = account
+        self.db.touch_login(account["id"])
+        self.send(0x0005, msg.build_login_resp(msg.GERR_OK, account["level"]))
+
+    def _rows_to_characters(self):
+        return [character.Character(guid=r["guid"], name=r["name"], race=r["race"],
+                                    klass=r["class"], gender=r["gender"], level=r["level"],
+                                    map_id=r["map_id"], appearance=bytes(r["appearance"] or b"")) for r in self.db.list_characters(self.account["id"])]
+
+    def _send_character_list(self):
+        self.send(0x004C, character.build_character_list(self._rows_to_characters()))
+
+    def on_req_list_character(self, payload: bytes):
+        if self.account is None:
+            log.warning("%s ReqListCharacter before Logon", self.peer)
+            return
+        # Record shape is reversed (character.py); numeric field *meanings* are unverified [U].
+        self._send_character_list()
+
+    def on_create_character(self, payload: bytes):
+        if self.account is None:
+            log.warning("%s CreateCharacter before Logon", self.peer)
+            return
+        req = character.parse_create_request(payload)
+        appearance = bytes(req["appearance"])
+        try:
+            row = self.db.create_character(self.account["id"], req["name"], req["race"],
+                                           req["klass"], gender=req["gender"], appearance=appearance)
+            log.info("%s created character %r (guid=%d race=%d class=%d gender=%d)", self.peer,
+                     req["name"], row["guid"], req["race"], req["klass"], req["gender"])
+            self.send(0x0048, msg.PacketWriter().u32(msg.GERR_OK).bytes())  # [U] create-ok code
+        except Exception as exc:  # e.g. UNIQUE name collision
+            log.info("%s create failed for %r: %s", self.peer, req["name"], exc)
+            self.send(0x0048, msg.PacketWriter().u32(msg.GERR_TOKEN_EXPIRED).bytes())  # [U] placeholder error
+        self._send_character_list()
+
+    def on_delete_character(self, payload: bytes):
+        if self.account is None:
+            return
+        # 0x49 request layout [U]: assume u64 guid (+ name). Parse guid defensively.
+        try:
+            guid = character.db_guid(msg.PacketReader(payload).u64())
+        except EOFError:
+            return
+        self.db.delete_character(guid, self.account["id"])
+        log.info("%s deleted character guid=%d", self.peer, guid)
+        self._send_character_list()
+
+    def on_select_character(self, payload: bytes):
+        if self.account is None:
+            return
+        guid = character.parse_select_request(payload)
+        row = self.db.get_character(guid)
+        if row is None or row["account_id"] != self.account["id"]:
+            log.info("%s select of unknown guid=%d", self.peer, guid)
+            return
+        self.world_ready = False
+        self.inventory_initialized = False
+        if self.gameplay:
+            self.gameplay.reset()
+        self.selected_guid = guid
+        self.selected_row = row
+        # New characters are stored with map_id 0, which is not a map_info.tbl row; use the
+        # configured spawn (a graveyard point read from tables/map_graveyard.tbl).
+        self.map_id = row["map_id"] or self.cfg.spawn_map_id
+        pos = (self.cfg.spawn_x, self.cfg.spawn_y, self.cfg.spawn_z)
+        self.send(0x0044, character.build_character_login_resp(
+            msg.GERR_OK, guid, self.map_id, *pos, name=row["name"]))
+        # Tell the client which map to load + where to spawn (0x4D). [U] sequence.
+        self.send(0x004D, world.build_load_map(character.wire_guid(guid), self.map_id, *pos))
+        log.info("%s selected guid=%d -> CharacterLoginResp + LoadMap map=%d pos=%s",
+                 self.peer, guid, self.map_id, pos)
+
+    def on_load_map_finish(self, payload: bytes):
+        # 0x4E: client finished loading the map -> enter it, create the hero, hand over control.
+        if self.selected_guid is None:
+            return
+        g = character.wire_guid(self.selected_guid)
+        pos = (self.cfg.spawn_x, self.cfg.spawn_y, self.cfg.spawn_z)
+        self.send(0x004F, world.build_enter_map_resp(g, self.map_id, *pos))
+        if self.cfg.send_hero_object:
+            # Without this the client has a map but ObjectMgr::GetHero() stays null and it
+            # drops the session ~12s later (device, 2026-10-17 17:55).
+            r = self.selected_row
+            hp = 100  # [U] placeholder until stats are modelled
+            fields = {character.F_LEVEL: r["level"], character.F_GENDER: r["gender"],
+                      character.F_RACE: r["race"], character.F_CLASS: r["class"],
+                      character.F_MONEY: r["money"],
+                      character.F_HP: hp, character.F_MAX_HP: hp,
+                      # [I] typical walk/run speeds; 0 means the hero cannot move.
+                      character.F_WALK_SPEED: character.f32_bits(self.cfg.walk_speed),
+                      character.F_RUN_SPEED: character.f32_bits(self.cfg.run_speed)}
+            for idx, v in zip(character.F_APPEARANCE, bytes(r["appearance"] or b"")):
+                fields[idx] = v
+            self.hero_fields = dict(fields)
+            self.hero_pos = pos
+            self.send(0x0094, world.build_hero_object_create(
+                g, self.map_id, *pos, name=r["name"], fields=fields,
+                equip=self._equip_block()))
+            # Spell book + tutorials-complete + skill bar; without it the HUD stays hidden.
+            self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
+        if self.cfg.send_hero_object:
+            from .protocol.item import build_item_object_create, build_inventory_init
+            inventory = self.db.list_items(self.selected_guid)
+            if inventory:
+                self.send(0x0ac8, build_inventory_init(g))
+                self.inventory_initialized = True
+            for item in inventory:
+                self.send(0x0094, build_item_object_create(
+                    item["guid"], item["entry_id"], item["count"], item["slot"],
+                    raw=getattr(self.server, 'item_catalog', {}).get(item["entry_id"], {}).get('raw')))
+            self.world_ready = True
+        self.send(0x0056, world.build_first_push_to_world(1))
+        if self.gameplay:
+            self.server.loop.call_soon(self.gameplay.enter)
+        log.info("%s LoadMapFinish -> EnterMapResp + %sFirstPushToWorld", self.peer,
+                 "hero ObjectCreate + " if self.cfg.send_hero_object else "")
+
+    def on_chat(self, payload: bytes):
+        # 0x0420 SendChatMessage. Lines starting with "." are GM commands (gm.py).
+        m = chat.parse_chat(payload)
+        if self.cfg.gm_enabled and self.gm.handle(m):
+            return
+        log.info("%s chat type=%d %r", self.peer, m.type, m.text)
+
+    def on_spell_cast(self, payload):
+        # [C] SendSpellCast @0x100068dcc (0x247): u32 spell, u64 target.
+        if self.gameplay and self.world_ready:
+            reader = msg.PacketReader(payload)
+            self.gameplay.cast(reader.u32(), reader.u64())
+
+    def on_set_action(self, payload):
+        # [C] SendSetActionBar @0x100069028: four u32 values.
+        if self.gameplay and self.world_ready:
+            reader = msg.PacketReader(payload)
+            self.gameplay.set_action(reader.u32(), reader.u32(), reader.u32(), reader.u32())
+
+    def on_change_target(self, payload):
+        # [C] SendChangeTarget @0x1000376f8: u64 target.
+        if self.gameplay and self.world_ready:
+            target = msg.PacketReader(payload).u64()
+            self.gameplay.target = target if target in self.gameplay.creatures else 0
+
+    def on_start_attack(self, payload):
+        # [C] SendStartAttack @0x10003760c; use saved SendChangeTarget target.
+        # [I policy] Initial prototype performs one basic hit per start request.
+        if self.gameplay and self.world_ready:
+            self.gameplay.cast(5, self.gameplay.target)
+
+    def on_player_state(self, payload: bytes):
+        # [C] Shared MoveInfo prefix: guid, position xyz (write @0x1003d96d4).
+        r = msg.PacketReader(payload)
+        guid = r.u64()
+        pos = (r.f32(), r.f32(), r.f32())
+        if self.selected_guid is not None and guid == character.wire_guid(self.selected_guid) and all(math.isfinite(v) for v in pos):
+            self.hero_pos = pos
+
+    # -- equipment ----------------------------------------------------------
+    def _raw(self, entry_id: int) -> dict:
+        return getattr(self.server, "item_catalog", {}).get(entry_id, {}).get("raw") or {}
+
+    def _equip_block(self) -> list[int]:
+        from .protocol import item as it
+        equipped = {r["slot"]: (r["entry_id"], self._raw(r["entry_id"]))
+                    for r in self.db.list_items(self.selected_guid)
+                    if it.EQUIP_START <= r["slot"] < it.EQUIP_END}
+        return it.equip_block(equipped)
+
+    def _move(self, item_row, dst: int):
+        """Persist + tell the client: 0x0314 swap, 0x0315 appearance, 0x031A OK."""
+        from .protocol import item as it
+        g = character.wire_guid(self.selected_guid)
+        src = item_row["slot"]
+        other = self.db.move_item(self.selected_guid, item_row["guid"], dst)
+        self.send(0x0314, it.build_item_swap_slot(item_row["guid"], src, other or 0, dst))
+        self.send(0x0315, it.build_equip_appearance(g, self._equip_block()))
+        self.send(0x031A, it.build_equip_respon(0x6000))
+        log.info("%s moved item %#x (entry %d) slot %d -> %d%s", self.peer, item_row["guid"],
+                 item_row["entry_id"], src, dst, f" (swapped {other:#x})" if other else "")
+
+    def on_equip_item(self, payload: bytes):
+        from .protocol import item as it
+        if self.selected_guid is None:
+            return
+        src, guid, flag, dst = it.parse_equip_item(payload)
+        rows = {r["guid"]: r for r in self.db.list_items(self.selected_guid)}
+        row = rows.get(guid)
+        if row is None:
+            log.info("%s equip of unknown item %#x", self.peer, guid)
+            self.send(0x031A, it.build_equip_respon(0x6001))   # [U] generic failure code
+            return
+        raw = self._raw(row["entry_id"])
+        if dst < 0:
+            if it.EQUIP_START <= row["slot"] < it.EQUIP_END:     # already worn -> unequip
+                dst = self.db.next_free_slot(self.selected_guid)
+            else:
+                occupied = {r["slot"] for r in rows.values()}
+                dst = it.equip_slot_for(raw, occupied)
+        if dst is None or (dst < it.EQUIP_END and not it.can_equip(raw)):
+            log.info("%s cannot equip entry %d (raw col1=%s col11=%s)", self.peer,
+                     row["entry_id"], raw.get("1"), raw.get("11"))
+            self.send(0x031A, it.build_equip_respon(0x6001))
+            return
+        self._move(row, dst)
+
+    def on_destroy_item(self, payload):
+        from .protocol.item import parse_destroy_item
+        from .item_service import delete_bag_item
+        if not self.world_ready:
+            return
+        guid, slot, count = parse_destroy_item(payload)
+        status, result = delete_bag_item(self.server, self.db, self.selected_guid, guid, slot, count)
+        if status != 200:
+            log.info('%s bag delete rejected: %s', self.peer, result['error'])
+
+    def on_swap_item(self, payload: bytes):
+        # 0x0313 drag between slots (bag <-> bag, bag <-> equipment).
+        from .protocol import item as it
+        if self.selected_guid is None:
+            return
+        src, dst = it.parse_swap_item(payload)
+        row = next((r for r in self.db.list_items(self.selected_guid) if r["slot"] == src), None)
+        if row is None or not (0 <= dst < it.BAG_END):
+            return
+        if dst < it.EQUIP_END and not it.can_equip(self._raw(row["entry_id"])):
+            self.send(0x031A, it.build_equip_respon(0x6001))
+            return
+        self._move(row, dst)

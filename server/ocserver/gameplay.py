@@ -1,0 +1,214 @@
+"""First local skills/creatures prototype. Wire shapes are cited in protocol modules.
+
+[I server policies] starter spell selection, simplified damage/healing, range,
+cast timing from spell_new col16, nearby English-name wildlife selection,
+level/HP from creature_proto col4/7. These are not full game simulation rules.
+No loot/XP/profession, AI movement, or guessed combat-log result types are sent.
+"""
+import math
+import logging
+import re
+import time
+
+from .protocol import character as ch, spell, world
+from .protocol.creature import build_creature_create
+from .protocol.item import build_object_remove
+
+# [C data] actual IDs/names/class skillsets in spell_new; [I] starter loadout policy.
+STARTERS = {1: (5233, 5235, 5238), 2: (5000, 5002, 5012), 3: (5692, 5695, 5706), 4: (5460, 5463, 5470)}
+SUPPORTED = {5, *(entry for entries in STARTERS.values() for entry in entries)}
+HEALS = {5470}
+WILDLIFE = re.compile(r'wolf|boar|bear|spider|snake|scorpion|crocodile|tiger|lion|crawler', re.I)
+log = logging.getLogger(__name__)
+
+
+class Gameplay:
+    def __init__(self, session, data):
+        self.s = session
+        self.spells = {r['id']: r for r in data['spells']}
+        self.templates = {r['id']: r for r in data['creatures']}
+        self.spawns = data['spawns']
+        self.skillsets = data.get('class_skillsets', {})
+        self.creatures = {}
+        self.cooldowns = {}
+        self.known = set()
+        self.target = 0
+        self.manual_serial = 0x80000000
+        self.refresh_timer = None
+        self.cast_timer = None
+        self.dead_until = {}
+        self.casting = False
+        self.closed = False
+        self.ready_at = 0
+
+    def reset(self):
+        for timer in (self.refresh_timer, self.cast_timer):
+            if timer:
+                timer.cancel()
+        self.refresh_timer = self.cast_timer = None
+        self.creatures.clear()
+        self.target = 0
+        self.casting = False
+        self.dead_until.clear()
+        self.ready_at = 0
+        self.closed = False
+
+    def close(self):
+        self.reset()
+        self.closed = True
+
+    def prepare(self):
+        guid, klass = self.s.selected_guid, self.s.selected_row['class']
+        self.s.db.learn_spell(guid, 5)
+        for entry in STARTERS.get(klass, ()):
+            if entry in self.spells:
+                self.s.db.learn_spell(guid, entry, klass)
+        self.known = set(self.s.db.character_spells(guid, klass)) & set(self.spells) & SUPPORTED
+        items = {r['entry_id'] for r in self.s.db.list_items(guid)}
+        actions = {slot: value for slot, value in self.s.db.character_actions(guid).items()
+                   if value[0] == 0 or (value[0] in self.known if value[1] == 0 else value[0] in items)}
+        defaults = [5] + [entry for entry in STARTERS.get(klass, ()) if entry in self.known]
+        for slot, entry in enumerate(defaults[:6]):
+            if slot not in actions:
+                actions[slot] = (entry, 0, 0)
+        for slot, entry in enumerate(defaults[1:7], start=6):
+            if slot not in actions:
+                actions[slot] = (entry, 0, 0)
+        items = {r['entry_id'] for r in self.s.db.list_items(guid)}
+        actions = {slot: value for slot, value in actions.items()
+                   if value[0] == 0 or (value[0] in self.known if value[1] == 0 else value[0] in items)}
+        return spell.build_spell_init(sorted(self.known), actions=actions,
+                                      skillsets=self.skillsets.get(str(klass), (0, 0, 0)))
+
+    def set_action(self, slot, entry, kind, extra):
+        if not 0 <= slot < 42 or kind not in (0, 1) or not 0 <= extra <= 0xffff:
+            return False
+        if entry and kind == 0 and entry not in self.known:
+            return False
+        if entry and kind == 1 and entry not in {r['entry_id'] for r in self.s.db.list_items(self.s.selected_guid)}:
+            return False
+        self.s.db.set_character_action(self.s.selected_guid, slot, entry, kind, extra)
+        return True
+
+    def enter(self):
+        if self.closed or not self.s.world_ready:
+            return
+        if self.refresh_timer:
+            self.refresh_timer.cancel()
+        self.refresh()
+
+    def refresh(self):
+        if self.closed or not self.s.world_ready:
+            return
+        pos = self.s.hero_pos
+        radius = self.s.cfg.gameplay_spawn_radius
+        for guid, mob in list(self.creatures.items()):
+            if math.dist(pos, mob['pos']) > radius * 2:
+                self.s.send(0x009c, build_object_remove(guid))
+                del self.creatures[guid]
+        nearest = []
+        now = time.monotonic()
+        for row in self.spawns:
+            template = self.templates.get(row['entry'])
+            if row['map'] != self.s.map_id or template is None or not WILDLIFE.search(template['name']):
+                continue
+            guid = (0x40a << 32) | row['id']
+            point = (row['x'], row['y'], row['z'])
+            distance = math.dist(pos, point)
+            if distance <= radius and guid not in self.creatures and self.dead_until.get(guid, 0) <= now:
+                nearest.append((distance, row['id'], guid, template, point))
+        for _, _, guid, template, point in sorted(nearest):
+            if len(self.creatures) >= self.s.cfg.gameplay_max_creatures:
+                break
+            self.add_creature(template['id'], point, guid)
+        self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
+
+    def add_creature(self, entry, pos=None, guid=None, *, replace_farthest=False):
+        if entry not in self.templates:
+            raise ValueError('Unknown creature template. Use .mobs <name> to find an ID.')
+        limit = self.s.cfg.gameplay_max_creatures
+        if limit < 1:
+            raise ValueError('Creature spawning is disabled by the local creature limit.')
+        if len(self.creatures) >= limit:
+            if not replace_farthest:
+                raise ValueError('Local creature limit reached.')
+            # [I policy] Explicit GM spawns take precedence over distant wildlife.
+            farthest = max(self.creatures, key=lambda key: math.dist(self.s.hero_pos, self.creatures[key]['pos']))
+            self.s.send(0x009c, build_object_remove(farthest))
+            del self.creatures[farthest]
+            if self.target == farthest:
+                self.target = 0
+        template = self.templates[entry]
+        raw = template['raw']
+        level = max(1, min(80, int(raw.get('4', 1))))
+        hp = max(20, min(100000, int(raw.get('7', 100))))
+        if pos is None:
+            x, y, z = self.s.hero_pos
+            pos = (x + 5, y, z)
+        if not all(math.isfinite(v) for v in pos):
+            raise ValueError('invalid creature location')
+        if guid is None:
+            self.manual_serial += 1
+            guid = (0x40a << 32) | self.manual_serial
+        self.creatures[guid] = dict(entry=entry, name=template['name'], pos=pos, hp=hp, max_hp=hp, level=level)
+        self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
+        log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
+                 self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)
+        return guid
+
+    def fail(self, entry, code):
+        self.s.send(0x0251, spell.build_spell_failed(ch.wire_guid(self.s.selected_guid), entry, code))
+        return False
+
+    def cast(self, entry, target):
+        if entry not in self.known or entry not in SUPPORTED:
+            return self.fail(entry, 0x8005)  # [C] CanCast: unknown spell
+        if self.casting or time.monotonic() < self.ready_at:
+            return self.fail(entry, 0x8008)  # [C] CanCast: currently casting
+        hero = ch.wire_guid(self.s.selected_guid)
+        if entry in HEALS:
+            if target not in (0, hero):
+                return self.fail(entry, 0x800e)
+            target, point = hero, self.s.hero_pos
+        else:
+            target = target or self.target
+            mob = self.creatures.get(target)
+            if mob is None:
+                return self.fail(entry, 0x800e)
+            point = mob['pos']
+            limit = 6 if entry in (5, 5233, 5235, 5238) else 40
+            if math.dist(self.s.hero_pos, point) > limit:
+                return self.fail(entry, 0x800a)  # [C] CanCast: target out of range
+        row = self.spells[entry]['raw']
+        duration = max(0, min(5000, int(row.get('16', 0))))
+        visual = self.spells[entry].get('visual_id', 0)
+        self.s.send(0x024a, spell.build_spell_start(hero, entry, duration, visual, target, point))
+        self.casting = True
+        def complete():
+            self.cast_timer = None
+            self.casting = False
+            if self.closed or not self.s.world_ready:
+                return
+            if entry not in HEALS and target not in self.creatures:
+                self.fail(entry, 0x800e)
+                return
+            self.s.send(0x024b, spell.build_spell_go(hero, entry, visual, target, point))
+            # [I] Deliberately simple local combat policy, not reversed spell effect math.
+            amount = 10 + 2 * self.s.hero_fields.get(ch.F_LEVEL, 1)
+            if entry in HEALS:
+                value = min(self.s.hero_fields.get(ch.F_MAX_HP, 100), self.s.hero_fields.get(ch.F_HP, 100) + amount)
+                self.s.gm.set_fields({ch.F_HP: value})
+            else:
+                mob = self.creatures[target]
+                mob['hp'] = max(0, mob['hp'] - amount)
+                self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
+                if mob['hp'] == 0:
+                    self.s.send(0x009c, build_object_remove(target))
+                    del self.creatures[target]
+                    self.dead_until[target] = time.monotonic() + 30
+            self.ready_at = time.monotonic() + .5
+        if duration:
+            self.cast_timer = self.s.server.loop.call_later(duration / 1000, complete)
+        else:
+            complete()
+        return True

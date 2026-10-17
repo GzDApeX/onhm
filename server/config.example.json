@@ -1,0 +1,21 @@
+{
+  "bind_host": "127.0.0.1",
+  "game_port": 7011,
+  "db_path": "data/ocserver.sqlite3",
+  "capture_dir": "logs/captures",
+  "log_level": "INFO",
+  "auto_register": true,
+  "accept_any_token": true,
+  "default_account_level": 0,
+
+  "auth_enabled": true,
+  "auth_port": 8080,
+  "auth_accept_any_login": true,
+  "token_ttl_seconds": 86400,
+  "policy_private_key": "local_keys/policy_ec_private.pem",
+  "policy_environment": "local",
+  "policy_min_version_code": "200202",
+  "policy_latest_version_code": "200202",
+  "policy_security_epoch": "1",
+  "policy_ttl_seconds": 31536000
+}
