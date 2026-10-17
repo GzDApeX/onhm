@@ -1,7 +1,8 @@
 # Character page
 
 The local admin site now has **Items** and **Character** navigation. Open
-`http://127.0.0.1:8080/admin/character`. The existing admin bind, enabled flag,
+`http://192.168.0.26:8090/admin/character` on the PC server (`/admin/character` on whatever
+`admin_bind_host:admin_port` is configured). The existing admin bind, enabled flag,
 Host/Origin validation and world-loop scheduling protect both pages equally.
 
 ## Available controls

@@ -1,6 +1,7 @@
 # Local item workshop
 
-The browser admin page is served at `http://127.0.0.1:8080/admin/items`.
+The browser admin page is served at `http://192.168.0.26:8090/admin/items` on the PC server
+(`admin_bind_host:admin_port`).
 It uses local extracted assets and no external services. The iOS app and its asset
 archives are read-only. Implementation is Python stdlib plus vanilla browser JS.
 

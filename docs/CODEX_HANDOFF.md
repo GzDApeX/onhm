@@ -1,4 +1,4 @@
-> **SUPERSEDED IP INFO (2026-10-17 20:00):** the server moved to the Windows laptop at **192.168.0.26** (app rebuilt for it). Read `docs/CODEX_NEW_SERVER.md` first; any line below saying 192.168.0.215 / "server on the Mac" is outdated.
+> **Historical hand-off (2026-10-17).** The server now runs on the Windows PC at **192.168.0.26** and deploys from GitHub; see `docs/WINDOWS_SETUP.md`. Lines below about 192.168.0.215, "server on the Mac" or admin on `127.0.0.1:8080` are outdated. The protocol tables and reversing notes still apply.
 
 # Handoff: ONHM local server: state as of 2026-10-17 ~18:55
 

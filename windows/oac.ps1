@@ -1,0 +1,168 @@
+﻿# OAC server control + auto-update from GitHub (GzDApeX/onhm). Source of truth: windows/oac.ps1
+# in the repo; scripts/deploy.sh on the Mac installs it to C:\OAC_SERVER\deploy\oac.ps1.
+#   oac.ps1 update   (default) fetch; if new commits: test in a staging checkout, then stop -> fast-forward -> start.
+#                    Also restarts the server if it isn't running (watchdog), so this covers boot too.
+#   oac.ps1 start | stop | restart | status
+#   'stop' also pauses update + watchdog (deploy\paused) so the server stays off; 'start' resumes.
+# Layout: C:\OAC_SERVER\repo (git clone, don't edit by hand), deploy\ (this script, key, update.log).
+# Per-PC state stays inside the clone but is git-ignored: server\config.json, server\data\ocserver.sqlite3,
+# server\logs\, windows\logs_server.out - a pull never touches them.
+param([ValidateSet('update', 'start', 'stop', 'restart', 'status')][string]$Action = 'update')
+# Not 'Stop': Windows PowerShell 5.1 turns any stderr line from git/python (unittest's progress
+# dots, git's notes) into a terminating error under 'Stop'. Failures are checked via exit codes.
+$ErrorActionPreference = 'Continue'
+
+$Root     = 'C:\OAC_SERVER'
+$Deploy   = "$Root\deploy"
+$Repo     = "$Root\repo"
+$Staging  = "$Deploy\staging"
+$Python   = 'C:\Program Files\Python312\python.exe'
+$Git      = 'C:\Program Files\Git\cmd\git.exe'
+$Log      = "$Deploy\update.log"
+$BadFile  = "$Deploy\bad_commit.txt"
+$Paused   = "$Deploy\paused"
+$Settings = Get-Content "$Deploy\settings.json" -Raw | ConvertFrom-Json
+$Branch   = $Settings.branch
+$Sub      = $Settings.server_subdir
+
+$env:Path = "C:\Program Files\Git\usr\bin;C:\Program Files\Git\cmd;C:\Program Files\Python312;$env:Path"
+$env:GIT_SSH_COMMAND = "ssh -i C:/OAC_SERVER/deploy/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=C:/OAC_SERVER/deploy/known_hosts -o BatchMode=yes"
+$env:GIT_TERMINAL_PROMPT = '0'
+
+function Write-Log($msg) {
+    $line = '{0:yyyy-MM-dd HH:mm:ss}  {1}' -f (Get-Date), $msg
+    Add-Content -Path $Log -Value $line -Encoding utf8
+    Write-Output $line
+    if ((Get-Item $Log).Length -gt 1MB) {
+        Get-Content $Log -Tail 2000 | Set-Content "$Log.tmp" -Encoding utf8
+        Move-Item "$Log.tmp" $Log -Force
+    }
+}
+
+# git with safe.directory so it works as SYSTEM (scheduled task) and as the user.
+function Invoke-Git {
+    $out = & $Git -c safe.directory=* -C $Repo @args 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed: $out" }
+    $out
+}
+
+function Test-Running {
+    [bool](Get-NetTCPConnection -LocalPort 7011 -State Listen -ErrorAction SilentlyContinue)
+}
+
+function Stop-Server {
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.CommandLine -like '*ocserver --config*' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Write-Log "stopped server pid $($_.ProcessId)" }
+    for ($i = 0; $i -lt 20 -and (Test-Running); $i++) { Start-Sleep -Milliseconds 500 }
+}
+
+function Start-Server {
+    if (Test-Running) { return $true }
+    $dir = "$Repo\$Sub"
+    $out = "$Repo\windows\logs_server.out"
+    # First run seeds the per-PC files from the committed templates (same as windows\start_server.bat).
+    if (-not (Test-Path "$dir\config.json")) { Copy-Item "$dir\config.windows.json" "$dir\config.json" }
+    # Add settings that are new in config.windows.json; existing keys in config.json are kept.
+    & $Python "$Repo\windows\merge_config.py" 2>&1 | ForEach-Object { Write-Log "$_" }
+    if (-not (Test-Path "$dir\data\ocserver.sqlite3")) { Copy-Item "$dir\data\ocserver.seed.sqlite3" "$dir\data\ocserver.sqlite3" }
+    New-Item -ItemType Directory -Force "$dir\logs\captures" | Out-Null
+    $cmd = "cmd.exe /c `"`"$Python`" -m ocserver --config config.json --host 0.0.0.0 >> `"$out`" 2>&1`""
+    Add-Content $out ("[{0:yyyy-MM-dd HH:mm:ss}] starting ONHM server at {1}" -f (Get-Date), (Invoke-Git rev-parse --short HEAD)) -Encoding utf8
+    # Win32_Process.Create detaches from the scheduled task's job, so the server outlives the task run.
+    $r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $dir }
+    if ($r.ReturnValue -ne 0) { Write-Log "start failed: Win32_Process.Create returned $($r.ReturnValue)"; return $false }
+    for ($i = 0; $i -lt 30; $i++) { if (Test-Running) { Write-Log "server up (pid $($r.ProcessId))"; return $true }; Start-Sleep 1 }
+    Write-Log "server did not open port 7011 within 30s; see repo\windows\logs_server.out"
+    return $false
+}
+
+# Runs every tests\test_*.py in the given server folder; returns failing file names.
+function Invoke-Tests($serverDir) {
+    $failed = @()
+    foreach ($t in Get-ChildItem "$serverDir\tests\test_*.py") {
+        Push-Location $serverDir
+        try { $out = & $Python -m unittest discover -s tests -p $t.Name 2>&1 | Out-String } finally { Pop-Location }
+        if ($LASTEXITCODE -ne 0) { $failed += $t.Name; Write-Log "  FAIL $($t.Name): $(($out -split "`n" | Select-Object -Last 15) -join ' | ')" }
+    }
+    $failed
+}
+
+function Update-Server {
+    # Paused by stop_server.bat: keep the server off. The task runs as SYSTEM, so this also stops
+    # a server that a non-elevated 'oac.ps1 stop' could not kill.
+    if (Test-Path $Paused) { if (Test-Running) { Stop-Server }; return }
+    if (-not $Settings.repo_url) { throw 'deploy\settings.json has no repo_url yet' }
+    Invoke-Git fetch --quiet origin $Branch | Out-Null
+    $local  = (Invoke-Git rev-parse HEAD).Trim()
+    $remote = (Invoke-Git rev-parse "origin/$Branch").Trim()
+
+    $bad = if (Test-Path $BadFile) { (Get-Content $BadFile -Raw).Trim() } else { '' }
+    if ($local -eq $remote -or $bad -eq $remote) {
+        if (-not (Test-Running)) { Write-Log 'server not running; starting (watchdog)'; [void](Start-Server) }
+        return
+    }
+    $range = "$($local.Substring(0,8))..$($remote.Substring(0,8))"
+    Write-Log "new commits $range"
+    Invoke-Git log --oneline "$local..$remote" | ForEach-Object { Write-Log "  $_" }
+
+    # Changes outside the server folder (RE notes, docs, client tools) need no restart.
+    & $Git -c safe.directory=* -C $Repo diff --quiet $local $remote -- $Sub
+    if ($LASTEXITCODE -eq 0) {
+        Invoke-Git merge --ff-only --quiet $remote | Out-Null
+        Write-Log 'no server changes; fast-forwarded without restart'
+        return
+    }
+
+    # Test the new code in a throwaway checkout while the old server keeps running.
+    if (Test-Path $Staging) { & $Git -c safe.directory=* -C $Repo worktree remove --force $Staging 2>$null; Remove-Item -Recurse -Force $Staging -ErrorAction SilentlyContinue }
+    & $Git -c safe.directory=* -C $Repo worktree prune 2>$null
+    Invoke-Git worktree add --detach --quiet $Staging $remote | Out-Null
+    try {
+        Write-Log 'running tests on new code'
+        $failed = @(Invoke-Tests "$Staging\$Sub")
+    } finally {
+        & $Git -c safe.directory=* -C $Repo worktree remove --force $Staging 2>$null
+    }
+    if ($failed.Count) {
+        Set-Content $BadFile $remote
+        Write-Log "tests failed ($($failed -join ', ')); staying on $($local.Substring(0,8)). Push a fix and it will retry."
+        return
+    }
+
+    Stop-Server
+    Invoke-Git merge --ff-only --quiet $remote | Out-Null
+    if (Start-Server) {
+        Remove-Item $BadFile -ErrorAction SilentlyContinue
+        Write-Log "updated to $($remote.Substring(0,8))"
+    } else {
+        Write-Log "new code failed to start; rolling back to $($local.Substring(0,8))"
+        Stop-Server
+        Invoke-Git reset --hard --quiet $local | Out-Null
+        Set-Content $BadFile $remote
+        [void](Start-Server)
+    }
+}
+
+# One run at a time (the scheduled task and a manual run could overlap).
+$mutex = New-Object System.Threading.Mutex($false, 'Global\OAC_SERVER_UPDATE')
+if (-not $mutex.WaitOne(0)) { Write-Output 'another oac.ps1 run is in progress'; exit 0 }
+try {
+    switch ($Action) {
+        'update'  { Update-Server }
+        'start'   { Remove-Item $Paused -ErrorAction SilentlyContinue; [void](Start-Server) }
+        'stop'    { Set-Content $Paused (Get-Date -Format s); Stop-Server }
+        'restart' { Remove-Item $Paused -ErrorAction SilentlyContinue; Stop-Server; [void](Start-Server) }
+        'status'  {
+            Write-Output ("running: {0}" -f (Test-Running))
+            if (Test-Path $Paused) { Write-Output 'paused:  yes (stop_server.bat); start_server.bat resumes' }
+            Write-Output ("commit:  {0}" -f (Invoke-Git log -1 --format='%h %s (%cr)'))
+            if (Test-Path $BadFile) { Write-Output ("skipped bad commit: {0}" -f (Get-Content $BadFile)) }
+        }
+    }
+} catch {
+    Write-Log "ERROR: $($_.Exception.Message)"
+    exit 1
+} finally {
+    $mutex.ReleaseMutex()
+}

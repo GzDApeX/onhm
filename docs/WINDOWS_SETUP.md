@@ -1,81 +1,80 @@
-# ONHM local server: Windows bundle
+# Windows PC: the server host
 
-A self-contained copy of the local server for the user's ONHM iOS client, with the game data
-it needs, the user's saved character/items, and every doc written so far. Hand this whole folder
-to Codex on the Windows laptop.
+The Mac is the main machine: all code, reverse engineering and app builds happen there. The
+Windows PC only runs the server, and it updates itself from GitHub.
 
 ```
-START_HERE.md               this file
-windows/start_server.bat            run the server (logs to logs_server.out next to this file)
-stop_server.bat             stop it
-check_setup.bat             read-only checks: Python, OpenSSL, IP, tests
-setup_firewall_ADMIN.bat    open TCP 7011 + 8080 on the private network   (run as Administrator)
-install_autostart_ADMIN.bat start at boot via Task Scheduler              (run as Administrator)
-server/                     the server (Python 3 stdlib only)
-  config.json               live config; advertise_host/auth_bind_host = 192.168.0.26 (this laptop)
-  local_keys/               PRIVATE policy-signing key the app trusts. Keep it private; don't regenerate it
-  data/ocserver.sqlite3     the user's account, character "SoReZ" (lvl 70) and items (snapshot)
-  data/catalog/             item list + icons for the admin item spawner
-  tests/                    unit tests
-docs/                       CODEX_NEW_SERVER.md (read first), CODEX_HANDOFF.md, specs, ITEM_PACKET.md
-reference/                  reverse-engineering notes from the Mac: decompiled C (re_data/*.c),
-                            symbol table, opcode tables, Ghidra scripts, project notes
+Mac (edit, test, git push) --> GitHub GzDApeX/onhm --> Windows PC (auto-update every minute) <-- phone
 ```
 
-## Part 1: for the human (one-time setup)
+## The setup
+| What | Value |
+|---|---|
+| Server host | Windows PC **DESKTOP-QATP1EB**, **`192.168.0.26`** (Wi-Fi MAC `5C:B4:7E:37:C9:1D`, reserved on the Virgin Media Hub 5 at `192.168.0.1`) |
+| Ports | TCP **7011** world, **8080** auth + web API, **8090** admin tools (8081 is qBittorrent's) |
+| Admin tools | http://192.168.0.26:8090/admin/items (items, vanities, bag), `/admin/character`, `/admin/guide`, from any device on the home network. No password; the firewall rules allow the Private profile only |
+| Phone | iPhone `192.168.0.153`, app `testing-192.168.0.26.ipa` (Sideloadly). 13 strings in the app have `192.168.0.26` baked in |
+| Clone | `C:\OAC_SERVER\repo` (don't edit by hand; it's fast-forwarded automatically) |
+| Updater | `C:\OAC_SERVER\deploy\oac.ps1`, run every minute by the **"OAC Server AutoUpdate"** task as SYSTEM. Source: `windows/oac.ps1` in this repo |
+| SSH from the Mac | `ssh onhm-pc` (user `krys`, key `~/.ssh/onhm_pc_ed25519`; public half in `windows/mac_onhm_pc.pub`) |
 
-1. **This laptop must keep the IP `192.168.0.26`** (DESKTOP-QATP1EB, Wi-Fi MAC
-   `5C:B4:7E:37:C9:1D`). The phone app `testing-192.168.0.26.ipa` (built on the Mac, install
-   with Sideloadly) has that address baked in. In the Virgin Hub 5, reserve `192.168.0.26` for
-   that MAC (Advanced settings → DHCP → reserved IP) so it never changes. If you ever switch the
-   laptop to Ethernet its IP/MAC changes: rebuild the app on the Mac with
-   `python3 -I re/tools/rebuild_for_ip.py <new-ip>` + `scripts/repackage_utf8.py`.
-2. **Install Python 3.10+** from python.org. Tick **"Add python.exe to PATH"** and, for autostart,
-   **"Install for all users"**.
-3. **OpenSSL:** if Git for Windows is installed, nothing to do (it's found automatically).
-   Otherwise install "Win64 OpenSSL Light", or set the env var `ONHM_OPENSSL` to an `openssl.exe`.
-4. Run **`setup_firewall_ADMIN.bat`** as Administrator, and set the network profile to **Private**.
-5. Run **`check_setup.bat`**: Python, OpenSSL and `192.168.0.26` should all show, and the tests
-   say OK.
-6. Make sure Windows **time sync** is on (Settings → Time → "Set time automatically"). Login breaks
-   if this PC's clock is more than ~1 minute off the phone's.
-7. Power settings: **Sleep = Never** (and disable "turn off network adapter to save power").
-8. Start with **`start_server.bat`**, or run **`install_autostart_ADMIN.bat`** once to start at
-   every boot.
-9. Install **`testing-192.168.0.26.ipa`** on the phone with Sideloadly (same as before). The old
-   `testing.ipa` points at the Mac (`192.168.0.215`) and won't reach this laptop.
+## How a change reaches the server
+1. On the Mac: commit and `git push` (or `scripts/deploy.sh` to skip the one-minute wait).
+2. The updater fetches `main`. If only files outside `server/` changed, it fast-forwards without
+   a restart. Otherwise it runs every `server/tests/test_*.py` in a throwaway checkout; if they
+   pass it stops the server, fast-forwards, and starts it again. A commit whose tests fail is
+   recorded in `deploy\bad_commit.txt` and skipped until you push a fix. If the new code doesn't
+   open port 7011 within 30 s it rolls back.
+3. The updater is also the watchdog: a stopped server is restarted within a minute (also after a
+   reboot).
 
-Admin tools (items, vanities, character editor): `http://192.168.0.26:8090/admin/items`, from this PC or any device on the home network.
+`scripts/deploy.sh` also installs `windows/oac.ps1` onto the PC when it changed (only if it parses;
+the previous copy is kept as `oac.ps1.bak`).
 
-## Part 2: for Codex
+## Per-PC state (git-ignored, never touched by a pull)
+- `server\config.json`: created from `server\config.windows.json` on first start. Keys added to
+  `config.windows.json` later are merged in on every start (`windows\merge_config.py`); keys
+  already in `config.json` are never changed.
+- `server\data\ocserver.sqlite3`: the live accounts/characters/items (SoReZ, level 70). Seeded
+  once from `ocserver.seed.sqlite3`. **This is the only copy that matters.** Back it up while the
+  server is stopped.
+- `server\logs\captures\*.jsonl`: every frame of every connection, both directions, hex.
+- `windows\logs_server.out`: server log. `deploy\update.log`: updater log.
 
-You are continuing an existing project. Read in this order:
-0. `docs/CODEX_NEW_SERVER.md`: **the server now runs HERE at 192.168.0.26**; this overrides
-   any 192.168.0.215 / "server on the Mac" notes elsewhere.
-1. `docs/CODEX_HANDOFF.md`: rules, what works on the device, all reversed packet layouts,
-   open tasks (armour rendering first, then the character editor).
-2. `docs/CODEX_CHARACTER_EDITOR_SPEC.md`, `docs/CODEX_ITEM_SPAWNER_SPEC.md`, `docs/ITEM_PACKET.md`.
-3. `reference/` as needed (`re_data/dec_*.c` are Ghidra decompiles of the client functions
-   cited in the code; `symbols_text.txt` maps every client function to its address;
-   `opcodes_s2c.tsv` / `opcodes_c2s.tsv` map opcodes to handlers/builders).
+## On the PC
+- `windows\status_server.bat`: running?, deployed commit, last updater lines.
+- `windows\stop_server.bat`: stops the server and pauses auto-update (`deploy\paused`), so it
+  stays off. Without admin rights the stop happens on the updater's next run (≤ 1 min).
+- `windows\start_server.bat`: resumes auto-update and starts the server.
+- `windows\check_setup.bat`: Python, OpenSSL, the IP, and the tests.
+- `windows\setup_firewall_ADMIN.bat`: the three firewall rules (run once, as administrator).
 
-Windows-specific notes:
-- **No client binary or Ghidra project here.** The IPA, Ghidra project and iPhone tooling stay
-  on the Mac. You can work from the decompiles in `reference/re_data/`. If you need a function
-  that isn't decompiled there, write down the address in your summary and ask the user to run
-  it on the Mac (`docs/CODEX_HANDOFF.md`, Tooling notes), rather than guessing a layout.
-- Run tests per file (`check_setup.bat` does this). One test binds the LAN IP and fails if this
-  PC isn't on `192.168.0.26`.
-- Restart after code changes: `stop_server.bat` then `start_server.bat`
-  (or `schtasks /Run /TN "ONHM Server"`).
-- Live logs: `logs_server.out` (in this folder). Packet captures: `server/logs/captures/*.jsonl`.
-- Do not change `local_keys/` or the IP settings in `config.json` (192.168.0.26 is baked into the app).
-- If you also keep working on the Mac copy, you have two diverging copies. Treat this folder as
-  the main copy from now on, or ask the user which one is authoritative.
+## From the Mac
+```sh
+scripts/deploy.sh                 # push + update the PC now + status
+scripts/deploy.sh --logs          # ... then follow the PC's server log
+ssh onhm-pc 'powershell -File C:\OAC_SERVER\deploy\oac.ps1 status'
+ssh onhm-pc 'Get-Content -Tail 30 C:\OAC_SERVER\deploy\update.log'
+```
 
-## Known state at bundle time (2026-10-17)
-- Working on the device: login, character create/select, enter world (High Forest),
-  movement, HUD/skill bar, GM chat commands (`.help`), item spawner, equipping weapons
-  (persisted).
-- Open: armour doesn't render (lead in the handoff), character editor, char-select/loading model
-  look, class spells on the skill bar, XP bar, NPCs/monsters.
+## Rules that keep the phone working
+- The PC must keep `192.168.0.26`; `advertise_host` and `auth_bind_host` stay `192.168.0.26`.
+  For a new IP, rebuild the app on the Mac: `python3 -I re/tools/rebuild_for_ip.py <ip>`, then
+  `python3 -I scripts/repackage_utf8.py ~/Downloads/testing-<ip>.ipa`, then Sideloadly. It
+  retargets the known-working build; never rebuild from the original binary plus
+  `patch_spec.json` alone (that misses extra endpoint rows and the resource patch).
+- Never regenerate `server/local_keys/`: the app trusts only that key's public half.
+- Windows time sync must stay on: the signed startup policy is valid ±60 s.
+- Sleep = Never, and don't let Windows turn off the network adapter to save power.
+- OpenSSL is found automatically (PATH, Git for Windows, `C:\Program Files\OpenSSL-Win64`) or via
+  `ONHM_OPENSSL`.
+
+## If the phone can't connect
+1. `ipconfig` on the PC shows `192.168.0.26`.
+2. `windows\status_server.bat` says `running: True`, and not paused.
+3. `netstat -ano | findstr ":7011 :8080"` shows LISTENING.
+4. The firewall rules exist and the network profile is **Private**.
+5. `windows\logs_server.out` has a `TCP connect from 192.168.0.153`. If not, it's the network;
+   if yes, read the lines after it.
+6. The phone runs the `.26` build, not the old `testing.ipa` (that one points at the Mac,
+   `192.168.0.215`).

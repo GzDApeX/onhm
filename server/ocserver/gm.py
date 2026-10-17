@@ -73,10 +73,11 @@ class GMCommands:
             self.reply("Equip from your bag as usual. .gear lists worn items; .refreshgear reloads their appearance.", t)
         elif page == 'character':
             self.reply("Character: .character | .level <1-80> | .money [base units]", t)
-            self.reply("Live stats: .hp <max HP> | .heal | .speed <0.5-50>. Identity edits need logout and the Mac Character page.", t)
+            self.reply("Live stats: .hp <max HP> | .heal | .speed <0.5-50>. Identity edits need logout and the browser Character page.", t)
         elif page == 'guide':
             self.reply("Local private server. Admin commands work in normal chat; no extra app install needed.", t)
-            self.reply("On the Mac: http://127.0.0.1:8080/admin/character | /admin/items | /admin/guide", t)
+            base = f"http://{self.s.cfg.admin_bind_host}:{self.s.cfg.admin_port}"
+            self.reply(f"Browser: {base}/admin/character | /admin/items | /admin/guide", t)
         elif not page:
             self.reply("ADMIN MENU: .admin items | .admin character | .admin skills | .admin world | .admin guide", t)
             self.reply("Quick start: .items staff -> .spawn <id> -> equip from your bag. Type .help for all commands.", t)

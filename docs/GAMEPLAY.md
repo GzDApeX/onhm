@@ -1,7 +1,7 @@
 # Vanities, bag deletion, and the first gameplay prototype
 
 This update extends the local server. It does not modify the original IPA, client
-assets, or `re/bin`. Keep auth_bind_host and advertise_host at 192.168.0.215.
+assets, or `re/bin`. Keep auth_bind_host and advertise_host at the server host's IP (192.168.0.26, see WINDOWS_SETUP.md).
 [C] means confirmed reader/data; [I] is inference or server policy; [U] unknown.
 
 ## Available to try
