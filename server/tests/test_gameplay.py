@@ -336,15 +336,31 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         for mob in game.creatures.values():
             self.assertAlmostEqual(math.dist((x, y, z), mob['pos']), 8.0, places=3)
 
-    async def test_dummy_resets_to_full_hp_instead_of_dying(self):
+    async def test_dummy_stays_empty_then_refills_instead_of_dying(self):
+        import ocserver.gameplay as gp
         game = self.session.gameplay
         self.add_dummy_templates(game, (784,))
         guid = game.add_creature(784)
         await read_frame(self.reader)
         game.creatures[guid]['hp'] = 1
-        self.send(0x247, struct.pack('<IQ', 5233, guid))
-        self.assertEqual([(await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x9e])
+        old, gp.DUMMY_REFILL_SECONDS = gp.DUMMY_REFILL_SECONDS, 0.05
+        try:
+            self.send(0x247, struct.pack('<IQ', 5233, guid))
+            self.assertEqual([(await read_frame(self.reader))[0] for _ in range(3)], [0x24a, 0x24b, 0x9e])
+            self.assertEqual(game.creatures[guid]['hp'], 0)          # bar shows empty first
+            op, body = await read_frame(self.reader)                 # then the refill
+        finally:
+            gp.DUMMY_REFILL_SECONDS = old
+        self.assertEqual(op, 0x9e)
+        self.assertEqual(struct.unpack_from('<I', body, len(body) - 4)[0], 30)
         self.assertEqual(game.creatures[guid]['hp'], game.creatures[guid]['max_hp'])
+
+    async def test_creature_hp_keeps_large_template_values(self):
+        game = self.session.gameplay
+        game.templates[4275] = dict(id=4275, name='Dummy', name_id=1, display_id=1, raw={'4': 73, '7': 500000})
+        guid = game.add_creature(4275)
+        await read_frame(self.reader)
+        self.assertEqual(game.creatures[guid]['max_hp'], 500000)
 
     async def test_natural_dummy_spawns_are_populated(self):
         game = self.session.gameplay

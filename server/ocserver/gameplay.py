@@ -19,9 +19,14 @@ STARTERS = {1: (5233, 5235, 5238), 2: (5000, 5002, 5012), 3: (5692, 5695, 5706),
 SUPPORTED = {5, *(entry for entries in STARTERS.values() for entry in entries)}
 HEALS = {5470}
 WILDLIFE = re.compile(r'wolf|boar|bear|spider|snake|scorpion|crocodile|tiger|lion|crawler', re.I)
-# [I policy] Training dummies (13 templates, 44 shipped spawns) spawn like wildlife, and reset to
-# full HP instead of dying so they can be hit indefinitely.
+# [I policy] Training dummies (13 templates, 44 shipped spawns) spawn like wildlife, and refill
+# to full HP instead of dying so they can be hit indefinitely. They stay at 0 for a moment first:
+# the target bar (DlgHUD::Update @0x10022fd74, frame from fields 7/8) only redraws per frame, so
+# an instant refill hid every hit that emptied the bar.
 DUMMY = re.compile(r'dummy', re.I)
+DUMMY_REFILL_SECONDS = 3.0
+# [C data] creature_proto col 7 HP reaches 500000 (dummy 4275); keep a sanity cap above that.
+MAX_CREATURE_HP = 10_000_000
 log = logging.getLogger(__name__)
 
 
@@ -163,7 +168,7 @@ class Gameplay:
         template = self.templates[entry]
         raw = template['raw']
         level = max(1, min(80, int(raw.get('4', 1))))
-        hp = max(20, min(100000, int(raw.get('7', 100))))
+        hp = max(20, min(MAX_CREATURE_HP, int(raw.get('7', 100))))
         if pos is None:
             x, y, z = self.s.hero_pos
             pos = (x + 5, y, z)
@@ -177,6 +182,13 @@ class Gameplay:
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)
         return guid
+
+    def refill_dummy(self, guid):
+        mob = self.creatures.get(guid)
+        if self.closed or not self.s.world_ready or mob is None or mob['hp'] != 0:
+            return
+        mob['hp'] = mob['max_hp']
+        self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
 
     def fail(self, entry, code):
         self.s.send(0x0251, spell.build_spell_failed(ch.wire_guid(self.s.selected_guid), entry, code))
@@ -225,8 +237,7 @@ class Gameplay:
                 mob['hp'] = max(0, mob['hp'] - amount)
                 self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
                 if mob['hp'] == 0 and DUMMY.search(mob['name']):
-                    mob['hp'] = mob['max_hp']
-                    self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
+                    self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
                 elif mob['hp'] == 0:
                     self.s.send(0x009c, build_object_remove(target))
                     del self.creatures[target]
