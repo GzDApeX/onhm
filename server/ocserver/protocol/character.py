@@ -64,20 +64,21 @@ def f32_bits(v: float) -> int:
     return struct.unpack("<I", struct.pack("<f", v))[0]
 
 # Per-character record shape after the u64 guid (CONFIRMED widths/order @0x100131f50):
-#   str16 name, u32 x11, f32 x3 (position), u32 x26 (display block), VIP u32 x6
+#   str16 name, u32 x11, f32 x3 (position), u32 x28 (display block), VIP u32 x6
 # The VIP reader (Player::LoadFromVipInfoPacket @0x10013286c, 6 u32) runs whenever bytes remain
 # in the *packet*, so a short record makes the next record parse from the wrong offset.
 RECORD_U32_BLOCK1 = 11
 RECORD_VIP_U32 = 6
 # [C] Display block store order: update-field byte offsets, None = read and discarded
-# (0x100132350..0x100132778). 0x98..0xb0 armour, 0xb8/0xc0/0xc8 weapon entries,
-# 0x64..0x70 weapon class/subclass, 0xcc..0xd4 decorations: same meanings as the 0x315
-# equip block (item.equip_block). 0xe4/0xe8/0xd8 are [U]; bit 0 of 0xec clears 0x98
-# after the read ([I] hide helmet), so it stays 0.
-RECORD_DISPLAY_FIELDS = (0xE4, 0xE8, 0x98, 0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0,
+# (0x100132350..0x100132778): one u32 after 0x98 (cursor += 8 @0x1001323d4), four after
+# 0xb0 (0x100132454..0x10013252c), and a final flags u32 whose bit 0 clears 0x98
+# (@0x100132778, [I] hide helmet), sent as 0. 0x98..0xb0 armour, 0xb8/0xc0/0xc8 weapon
+# entries, 0x64..0x70 weapon class/subclass, 0xcc..0xd4 decorations: same meanings as the
+# 0x315 equip block (item.equip_block). 0xe4/0xe8/0xd8/0xec are [U].
+RECORD_DISPLAY_FIELDS = (0xE4, 0xE8, 0x98, None, 0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0,
                          None, None, None, None,
                          0xB4, 0xB8, 0xC0, 0xC8, 0xCC, 0xD0, 0xD4, 0xD8,
-                         0x64, 0x68, 0x6C, 0x70, 0xEC)
+                         0x64, 0x68, 0x6C, 0x70, 0xEC, None)
 
 
 @dataclass

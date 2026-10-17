@@ -181,8 +181,9 @@ count × ( u64 guid
           str16 name
           u32 ×11          # [C] fields 4 gender, 3 level, 5 race, 33 class, 6, 34-37, 79, then map
           f32 ×3           # [C] position x,y,z -> vt+0x68 setter (no f32 before block 1)
-          u32 ×26          # [C] display fields, store order: e4 e8 98 9c a0 a4 a8 ac b0,
-                           #     4 discarded, b4 b8 c0 c8 cc d0 d4 d8 64 68 6c 70 ec
+          u32 ×28          # [C] display fields, store order: e4 e8 98, 1 discarded,
+                           #     9c a0 a4 a8 ac b0, 4 discarded, b4 b8 c0 c8 cc d0 d4 d8
+                           #     64 68 6c 70 ec, flags (bit 0 clears 0x98)
                            #     (armour/weapon/decoration as in the 0x315 equip block)
           u32 ×6 )         # [C] VIP sub-block, Player::LoadFromVipInfoPacket 0x10013286c;
                            #     read whenever packet bytes remain, so records must be exact

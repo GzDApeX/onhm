@@ -264,7 +264,7 @@ done), but keep the equip packets as they are.
 
 ## Other known gaps (pick after the above, ask the user)
 - **Loading-screen / char-select model looks wrong.** The 0x4C list record's block 2
-  (`character.serialize_list_record`; fixed 2026-10-17: 26 display u32 + 6 VIP, see PROTOCOL.md) was all zeros. The client
+  (`character.serialize_list_record`; fixed 2026-10-17: 28 display u32 + 6 VIP, see PROTOCOL.md) was all zeros. The client
   writes those into fields 0xe4,0xe8,0x98,0x9c,0xb0,0xb4,0xb8,0xc0,0xc8,0xcc,0xd0,0xd4,0xd8,
   0x64,0x68,0x6c,0x70,0xec (store order in `Player::LoadFromCharacterListPacket` @0x100131f50;
   confirm exact order). Fill the equipment ones from equipped items, and check whether

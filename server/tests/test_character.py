@@ -34,7 +34,7 @@ class RecordShapeTests(unittest.TestCase):
         self.assertEqual(r.remaining(), 0)           # consumed exactly
 
     def test_second_record_starts_where_client_reader_ends(self):
-        # Client reader per record: u64 guid, str16 name, u32 x11, f32 x3, u32 x26, VIP u32 x6
+        # Client reader per record: u64 guid, str16 name, u32 x11, f32 x3, u32 x28, VIP u32 x6
         # (Player::LoadFromCharacterListPacket @0x100131f50). Walk two records that way.
         chars = [character.Character(guid=1, name="SoReZ", race=2, klass=2, level=70),
                  character.Character(guid=2, name="GM_Arch", race=1, klass=3, level=1)]
@@ -52,12 +52,15 @@ class RecordShapeTests(unittest.TestCase):
         self.assertEqual(r.u32(), 0)
         self.assertEqual(r.remaining(), 0)
 
-    def test_record_is_32_u32_after_position(self):
-        # 26 display u32 (9 stored, 4 discarded, 13 stored) + 6 VIP, per the client reader.
-        self.assertEqual(len(character.RECORD_DISPLAY_FIELDS), 26)
-        self.assertEqual(sum(f is None for f in character.RECORD_DISPLAY_FIELDS), 4)
+    def test_record_is_34_u32_after_position(self):
+        # 28 display u32 (22 stored, 6 discarded) + 6 VIP, per the client reader. A phone
+        # select of a second character echoed "07 00 'GM_Arc'" as its guid when this was 26.
+        self.assertEqual(len(character.RECORD_DISPLAY_FIELDS), 28)
+        self.assertEqual(sum(f is None for f in character.RECORD_DISPLAY_FIELDS), 6)
+        self.assertEqual(character.RECORD_DISPLAY_FIELDS[2:5], (0x98, None, 0x9C))
+        self.assertIsNone(character.RECORD_DISPLAY_FIELDS[-1])
         c = character.Character(guid=1, name="A")
-        self.assertEqual(len(character.serialize_list_record(c)), 8 + 2 + 1 + 4 * (11 + 3 + 26 + 6))
+        self.assertEqual(len(character.serialize_list_record(c)), 8 + 2 + 1 + 4 * (11 + 3 + 28 + 6))
 
     def test_record_carries_equipped_display_fields(self):
         display = {0x98: 10338, 0xB0: 9183, 0xB8: 8367, 0x64: 2, 0xCC: 9680, 0xD4: 9684}
