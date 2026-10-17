@@ -19,7 +19,10 @@ Mac (edit, test, git push) --> GitHub GzDApeX/onhm --> Windows PC (auto-update e
 | SSH from the Mac | `ssh onhm-pc` (user `krys`, key `~/.ssh/onhm_pc_ed25519`; public half in `windows/mac_onhm_pc.pub`) |
 
 ## How a change reaches the server
-1. On the Mac: commit and `git push` (or `scripts/deploy.sh` to skip the one-minute wait).
+1. On the Mac: commit and `git push`, or `scripts/deploy.sh`, which pushes, starts the
+   "OAC Server AutoUpdate" task right away and waits for its result. Only the task (SYSTEM)
+   updates the clone; never run `oac.ps1 update` by hand as another user (it refuses without
+   the lock, because a parallel run once broke the task's staging checkout).
 2. The updater fetches `main`. If only files outside `server/` changed, it fast-forwards without
    a restart. Otherwise it runs every `server/tests/test_*.py` in a throwaway checkout; if they
    pass it stops the server, fast-forwards, and starts it again. A commit whose tests fail is

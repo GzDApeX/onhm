@@ -80,7 +80,10 @@ function Start-Server {
 # Runs every tests\test_*.py in the given server folder; returns failing file names.
 function Invoke-Tests($serverDir) {
     $failed = @()
-    foreach ($t in Get-ChildItem "$serverDir\tests\test_*.py") {
+    $tests = @(Get-ChildItem "$serverDir\tests\test_*.py" -ErrorAction SilentlyContinue)
+    # A broken staging checkout must not pass (no tests) or fail (no tests dir) the commit.
+    if (-not $tests.Count) { throw "no tests found in $serverDir\tests; staging checkout incomplete" }
+    foreach ($t in $tests) {
         Push-Location $serverDir
         try { $out = & $Python -m unittest discover -s tests -p $t.Name 2>&1 | Out-String } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { $failed += $t.Name; Write-Log "  FAIL $($t.Name): $(($out -split "`n" | Select-Object -Last 15) -join ' | ')" }
@@ -144,14 +147,27 @@ function Update-Server {
     }
 }
 
-# One run at a time (the scheduled task and a manual run could overlap).
-$mutex = New-Object System.Threading.Mutex($false, 'Global\OAC_SERVER_UPDATE')
-if (-not $mutex.WaitOne(0)) { Write-Output 'another oac.ps1 run is in progress'; exit 0 }
+# One run at a time. The scheduled task runs as SYSTEM; a normal user may be unable to open the
+# lock SYSTEM created, and must then not touch the repo or staging: on 2026-10-17 a manual run
+# without the lock deleted the task's staging checkout mid-test and a good commit was marked bad.
+# Without the lock, start/stop only set or clear the pause flag; the task acts on it within a minute.
+$mutex = $null; $locked = $false
+try { $mutex = New-Object System.Threading.Mutex($false, 'Global\OAC_SERVER_UPDATE'); $locked = $mutex.WaitOne(0) } catch { }
+if (-not $locked -and $Action -in 'update', 'restart') {
+    Write-Output 'oac.ps1: another run holds the lock (or it is not accessible); run the "OAC Server AutoUpdate" task instead'
+    exit 0
+}
 try {
     switch ($Action) {
         'update'  { Update-Server }
-        'start'   { Remove-Item $Paused -ErrorAction SilentlyContinue; [void](Start-Server) }
-        'stop'    { Set-Content $Paused (Get-Date -Format s); Stop-Server }
+        'start'   {
+            Remove-Item $Paused -ErrorAction SilentlyContinue
+            if ($locked) { [void](Start-Server) } else { Write-Output 'resumed; the updater task starts the server within a minute' }
+        }
+        'stop'    {
+            Set-Content $Paused (Get-Date -Format s)
+            if ($locked) { Stop-Server } else { Write-Output 'paused; the updater task stops the server within a minute' }
+        }
         'restart' { Remove-Item $Paused -ErrorAction SilentlyContinue; Stop-Server; [void](Start-Server) }
         'status'  {
             Write-Output ("running: {0}" -f (Test-Running))
@@ -164,5 +180,5 @@ try {
     Write-Log "ERROR: $($_.Exception.Message)"
     exit 1
 } finally {
-    $mutex.ReleaseMutex()
+    if ($locked) { $mutex.ReleaseMutex() }
 }
