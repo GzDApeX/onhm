@@ -19,6 +19,9 @@ STARTERS = {1: (5233, 5235, 5238), 2: (5000, 5002, 5012), 3: (5692, 5695, 5706),
 SUPPORTED = {5, *(entry for entries in STARTERS.values() for entry in entries)}
 HEALS = {5470}
 WILDLIFE = re.compile(r'wolf|boar|bear|spider|snake|scorpion|crocodile|tiger|lion|crawler', re.I)
+# [I policy] Training dummies (13 templates, 44 shipped spawns) spawn like wildlife, and reset to
+# full HP instead of dying so they can be hit indefinitely.
+DUMMY = re.compile(r'dummy', re.I)
 log = logging.getLogger(__name__)
 
 
@@ -110,7 +113,8 @@ class Gameplay:
         now = time.monotonic()
         for row in self.spawns:
             template = self.templates.get(row['entry'])
-            if row['map'] != self.s.map_id or template is None or not WILDLIFE.search(template['name']):
+            if row['map'] != self.s.map_id or template is None or not (
+                    WILDLIFE.search(template['name']) or DUMMY.search(template['name'])):
                 continue
             guid = (0x40a << 32) | row['id']
             point = (row['x'], row['y'], row['z'])
@@ -123,13 +127,31 @@ class Gameplay:
             self.add_creature(template['id'], point, guid)
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
 
-    def add_creature(self, entry, pos=None, guid=None, *, replace_farthest=False):
+    def dummy_entries(self):
+        return sorted(entry for entry, t in self.templates.items() if DUMMY.search(t['name']))
+
+    def spawn_dummies(self, radius=8.0):
+        """Place one of every dummy template in a circle around the hero. Clears the other
+        visible creatures first; ignores the creature limit (a local policy, not a client cap)."""
+        entries = self.dummy_entries()
+        for guid in list(self.creatures):
+            self.s.send(0x009c, build_object_remove(guid))
+            del self.creatures[guid]
+        self.target = 0
+        x, y, z = self.s.hero_pos
+        for i, entry in enumerate(entries):
+            angle = 2 * math.pi * i / len(entries)
+            self.add_creature(entry, (x + radius * math.cos(angle), y, z + radius * math.sin(angle)),
+                              ignore_limit=True)
+        return entries
+
+    def add_creature(self, entry, pos=None, guid=None, *, replace_farthest=False, ignore_limit=False):
         if entry not in self.templates:
             raise ValueError('Unknown creature template. Use .mobs <name> to find an ID.')
         limit = self.s.cfg.gameplay_max_creatures
         if limit < 1:
             raise ValueError('Creature spawning is disabled by the local creature limit.')
-        if len(self.creatures) >= limit:
+        if len(self.creatures) >= limit and not ignore_limit:
             if not replace_farthest:
                 raise ValueError('Local creature limit reached.')
             # [I policy] Explicit GM spawns take precedence over distant wildlife.
@@ -202,7 +224,10 @@ class Gameplay:
                 mob = self.creatures[target]
                 mob['hp'] = max(0, mob['hp'] - amount)
                 self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
-                if mob['hp'] == 0:
+                if mob['hp'] == 0 and DUMMY.search(mob['name']):
+                    mob['hp'] = mob['max_hp']
+                    self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
+                elif mob['hp'] == 0:
                     self.s.send(0x009c, build_object_remove(target))
                     del self.creatures[target]
                     self.dead_until[target] = time.monotonic() + 30

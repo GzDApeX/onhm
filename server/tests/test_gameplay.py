@@ -1,5 +1,6 @@
 """Confirmed-wire gameplay prototype: casts, creature creation, bar replay and deletion."""
 import asyncio
+import math
 import json
 from pathlib import Path
 import struct
@@ -311,6 +312,51 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(game.creatures), {near, new_guid})
         game.refresh()  # Population refresh must not evict the manual spawn.
         self.assertIn(new_guid, game.creatures)
+
+    def add_dummy_templates(self, game, entries=(784, 1040, 1041)):
+        for entry in entries:
+            game.templates[entry] = dict(id=entry, name=f'Dummy {entry}', name_id=entry,
+                                         display_id=entry, raw={'4': 1, '7': 30})
+
+    async def test_dummies_command_places_every_dummy_past_the_limit(self):
+        game = self.session.gameplay
+        self.cfg.gameplay_max_creatures = 2
+        self.add_dummy_templates(game)
+        wolf = game.add_creature(7)
+        await read_frame(self.reader)
+        self.send(0x420, PacketWriter().u32(3).u64(0).str16('.dummies').str16('').bytes())
+        op, body = await read_frame(self.reader)
+        self.assertEqual((op, struct.unpack('<Q', body)[0]), (0x9c, wolf))  # cleared first
+        self.assertEqual([(await read_frame(self.reader))[0] for _ in range(3)], [0x94] * 3)
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x421)
+        self.assertIn(b'Placed 3 dummies', body)
+        self.assertEqual(sorted(m['entry'] for m in game.creatures.values()), [784, 1040, 1041])
+        x, y, z = self.session.hero_pos
+        for mob in game.creatures.values():
+            self.assertAlmostEqual(math.dist((x, y, z), mob['pos']), 8.0, places=3)
+
+    async def test_dummy_resets_to_full_hp_instead_of_dying(self):
+        game = self.session.gameplay
+        self.add_dummy_templates(game, (784,))
+        guid = game.add_creature(784)
+        await read_frame(self.reader)
+        game.creatures[guid]['hp'] = 1
+        self.send(0x247, struct.pack('<IQ', 5233, guid))
+        self.assertEqual([(await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x9e])
+        self.assertEqual(game.creatures[guid]['hp'], game.creatures[guid]['max_hp'])
+
+    async def test_natural_dummy_spawns_are_populated(self):
+        game = self.session.gameplay
+        self.add_dummy_templates(game, (1226,))
+        x, y, z = self.session.hero_pos
+        game.spawns = [dict(id=5229, entry=1226, map=self.session.map_id, x=x + 4, y=y, z=z, facing=0)]
+        if game.refresh_timer:
+            game.refresh_timer.cancel()
+        game.refresh()
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x94)
+        self.assertEqual(struct.unpack_from('<Q', body)[0], (0x40a << 32) | 5229)
 
     async def test_gm_unknown_creature_reports_reason(self):
         self.send(0x420, PacketWriter().u32(3).u64(0).str16('.mob 99999').str16('').bytes())

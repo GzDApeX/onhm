@@ -64,6 +64,11 @@ The skills/world part is an **experimental local prototype**:
   [I policy] When visibility is full, an explicit `.mob` removes the farthest
   visible creature before creating the requested one, keeping the same limit.
   Unknown IDs report an explanation without removing any existing creature.
+- Training dummies: the 13 "Dummy" templates (784, 1040-1043 "Dummy 5..20", 1226, 2885-2887
+  Phy/Mag/Boss, 3270, 3501 Little Dummy, 3643, 4275) spawn at their 44 shipped positions like
+  wildlife (High Forest: 1226 near (-5, 57), three 784 near (-578, 142)). `.dummies` places all
+  of them in an 8-unit circle around you, clearing other creatures and ignoring the local limit.
+  [I policy] Dummies reset to full HP at zero instead of dying.
 - Casts have start/go/failure replies and update target HP. HP reaching zero removes
   the creature; natural spawns become eligible again after 30 seconds. Manual
   creatures are session-only. A supported healing spell targets the hero.

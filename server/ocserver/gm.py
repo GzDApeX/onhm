@@ -67,6 +67,7 @@ class GMCommands:
             self.reply('Skills: .skills lists your starter spells; select a creature and use the action bar or .cast <id>.', t)
         elif page == 'world':
             self.reply('World: .enemies lists nearby wildlife; .mobs <name> searches templates; .mob <id> spawns one nearby.', t)
+            self.reply('Training: .dummies places every dummy around you.', t)
         elif page == 'items':
             self.reply('Bag: .bag lists slots; .delete <slot> [count] removes items, saved across relog.', t)
             self.reply("Items: .items <name> to search; .spawn <item id> [count] to give yourself an item.", t)
@@ -190,6 +191,13 @@ class GMCommands:
             self.reply(str(exc), t)
             return
         self.reply(f"Spawned {gameplay.creatures[guid]['name']} (guid {guid}). Target it and use a skill.", t)
+
+    def cmd_dummies(self, args, t):
+        """.dummies - place every training dummy around you (they reset instead of dying)"""
+        gameplay = self._gameplay()
+        entries = gameplay.spawn_dummies()
+        self.reply(f"Placed {len(entries)} dummies around you (ids {', '.join(map(str, entries))}).", t)
+        self.reply("Target one and use a skill; dummies reset to full HP instead of dying.", t)
 
     def cmd_enemies(self, args, t):
         """.enemies - list nearby spawned local creatures"""
