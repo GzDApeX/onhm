@@ -13,7 +13,7 @@ Reversed from:
   CGameSession::SendSelectCharacter    0x10001cac0  (0x43 request = u64 guid)
   CGameSession::HandleCharacterLoginResp 0x10001e728 (0x44 select response)
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .packet import PacketReader, PacketWriter
 
@@ -64,11 +64,20 @@ def f32_bits(v: float) -> int:
     return struct.unpack("<I", struct.pack("<f", v))[0]
 
 # Per-character record shape after the u64 guid (CONFIRMED widths/order @0x100131f50):
-#   str16 name, f32, u32 x11, f32 x2, u32 x19, [VIP: u32 x6], u32 x4
+#   str16 name, u32 x11, f32 x3 (position), u32 x26 (display block), VIP u32 x6
+# The VIP reader (Player::LoadFromVipInfoPacket @0x10013286c, 6 u32) runs whenever bytes remain
+# in the *packet*, so a short record makes the next record parse from the wrong offset.
 RECORD_U32_BLOCK1 = 11
-RECORD_U32_BLOCK2 = 19
 RECORD_VIP_U32 = 6
-RECORD_U32_TAIL = 4
+# [C] Display block store order: update-field byte offsets, None = read and discarded
+# (0x100132350..0x100132778). 0x98..0xb0 armour, 0xb8/0xc0/0xc8 weapon entries,
+# 0x64..0x70 weapon class/subclass, 0xcc..0xd4 decorations: same meanings as the 0x315
+# equip block (item.equip_block). 0xe4/0xe8/0xd8 are [U]; bit 0 of 0xec clears 0x98
+# after the read ([I] hide helmet), so it stays 0.
+RECORD_DISPLAY_FIELDS = (0xE4, 0xE8, 0x98, 0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0,
+                         None, None, None, None,
+                         0xB4, 0xB8, 0xC0, 0xC8, 0xCC, 0xD0, 0xD4, 0xD8,
+                         0x64, 0x68, 0x6C, 0x70, 0xEC)
 
 
 @dataclass
@@ -81,6 +90,7 @@ class Character:
     level: int = 1
     map_id: int = 0
     appearance: bytes = b""   # 5 bytes from the create request, see F_APPEARANCE
+    display: dict = field(default_factory=dict)  # update-field byte offset -> u32 (equipped gear)
 
 
 def serialize_list_record(c: Character) -> bytes:
@@ -107,11 +117,9 @@ def serialize_list_record(c: Character) -> bytes:
     # shifted every field by one (race read from level: SoReZ showed as race 70, and a level-1
     # character crashed character select).
     w.f32(0.0).f32(0.0).f32(0.0)
-    for _ in range(RECORD_U32_BLOCK2):
-        w.u32(0)
+    for off in RECORD_DISPLAY_FIELDS:
+        w.u32(c.display.get(off, 0) if off is not None else 0)
     for _ in range(RECORD_VIP_U32):      # VIP sub-block
-        w.u32(0)
-    for _ in range(RECORD_U32_TAIL):
         w.u32(0)
     return w.bytes()
 

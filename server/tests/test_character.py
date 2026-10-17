@@ -28,14 +28,14 @@ class RecordShapeTests(unittest.TestCase):
         self.assertEqual(block1[5:10], [2, 11, 5, 6, 1])  # appearance -> fields 34..37, 79
         self.assertEqual(block1[10], 5)
         self.assertEqual([r.f32() for _ in range(3)], [0.0, 0.0, 0.0])  # position x, y, z
-        for _ in range(character.RECORD_U32_BLOCK2 + character.RECORD_VIP_U32 + character.RECORD_U32_TAIL):
+        for _ in range(len(character.RECORD_DISPLAY_FIELDS) + character.RECORD_VIP_U32):
             r.u32()
         self.assertEqual(r.u32(), 0)                 # trailing rename flag
         self.assertEqual(r.remaining(), 0)           # consumed exactly
 
     def test_second_record_starts_where_client_reader_ends(self):
-        # Client reader per record: u64 guid, str16 name, u32 x11, f32 x3, u32 x19, VIP u32 x6,
-        # u32 x4 (Player::LoadFromCharacterListPacket @0x100131f50). Walk two records that way.
+        # Client reader per record: u64 guid, str16 name, u32 x11, f32 x3, u32 x26, VIP u32 x6
+        # (Player::LoadFromCharacterListPacket @0x100131f50). Walk two records that way.
         chars = [character.Character(guid=1, name="SoReZ", race=2, klass=2, level=70),
                  character.Character(guid=2, name="GM_Arch", race=1, klass=3, level=1)]
         r = PacketReader(character.build_character_list(chars))
@@ -47,10 +47,31 @@ class RecordShapeTests(unittest.TestCase):
             self.assertEqual(b1[:4], [c.gender, c.level, c.race, c.klass])
             for _ in range(3):
                 r.f32()
-            for _ in range(character.RECORD_U32_BLOCK2 + character.RECORD_VIP_U32 + character.RECORD_U32_TAIL):
+            for _ in range(len(character.RECORD_DISPLAY_FIELDS) + character.RECORD_VIP_U32):
                 r.u32()
         self.assertEqual(r.u32(), 0)
         self.assertEqual(r.remaining(), 0)
+
+    def test_record_is_32_u32_after_position(self):
+        # 26 display u32 (9 stored, 4 discarded, 13 stored) + 6 VIP, per the client reader.
+        self.assertEqual(len(character.RECORD_DISPLAY_FIELDS), 26)
+        self.assertEqual(sum(f is None for f in character.RECORD_DISPLAY_FIELDS), 4)
+        c = character.Character(guid=1, name="A")
+        self.assertEqual(len(character.serialize_list_record(c)), 8 + 2 + 1 + 4 * (11 + 3 + 26 + 6))
+
+    def test_record_carries_equipped_display_fields(self):
+        display = {0x98: 10338, 0xB0: 9183, 0xB8: 8367, 0x64: 2, 0xCC: 9680, 0xD4: 9684}
+        c = character.Character(guid=1, name="SoReZ", display=display)
+        r = PacketReader(character.serialize_list_record(c))
+        r.u64(); r.str16()
+        for _ in range(character.RECORD_U32_BLOCK1):
+            r.u32()
+        for _ in range(3):
+            r.f32()
+        got = {off: r.u32() for off in character.RECORD_DISPLAY_FIELDS}
+        for off, value in display.items():
+            self.assertEqual(got[off], value)
+        self.assertEqual(got[0xEC], 0)  # bit 0 would clear the helmet field
 
     def test_parse_create_request(self):
         payload = (PacketWriter().str16("Zed").u8(4).u8(5).u16(9)

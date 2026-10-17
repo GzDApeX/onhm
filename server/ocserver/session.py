@@ -138,9 +138,12 @@ class WorldSession:
         self.send(0x0005, msg.build_login_resp(msg.GERR_OK, account["level"]))
 
     def _rows_to_characters(self):
+        from .protocol import item as it
         return [character.Character(guid=r["guid"], name=r["name"], race=r["race"],
                                     klass=r["class"], gender=r["gender"], level=r["level"],
-                                    map_id=r["map_id"], appearance=bytes(r["appearance"] or b"")) for r in self.db.list_characters(self.account["id"])]
+                                    map_id=r["map_id"], appearance=bytes(r["appearance"] or b""),
+                                    display=dict(zip(it.EQUIP_BLOCK_OFFSETS, self._equip_block(r["guid"]))))
+                for r in self.db.list_characters(self.account["id"])]
 
     def _send_character_list(self):
         self.send(0x004C, character.build_character_list(self._rows_to_characters()))
@@ -294,10 +297,10 @@ class WorldSession:
     def _raw(self, entry_id: int) -> dict:
         return getattr(self.server, "item_catalog", {}).get(entry_id, {}).get("raw") or {}
 
-    def _equip_block(self) -> list[int]:
+    def _equip_block(self, char_guid: int | None = None) -> list[int]:
         from .protocol import item as it
         equipped = {r["slot"]: (r["entry_id"], self._raw(r["entry_id"]))
-                    for r in self.db.list_items(self.selected_guid)
+                    for r in self.db.list_items(self.selected_guid if char_guid is None else char_guid)
                     if it.EQUIP_START <= r["slot"] < it.EQUIP_END}
         return it.equip_block(equipped)
 
