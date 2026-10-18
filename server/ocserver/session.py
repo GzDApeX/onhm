@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm
+from . import gm, menu_replies
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -14,7 +14,10 @@ log = logging.getLogger("ocserver.session")
 
 # Opcodes (C2S) the client sends during login that need no reply yet.
 # Logged so captures show them, but answered later when their formats are known.
-QUIET_C2S = {0x0018}
+# [C] No S2C handler in CGameSession::InitPacketHandlerTable answers these fire-and-forget
+# requests: SendIsEnterPVPZone 0x01A2, SendDisableTutorial 0x050C,
+# Hero::SendAirAutorunLand 0x0AE1, Hero::BeginAirAutorunAirborne 0x0AE2.
+QUIET_C2S = {0x0018, 0x01A2, 0x050C, 0x0AE1, 0x0AE2}
 
 
 class Capture:
@@ -81,11 +84,14 @@ class WorldSession:
             0x022a: self.on_player_state,
             0x022b: self.on_player_state,
             0x022c: self.on_player_state,
+            # [C] Hero::SendLandingOnGround @0x1001107f0 writes the same MoveInfo.
+            0x0226: self.on_player_state,
             0x0247: self.on_spell_cast,
             0x0242: self.on_set_action,
             0x0138: self.on_change_target,
             0x0137: self.on_start_attack,
         }
+        self.handlers.update(menu_replies.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
