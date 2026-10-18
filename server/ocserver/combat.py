@@ -1,0 +1,194 @@
+"""Hostile creature AI: aggro, chase, melee, leash, hero death and release.
+
+Wire shapes are in protocol/combat.py. Everything numeric here is [I] local policy, not
+reversed server rules: radii, speeds, swing cooldown, damage from creature level, the HP
+refill after a leash, and the respawn point. Training dummies never aggro or move.
+"""
+import logging
+import math
+import time
+
+from .protocol import character as ch, combat as wire, spell, world
+
+TICK_SECONDS = 0.5
+AGGRO_RADIUS = 6.0          # proximity pull
+MELEE_RANGE = 3.0           # stop and swing inside this
+LEASH_RADIUS = 40.0         # from the creature's spawn point, or hero distance
+CHASE_SPEED = 5.0           # hero walk/run is 7.0 by default, so the hero can escape
+EVADE_SPEED = 8.0
+SWING_SECONDS = 2.0
+FIRST_SWING_SECONDS = 0.5
+log = logging.getLogger(__name__)
+
+
+def melee_damage(level):
+    """[I] Flat per-swing damage from creature_proto col 4 level."""
+    return 4 + 2 * max(1, level)
+
+
+def _toward(src, dst, distance):
+    gap = math.dist(src, dst)
+    if gap <= distance or gap == 0:
+        return dst
+    t = distance / gap
+    return tuple(a + (b - a) * t for a, b in zip(src, dst))
+
+
+class CreatureAI:
+    def __init__(self, gameplay):
+        self.g = gameplay
+        self.s = gameplay.s
+        self.timer = None
+        self.hero_dead = False
+        self.hero_in_combat = False
+
+    @property
+    def enabled(self):
+        return self.s.cfg.creature_ai_enabled
+
+    def hero(self):
+        return ch.wire_guid(self.s.selected_guid)
+
+    def reset(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = None
+        self.hero_dead = self.hero_in_combat = False
+
+    def start(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        if self.enabled:
+            self.timer = self.s.server.loop.call_later(TICK_SECONDS, self._scheduled)
+
+    def _scheduled(self):
+        self.timer = None
+        if self.g.closed or not self.s.world_ready:
+            return
+        self.tick()
+        self.timer = self.s.server.loop.call_later(TICK_SECONDS, self._scheduled)
+
+    # -- state changes ------------------------------------------------------
+    def aggro(self, guid):
+        mob = self.g.creatures.get(guid)
+        if (not self.enabled or self.hero_dead or mob is None or mob['hp'] <= 0
+                or self.g.is_dummy(mob) or mob.get('ai') == 'chase'):
+            return False
+        mob.setdefault('home', mob['pos'])
+        mob['ai'] = 'chase'
+        mob['next_swing'] = time.monotonic() + FIRST_SWING_SECONDS
+        self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, self.hero()))
+        self.s.send(wire.COMBAT_ON, wire.build_unit_only(guid))
+        log.info('%s %s (%#x) aggro', self.s.peer, mob['name'], guid)
+        return True
+
+    def on_damaged(self, guid):
+        """Hook from Gameplay.hit for a creature that survived the hit."""
+        self.aggro(guid)
+
+    def evade(self, guid, mob):
+        mob['ai'] = 'evade'
+        mob['moving'] = False
+        self.s.send(wire.STOP_ATTACK, wire.build_unit_only(guid))
+        self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, 0))
+        self.s.send(wire.COMBAT_OFF, wire.build_unit_only(guid))
+
+    def _move(self, guid, mob, dest, speed, dt):
+        mob['pos'] = _toward(mob['pos'], dest, speed * dt)
+        self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, mob['pos'], dest, speed))
+
+    def _stop(self, guid, mob):
+        self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, mob['pos'], mob['pos'], 0.))
+
+    # -- tick ---------------------------------------------------------------
+    def tick(self, dt=TICK_SECONDS):
+        if not self.enabled:
+            return
+        hero_pos = self.s.hero_pos
+        now = time.monotonic()
+        for guid, mob in list(self.g.creatures.items()):
+            if guid not in self.g.creatures or self.g.is_dummy(mob):
+                continue
+            state = mob.get('ai')
+            if state is None:
+                if not self.hero_dead and math.dist(hero_pos, mob['pos']) <= AGGRO_RADIUS:
+                    self.aggro(guid)
+                    state = mob.get('ai')
+                else:
+                    continue
+            if state == 'chase':
+                self._chase(guid, mob, hero_pos, now, dt)
+            elif state == 'evade':
+                home = mob['home']
+                if math.dist(mob['pos'], home) < 0.05:
+                    mob['ai'] = None
+                    self._stop(guid, mob)
+                    mob['hp'] = mob['max_hp']
+                    self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
+                else:
+                    self._move(guid, mob, home, EVADE_SPEED, dt)
+        chasing = any(m.get('ai') == 'chase' for m in self.g.creatures.values())
+        if chasing != self.hero_in_combat and not self.hero_dead:
+            self.hero_in_combat = chasing
+            self.s.send(wire.COMBAT_ON if chasing else wire.COMBAT_OFF, wire.build_unit_only(self.hero()))
+
+    def _chase(self, guid, mob, hero_pos, now, dt):
+        if (self.hero_dead or math.dist(mob['pos'], mob['home']) > LEASH_RADIUS
+                or math.dist(mob['pos'], hero_pos) > LEASH_RADIUS):
+            self.evade(guid, mob)
+            return
+        if math.dist(mob['pos'], hero_pos) > MELEE_RANGE:
+            # Aim a little inside melee range so the next tick finds it in reach.
+            gap = math.dist(mob['pos'], hero_pos)
+            dest = _toward(mob['pos'], hero_pos, gap - MELEE_RANGE * 0.8)
+            self._move(guid, mob, dest, CHASE_SPEED, dt)
+            mob['moving'] = True
+            return
+        if mob.get('moving'):
+            mob['moving'] = False
+            self._stop(guid, mob)
+        if now >= mob.get('next_swing', 0):
+            mob['next_swing'] = now + SWING_SECONDS
+            self.swing(guid, mob)
+
+    def swing(self, guid, mob):
+        hero = self.hero()
+        fields = self.s.hero_fields
+        before = fields.get(ch.F_HP, fields.get(ch.F_MAX_HP, 100))
+        amount = min(before, melee_damage(mob['level']))
+        self.s.send(wire.MELEE_RESULT, wire.build_melee_result(guid, hero, spell.DAMAGE_HIT, amount))
+        self.s.gm.set_fields({ch.F_HP: before - amount})
+        if before - amount <= 0:
+            self.hero_died(guid)
+
+    def hero_died(self, killer=0):
+        self.hero_dead = True
+        self.hero_in_combat = False
+        self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(self.hero(), self.s.hero_pos))
+        for guid, mob in self.g.creatures.items():
+            if mob.get('ai') == 'chase':
+                self.evade(guid, mob)
+        log.info('%s hero died (killer %#x)', self.s.peer, killer)
+
+    def respawn_point(self):
+        cfg = self.s.cfg
+        if self.s.map_id == cfg.spawn_map_id:
+            return (cfg.spawn_x, cfg.spawn_y, cfg.spawn_z)
+        return self.s.spawn_pos
+
+    def release_soul(self):
+        """C2S 0x0501 from DlgRevival: revive at the respawn point with full HP/resource."""
+        if not self.hero_dead:
+            return False
+        fields = self.s.hero_fields
+        max_hp = max(1, fields.get(ch.F_MAX_HP, 100))
+        max_res = fields.get(ch.F_MAX_RESOURCE, 0)
+        pos = self.respawn_point()
+        self.hero_dead = False
+        self.s.hero_pos = pos
+        fields.update({ch.F_HP: max_hp, ch.F_RESOURCE: max_res})
+        self.s.send(wire.PLAYER_REVIVE, wire.build_player_revive(
+            self.hero(), pos, max_hp, max_hp, max_res, max_res))
+        log.info('%s hero released at %s', self.s.peer, pos)
+        return True
