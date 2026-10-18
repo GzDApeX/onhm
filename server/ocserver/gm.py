@@ -240,11 +240,18 @@ class GMCommands:
             self.reply('These columns are candidates, not verified stat meanings. This command does not spawn anything.', t)
             return
         row = self.s.db.get_character(self.s.selected_guid)
-        audit = character_stats_audit(row, self.s)
+        audit = character_stats_audit(row, self.s, self.s.db.list_items(self.s.selected_guid),
+                                      getattr(self.s.server, 'item_catalog', {}))
         hp = audit['health']
-        self.reply(f"{row['name']}: saved level {row['level']}; HP {hp['current']}/{hp['maximum']} is a local test value. Original stats UNVERIFIED.", t)
-        self.reply('Mana, base attributes, armour, damage and gear bonuses are not implemented. Level edits do not recalculate stats.', t)
-        self.reply('Detailed attributes are currently zeroed. Combat uses prototype damage, not original formulas.', t)
+        res, attrs = audit['resource'], audit['attributes']
+        self.reply(f"{row['name']}: level {row['level']}; HP {hp['current']}/{hp['maximum']}, "
+                   f"{res['name']} {res['current']}/{res['maximum']}. Original stats UNVERIFIED.", t)
+        if attrs['primary_values']:
+            p = attrs['primary_values']
+            self.reply(f"Str {p['strength']}, Agi {p['agility']}, Sta {p['stamina']}, Wis {p['wisdom']}, "
+                       f"armour {attrs['armor']}.", t)
+        self.reply('Base stats are [I] class/level formulas; gear stat bonuses are read from item data. '
+                   'Combat uses prototype damage, not original formulas.', t)
 
     def cmd_money(self, args, t):
         """.money [0-4294967295] - saved primary currency in client base units"""
@@ -310,6 +317,9 @@ class GMCommands:
         self.set_fields(values)
         if new > old:
             self.s.send(0x00A1, world.build_get_exp(0, level_up=True))
+        if new != old and self.s.world_ready:
+            # [I] hero_stats.py: max HP/resource and attributes follow the level; a level-up refills.
+            self.s.refresh_hero_stats(refill=new > old)
         return old
 
     def cmd_levelup(self, args, t):

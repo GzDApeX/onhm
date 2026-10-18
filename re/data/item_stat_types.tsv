@@ -1,0 +1,63 @@
+type	string_id	text
+0	0xdc	+ %d Health
+1	0xdc	+ %d Health
+2	0xdb	+ %d Mana
+3	0x107	Equip: Increase fire resistance by %d.
+4	0x108	Equip: Increase frost resistance by %d.
+5	0x109	Equip: Increase poison resistance by %d.
+6	0x10a	Equip: Increase energy resistance by %d.
+7	0x10b	Equip: Increase holy resistance by %d.
+8	0x10c	Equip: Increase shadow resistance by %d.
+9	0x10d	Equip: Increase all resistance by %d.
+10	0xea	Equip: Increase armor count by %d.
+11	0xdd	+ %d Strength
+12	0xde	+ %d Agility
+13	0xdf	+ %d Stamina
+14	0xe0	+ %d Wisdom
+15	0xe1	Equip: Increase attack power by %d.
+16	0xe2	Equip: Increase ranged attack power by %d.
+17	0xe3	Equip: Increase hit level by %d.
+18	0xe4	Equip: Increase critical level by %d.
+19	0xe5	Equip: Increase defense level by %d.
+20	0xe6	Equip: Increase block level by %d.
+21	0xe7	Equip: Increase block value by %d.
+22	0xe8	Equip: Increase dodge level by %d.
+23	0xe9	Equip: Increase parry level by %d.
+24	0xeb	Equip: Increase spell power by %d.
+25	0xec	Equip: Increase spell hit level by %d.
+26	0xed	Equip: Increase spell critical level by %d.
+27	0xee	Equip: Increase healing power by %d.
+28	0xef	Equip: Increase mana regeneration per 8 sec by %d.
+29	0xf0	Equip: Increase health regeneration per 8 sec by %d.
+30	0xf1	Equip: Increase attack power by %d when fighting humanoids.
+31	0xf2	Equip: Increase attack power by %d when fighting beasts.
+32	0xf3	Equip: Increase attack power by %d when fighting dragons.
+33	0xf4	Equip: Increase attack power by %d when fighting elementals.
+34	0xf5	Equip: Increase attack power by %d when fighting the undead.
+35	0xf6	Equip: Increase attack power by %d when fighting giants.
+36	0xf7	Equip: Increase attack power by %d when fighting demons.
+37	0xf8	Equip: Increase attack power by %d when fighting mechanicals.
+38	0xf9	Equip: Increase spell power by %d when fighting humanoids.
+39	0xfa	Equip: Increase spell power by %d when fighting beasts.
+40	0xfb	Equip: Increase spell power by %d when fighting dragons.
+41	0xfc	Equip: Increase spell power by %d when fighting elementals.
+42	0xfd	Equip: Increase spell power by %d when fighting the undead.
+43	0xfe	Equip: Increase spell power by %d when fighting giants.
+44	0xff	Equip: Increase spell power by %d when fighting demons.
+45	0x100	Equip: Increase spell power by %d when fighting mechanicals.
+46	0x101	Equip: Increase fire spell power by %d.
+47	0x102	Equip: Increase frost spell power by %d.
+48	0x103	Equip: Increase poison spell power by %d.
+49	0x104	Equip: Increase energy spell power by %d.
+50	0x105	Equip: Increase holy spell power by %d.
+51	0x106	Equip: Increase shadow spell power by %d.
+52	0x10e	Equip: Reflect %d fire damage to an enemy who deals melee damage.
+53	0x10f	Equip: Reflect %d frost damage to an enemy who deals melee damage.
+54	0x110	Equip: Reflect %d poison damage to an enemy who deals melee damage.
+55	0x111	Equip: Reflect %d energy damage to an enemy who deals melee damage.
+56	0x112	Equip: Reflect %d holy damage to an enemy who deals melee damage.
+57	0x113	Equip: Reflect %d shadow damage to an enemy who deals melee damage.
+58	0x114	Equip: Reflect %d physical damage to an enemy who deals melee damage.
+59	0x115	Equip: Increase resilience by %d.
+60	0x116	Equip: Increase haste level by %d.
+61	0x117	Equip: Increase spell haste level by %d.

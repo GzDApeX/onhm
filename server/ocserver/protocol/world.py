@@ -57,7 +57,8 @@ HERO_FLAGS_U8 = 8                   # Hero::LoadFromCreatePacket tail @0x10010b0
 
 
 def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: float,
-                             name: str, fields: dict[int, int], equip: list[int] | None = None) -> bytes:
+                             name: str, fields: dict[int, int], equip: list[int] | None = None,
+                             attributes: bytes | None = None) -> bytes:
     """0x0094 ObjectCreate for the hero.
 
     HandleObjectCreate @0x100024140 -> ObjectServer::SpawnUnit @0x10012f848: a guid with high
@@ -94,9 +95,11 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
         w.u32(equip[i] if i < len(equip) else 0)
     w.u32(0)         # stand state
     w.u32(0)
-    # Hero
-    for _ in range(ATTR_U32):
-        w.u32(0)
+    # Hero: CharacterAttribute block (hero_stats.pack_attributes); zeros when not supplied.
+    attributes = attributes or bytes(4 * ATTR_U32)
+    if len(attributes) != 4 * ATTR_U32:
+        raise ValueError('attribute block must be 72 u32')
+    w.raw(attributes)
     w.u32(0)         # quest count
     w.u32(0)         # +0x89e0
     for _ in range(HERO_FLAGS_U8):

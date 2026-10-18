@@ -211,6 +211,8 @@ class Gameplay:
             values[ch.F_LEVEL] = new_level
         self.s.gm.set_fields(values)
         self.s.send(0x00a1, world.build_get_exp(amount, level_up=bool(gained)))
+        if gained:
+            self.s.refresh_hero_stats(refill=True)
         log.info('%s killed %s (level %d): +%d XP -> level %d, %d/%d', self.s.peer, mob['name'],
                  mob['level'], amount, new_level, xp, values[ch.F_REQUIRED_XP])
         return amount

@@ -162,6 +162,9 @@ class XpFlowTests(unittest.IsolatedAsyncioTestCase):
                                                         (1 << 25) | (1 << 26), 2, 40, 440)))
         op, body = await read_frame(reader)
         self.assertEqual((op, body), (0xa1, struct.pack('<IB', 50, 1)))  # [C] HandleGetExp
+        # Level-up refreshes stats: 0x9E max HP/resource, then 0x99 attributes (hero_stats.py).
+        self.assertEqual((await read_frame(reader))[0], 0x9e)
+        self.assertEqual((await read_frame(reader))[0], 0x99)
         self.assertEqual(tuple(self.db.get_character(db_guid)[k] for k in ('level', 'xp')), (2, 40))
         # A plain kill: XP pair only, no level flag.
         await self.kill(self.conn, session)
