@@ -22,6 +22,7 @@ from the guid, e.g. 0x802 / 4), so the exact guid encoding that marks a player h
 build_hero_object_create below is therefore BEST-EFFORT and gated off by default; complete it
 capture-driven once the real client is connected.
 """
+from .character import F_DISPLAY_ID
 from .packet import PacketWriter
 
 
@@ -66,7 +67,8 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
       LocatableObject @0x100122cc4 : u32 map, u64, f32 x,y,z, f32 facing dx,dy,dz, u32
       Unit            @0x10014fc68 : u32 fields[1..31], u8, u8 dead, u8, u32, u32 aura count
       Player          @0x100132990 : str16 name, str16, u32, VIP u32x6, u32 fields[0x20..0x50],
-                                     equip u32x23 (vt+0x350 [I]), u32 stand state, u32
+                                     equip u32x23 (vt+0x350 [I]), u32 stand state, u32 native
+                                     display id (see below)
       Hero            @0x10010b018 : CharacterAttribute u32x72, u32 quest count, u32, u8x8
     Every client read is bounds-checked, so any tail we get wrong reads as zero. Counts that
     drive loops (auras, quests) are sent explicitly as 0. `fields` maps update-field index ->
@@ -93,7 +95,12 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
     for i in range(EQUIP_U32):      # same block as 0x0315 EquipAppearance (protocol/item.py)
         w.u32(equip[i] if i < len(equip) else 0)
     w.u32(0)         # stand state
-    w.u32(0)
+    # [C] native body display id: LoadFromCreatePacket @0x100132990 stores (this == field 6) at
+    # Player+0x649 and Player::IsModelChanged @0x1001363d0 returns its negation. When "changed",
+    # EquipPage::RenderViewModel @0x10020f300 fits the Character panel camera to the hero's
+    # bounding box instead of the per-race preset, which drew the body oversized. Not
+    # transformed, so the native body is field 6 itself.
+    w.u32(fields.get(F_DISPLAY_ID, 0))
     # Hero
     for _ in range(ATTR_U32):
         w.u32(0)
