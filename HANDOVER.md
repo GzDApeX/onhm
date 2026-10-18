@@ -9,11 +9,14 @@ Working in game (checked on the Mac with testing_v0.1): login, character select,
 combat, creature AI and death/revive, XP/levels, NPC gossip, vendors (open, buy and sell),
 corpse loot (money and items, several corpses in a row), and GM commands (`.mob`, `.tele`, `.hp`, ...).
 
-Merged but **not yet checked in game**: quests. That covers givers, kill and collect objectives,
-turn-in rewards and a saved quest log. Professions come from "The Apprentice" (quest 682, from
-Mastoo), then letters, then 683/684/685, which teach Primary Garment/Leather/Foundry (one per hero).
-Turning that in should make Foundry handbooks buyable at Lonlken, because the client hides the
-buy button for recipes the hero can't learn (BusinessSkillLearnState).
+Quests (merged 41df898) were **checked on the live PC with a headless client** (2026-10-18). Mastoo
+offers 682 "The Apprentice"; turning it in with 10 Grenadine 5204 + 10 Poor Fur 5199 + 10 Bronze
+Mineral 5192 (`.spawn <id> 10`) gives the Letters of Introduction; Lonlken then offers 685, and
+turning that in sends 0x0257 SpellLearn for 1394 Primary Foundry + 1230. **XPTest now has Foundry.**
+Still **not checked in game**: whether Lonlken's Foundry handbooks now show a buy button. The client
+hides it for recipes the hero can't learn (BusinessSkillLearnState). To check: `.tele Lonlken`, step
+back so he's in view, tap the icon above his head, then tap a handbook's Buy.
+Quest UI (offer, accept and turn-in dialogs) in the real client is also unchecked.
 
 ## In flight
 - Branch `skills-talents` (pushed; worktree `../woc-skills`): **unfinished WIP** (46bf247). The session
