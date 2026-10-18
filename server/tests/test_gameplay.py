@@ -174,7 +174,8 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.cfg = Config(gameplay_enabled=True, gameplay_data_path=str(Path(self.temp.name) / 'absent'),
-                          admin_catalog_dir=self.temp.name, capture_dir=str(Path(self.temp.name) / 'captures'))
+                          admin_catalog_dir=self.temp.name, capture_dir=str(Path(self.temp.name) / 'captures'),
+                          creature_ai_enabled=getattr(self, 'creature_ai', False))
         self.db = Database(':memory:')
         self.server = WorldServer(self.cfg, self.db)
         self.server.gameplay_data = fixture()

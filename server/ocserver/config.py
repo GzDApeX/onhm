@@ -49,6 +49,8 @@ class Config:
     gameplay_data_path: str = "data/catalog/gameplay.json"
     gameplay_spawn_radius: float = 120.0
     gameplay_max_creatures: int = 12
+    # Hostile creatures aggro, chase, swing at the hero and leash home (combat.py, [I] policy).
+    creature_ai_enabled: bool = True
 
     admin_enabled: bool = True
     admin_bind_host: str = "127.0.0.1"
