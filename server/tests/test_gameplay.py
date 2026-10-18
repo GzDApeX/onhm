@@ -248,6 +248,18 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         hero = character.wire_guid(self.session.selected_guid)
         self.assertEqual(struct.unpack('<QQIiiQ', body), (hero, guid, 5233, spell.DAMAGE_HIT, 12, hero))
 
+    async def test_projectile_damage_lands_after_flight_time(self):
+        game = self.session.gameplay
+        x, y, z = self.session.hero_pos
+        guid = game.add_creature(7, (x + 5, y, z))
+        await read_frame(self.reader)
+        game.spells[5233]['raw']['39'] = 20.0       # 5 units at speed 20 -> 0.25 s flight
+        self.send(0x247, struct.pack('<IQ', 5233, guid))
+        self.assertEqual([(await read_frame(self.reader))[0] for _ in range(2)], [0x24a, 0x24b])
+        self.assertEqual(game.creatures[guid]['hp'], 30)   # not yet: the fireball is in flight
+        self.assertEqual([(await read_frame(self.reader))[0] for _ in range(2)], [0x9e, 0x256])
+        self.assertEqual(game.creatures[guid]['hp'], 18)
+
     async def test_cast_timer_busy_guard_and_healing(self):
         game = self.session.gameplay
         guid = game.add_creature(7)

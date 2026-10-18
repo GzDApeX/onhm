@@ -241,26 +241,38 @@ class Gameplay:
                 self.s.send(0x0256, spell.build_spell_damage_log(
                     hero, hero, entry, spell.DAMAGE_HEAL, value - before, hero))
             else:
-                mob = self.creatures[target]
-                dummy = DUMMY.search(mob['name'])
-                # [C] DlgHUD::Update draws a special frame at HP < 1 that looks like a full bar,
-                # so a dummy bottoms out at 1 HP (a sliver), then refills.
-                before = mob['hp']
-                mob['hp'] = max(1 if dummy else 0, mob['hp'] - amount)
-                self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
-                # Floating damage number (HandleSpellDamageLog); the hero is the source.
-                self.s.send(0x0256, spell.build_spell_damage_log(
-                    hero, target, entry, spell.DAMAGE_HIT, before - mob['hp'], hero))
-                if dummy and mob['hp'] == 1 and not mob.get('refilling'):
-                    mob['refilling'] = True
-                    self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
-                elif mob['hp'] == 0:
-                    self.s.send(0x009c, build_object_remove(target))
-                    del self.creatures[target]
-                    self.dead_until[target] = time.monotonic() + 30
+                # [I] Apply damage when the projectile arrives (distance / SpellGo missile speed),
+                # so the HP drop and floating number line up with the impact instead of the release.
+                delay = math.dist(self.s.hero_pos, point) / speed if speed > 0 else 0
+                if delay > 0:
+                    self.s.server.loop.call_later(min(delay, 3.0), self.hit, entry, target, amount)
+                else:
+                    self.hit(entry, target, amount)
             self.ready_at = time.monotonic() + .5
         if duration:
             self.cast_timer = self.s.server.loop.call_later(duration / 1000, complete)
         else:
             complete()
         return True
+
+    def hit(self, entry, target, amount):
+        mob = self.creatures.get(target)
+        if self.closed or not self.s.world_ready or mob is None:
+            return
+        hero = ch.wire_guid(self.s.selected_guid)
+        dummy = DUMMY.search(mob['name'])
+        # [C] DlgHUD::Update draws a special frame at HP < 1 that looks like a full bar,
+        # so a dummy bottoms out at 1 HP (a sliver), then refills.
+        before = mob['hp']
+        mob['hp'] = max(1 if dummy else 0, mob['hp'] - amount)
+        self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
+        # Floating damage number (HandleSpellDamageLog); the hero is the source.
+        self.s.send(0x0256, spell.build_spell_damage_log(
+            hero, target, entry, spell.DAMAGE_HIT, before - mob['hp'], hero))
+        if dummy and mob['hp'] == 1 and not mob.get('refilling'):
+            mob['refilling'] = True
+            self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
+        elif mob['hp'] == 0:
+            self.s.send(0x009c, build_object_remove(target))
+            del self.creatures[target]
+            self.dead_until[target] = time.monotonic() + 30
