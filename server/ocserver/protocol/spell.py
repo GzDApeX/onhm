@@ -90,3 +90,20 @@ def build_spell_failed(caster, spell_id, error):
     Error values are confirmed returns in Hero::CanCast @0x10011477c.
     """
     return PacketWriter().u64(caster).u32(spell_id).u32(error).bytes()
+
+
+# [C] Result codes, Unit::HandleCombatLogString @0x10014ec64 (low 15 bits; 0x8000 shifts the
+# text left): 0/1/2/4/0xb = word messages, 5/0xc/0x13 = critical (large number), 0xe/0x10 =
+# heal shown as "+N", anything else = plain number. HandleSpellDamageLog plays the victim's
+# hurt sound for 0x14, so 0x14 is the ordinary hit.
+DAMAGE_HIT, DAMAGE_CRIT, DAMAGE_HEAL = 0x14, 0x05, 0x0E
+
+
+def build_spell_damage_log(attacker, victim, spell_id, result, amount, source):
+    """[C] 0x0256 HandleSpellDamageLog @0x10006ac08: u64 attacker, u64 victim, u32 spell,
+    i32 result, i32 amount, u64 source. Unit::DisplayCombatLog @0x10014f0a4 draws the
+    floating number over the victim only when the source unit is the hero (or a 0x120a
+    unit), so source must be the hero's guid for the hero's own hits and heals.
+    """
+    return (PacketWriter().u64(attacker).u64(victim).u32(spell_id)
+            .i32(result).i32(amount).u64(source).bytes())

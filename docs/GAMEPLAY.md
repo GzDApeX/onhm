@@ -72,7 +72,10 @@ The skills/world part is an **experimental local prototype**:
   then refills instead of dying
   (an instant refill hid the hit on the target bar). HP comes from creature_proto col 7
   uncapped up to 10M, so Dummy_Boss has 300000 and dummy 4275 has 500000.
-- Casts have start/go/failure replies and update target HP. HP reaching zero removes
+- Casts have start/go/failure replies and update target HP. Each hit/heal also sends 0x0256
+  SpellDamageLog (u64 attacker, u64 victim, u32 spell, i32 result, i32 amount, u64 source):
+  result 0x14 = normal hit, 0x0e = heal ("+N"), 5/0xc/0x13 = crit; the client only draws the
+  number when `source` is the hero (Unit::DisplayCombatLog @0x10014f0a4). HP reaching zero removes
   the creature; natural spawns become eligible again after 30 seconds. Manual
   creatures are session-only. A supported healing spell targets the hero.
 

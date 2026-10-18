@@ -85,6 +85,9 @@ class GameplayWireTests(unittest.TestCase):
         # Missile speed is the f32 after the visual (MissileEffect -> SetSpeed).
         self.assertEqual(spell.build_spell_go(7, 13, 45, 88, (1., 2., 3.), 20.0)[16:20], struct.pack('<f', 20.0))
         self.assertEqual(spell.build_spell_failed(7, 13, 0x800e), struct.pack('<QII', 7, 13, 0x800e))
+        # [C] 0x0256: u64 attacker, u64 victim, u32 spell, i32 result, i32 amount, u64 source.
+        self.assertEqual(spell.build_spell_damage_log(7, 88, 13, spell.DAMAGE_HIT, 150, 7),
+                         struct.pack('<QQIiiQ', 7, 88, 13, 0x14, 150, 7))
 
     def test_creature_body_exact_offsets(self):
         # [C] Creature reader @0x1001046cc; 31 Unit + 20 Creature fields.
@@ -223,7 +226,7 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         guid = self.session.gameplay.add_creature(7)
         self.assertEqual((await read_frame(self.reader))[0], 0x94)
         self.send(0x247, struct.pack('<IQ', 5233, guid))
-        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(3)], [0x24a, 0x24b, 0x9e])
+        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x256])
         self.assertEqual(self.session.gameplay.creatures[guid]['hp'], 18)
         self.session.gameplay.ready_at = 0
         self.send(0x247, struct.pack('<IQ', 999999, guid))
@@ -232,8 +235,18 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(struct.unpack_from('<I', body, 12)[0], 0x8005)
         self.session.gameplay.creatures[guid]['hp'] = 1
         self.send(0x247, struct.pack('<IQ', 5233, guid))
-        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x9c])
+        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(5)], [0x24a, 0x24b, 0x9e, 0x256, 0x9c])
         self.assertNotIn(guid, self.session.gameplay.creatures)
+
+    async def test_spell_hit_sends_floating_damage_number_from_hero(self):
+        guid = self.session.gameplay.add_creature(7)
+        await read_frame(self.reader)
+        self.send(0x247, struct.pack('<IQ', 5233, guid))
+        frames = [await read_frame(self.reader) for _ in range(4)]
+        op, body = frames[3]
+        self.assertEqual(op, 0x256)
+        hero = character.wire_guid(self.session.selected_guid)
+        self.assertEqual(struct.unpack('<QQIiiQ', body), (hero, guid, 5233, spell.DAMAGE_HIT, 12, hero))
 
     async def test_cast_timer_busy_guard_and_healing(self):
         game = self.session.gameplay
@@ -244,13 +257,13 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await read_frame(self.reader))[0], 0x24a)
         self.send(0x247, struct.pack('<IQ', 5235, guid))
         self.assertEqual((await read_frame(self.reader))[0], 0x251)
-        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(2)], [0x24b, 0x9e])
+        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(3)], [0x24b, 0x9e, 0x256])
         game.ready_at = 0
         game.spells[5470] = dict(id=5470, name='Healing', visual_id=57, raw={'16': 0})
         game.known.add(5470)
         self.session.hero_fields[character.F_HP] = 10
         self.send(0x247, struct.pack('<IQ', 5470, 0))
-        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(3)], [0x24a, 0x24b, 0x9e])
+        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x256])
         self.assertEqual(self.session.hero_fields[character.F_HP], 22)
 
     async def test_range_and_binding_validation(self):
@@ -348,7 +361,7 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         old, gp.DUMMY_REFILL_SECONDS = gp.DUMMY_REFILL_SECONDS, 0.05
         try:
             self.send(0x247, struct.pack('<IQ', 5233, guid))
-            self.assertEqual([(await read_frame(self.reader))[0] for _ in range(3)], [0x24a, 0x24b, 0x9e])
+            self.assertEqual([(await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x256])
             self.assertEqual(game.creatures[guid]['hp'], 1)          # bar shows a sliver first
             op, body = await read_frame(self.reader)                 # then the refill
         finally:

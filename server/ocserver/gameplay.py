@@ -3,7 +3,8 @@
 [I server policies] starter spell selection, simplified damage/healing, range,
 cast timing from spell_new col16, nearby English-name wildlife selection,
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-No loot/XP/profession, AI movement, or guessed combat-log result types are sent.
+No loot/XP/profession or AI movement. Hits and heals send 0x0256 floating numbers (result
+codes confirmed in Unit::HandleCombatLogString; no crits, misses or resists yet).
 """
 import math
 import logging
@@ -234,15 +235,22 @@ class Gameplay:
             # [I] Deliberately simple local combat policy, not reversed spell effect math.
             amount = 10 + 2 * self.s.hero_fields.get(ch.F_LEVEL, 1)
             if entry in HEALS:
-                value = min(self.s.hero_fields.get(ch.F_MAX_HP, 100), self.s.hero_fields.get(ch.F_HP, 100) + amount)
+                before = self.s.hero_fields.get(ch.F_HP, 100)
+                value = min(self.s.hero_fields.get(ch.F_MAX_HP, 100), before + amount)
                 self.s.gm.set_fields({ch.F_HP: value})
+                self.s.send(0x0256, spell.build_spell_damage_log(
+                    hero, hero, entry, spell.DAMAGE_HEAL, value - before, hero))
             else:
                 mob = self.creatures[target]
                 dummy = DUMMY.search(mob['name'])
                 # [C] DlgHUD::Update draws a special frame at HP < 1 that looks like a full bar,
                 # so a dummy bottoms out at 1 HP (a sliver), then refills.
+                before = mob['hp']
                 mob['hp'] = max(1 if dummy else 0, mob['hp'] - amount)
                 self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
+                # Floating damage number (HandleSpellDamageLog); the hero is the source.
+                self.s.send(0x0256, spell.build_spell_damage_log(
+                    hero, target, entry, spell.DAMAGE_HIT, before - mob['hp'], hero))
                 if dummy and mob['hp'] == 1 and not mob.get('refilling'):
                     mob['refilling'] = True
                     self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
