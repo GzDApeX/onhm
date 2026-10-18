@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm, menu_replies, progression
+from . import gm, menu_replies, npcs, progression
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -97,6 +97,7 @@ class WorldSession:
             0x0501: self.on_release_soul,
         }
         self.handlers.update(menu_replies.handlers(self))
+        self.handlers.update(npcs.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
