@@ -49,6 +49,13 @@ class Config:
     gameplay_data_path: str = "data/catalog/gameplay.json"
     gameplay_spawn_radius: float = 120.0
     gameplay_max_creatures: int = 12
+    # [I policy] NPCs (npcs.py) have their own limit so towns do not use up the wildlife slots;
+    # up to 122 NPC spawns lie within 120 units of one another (Bellshoal-size towns).
+    gameplay_max_npcs: int = 64
+    # [I policy] Vendor stock. No shipped table links a vendor to a sell program, so the
+    # stock is local configuration: {"<creature entry>": [program id, ...]} (one tab each,
+    # programs from creature_machant_sell_program). Unlisted vendors open with an empty list.
+    gameplay_vendor_programs: dict = field(default_factory=dict)
 
     admin_enabled: bool = True
     admin_bind_host: str = "127.0.0.1"

@@ -79,6 +79,26 @@ The skills/world part is an **experimental local prototype**:
   the creature; natural spawns become eligible again after 30 seconds. Manual
   creatures are session-only. A supported healing spell targets the hero.
 
+- NPCs (`npcs.py`, wire in `protocol/npc.py`): 1,414 templates / 1,836 shipped spawns are
+  non-hostile NPCs: creature_proto col 11 (the interaction flag word the client reads at
+  creature+0x630) or col 56 (gossip String_Menu id) is non-zero, or the template starts/finishes
+  a quest [I data]. They spawn at their shipped positions with team 0 (the hero's team, so the
+  client will not attack them) and their col 11 flags, nearest first, within the same radius,
+  at most `gameplay_max_npcs` (64; up to 122 NPC spawns lie within 120 units of each other).
+  Wildlife names are never spawned as hostiles when the template is an NPC.
+- Talking: tap -> 0x0516 GossipHello -> 0x0517 (npc guid, col 56 String_Menu id). Options send
+  0x0518 (guid, link, kind 1, current menu); [I] the next menu is current + link (true of every
+  multi-option menu). Back (0x0519) re-shows the first text. Gossip scripts (teleports, kind 2)
+  close the dialog: not implemented.
+- Vendors (flag bit 2): 0x0324 HelloProfiteer -> 0x0329 ShowMerchandises. No shipped table links
+  a vendor to a creature_machant_sell_program, so stock is the local
+  `gameplay_vendor_programs` map (`{"1272": [24]}` = Merchant1-10 sells program 24 "1~10Food");
+  other vendors open empty. Buy 0x0325 -> money (field 59) minus items col 8, item via
+  `db.add_item` + 0x0094, 0x0326 OK. Sell 0x0327 -> whole stack removed (0x009C), money plus
+  items col 9 x count, 0x0328 OK; col 6 bit 0 items are unsellable (client prices, [C]).
+- Quest givers still answer 0x0443 with status 0: no quest log exists, and any non-zero status
+  makes a tap send SendGetQuests instead of gossip (status values in protocol/menus.py).
+
 **Not implemented:** roaming/chasing/retaliating AI, collision-aware placement,
 spell-specific damage formulas, resources, full cooldown rules, auras/DoTs/AoEs,
 cast cancellation, sustained auto attack, corpses, loot, quests or XP rewards.
@@ -98,7 +118,8 @@ python3 -m ocserver.game_data --assets ../build/ipa/Payload/ONHMClient.app/ONHMA
 ```
 
 The extractor reads 8,274 spell records and creature templates with validated display references,
-17,422 spawn rows, and character-class skillset IDs. Output is ignored in
+17,422 spawn rows, and character-class skillset IDs. It also writes `npcs.json` beside the output
+(quest starter/finisher entries, String_Menu ids, sell-program item lists). Output is ignored in
 `server/data/catalog/`. The extended FTABLE decoder handles `i` (signed 32-bit),
 `c` (one byte), and `h` (two bytes); row stride is checked for every table.
 Creature spawn column semantics (entry/map/xyz/facing) are [I], cross-checked
@@ -112,7 +133,9 @@ Config flags:
   "gameplay_enabled": true,
   "gameplay_data_path": "data/catalog/gameplay.json",
   "gameplay_spawn_radius": 120.0,
-  "gameplay_max_creatures": 12
+  "gameplay_max_creatures": 12,
+  "gameplay_max_npcs": 64,
+  "gameplay_vendor_programs": {}
 }
 ```
 

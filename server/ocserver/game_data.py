@@ -45,6 +45,30 @@ def build_game_data(assets):
                 class_skillsets={str(r['id']): [r['3'], r['4'], r['5']] for r in table('character_class')})
 
 
+def build_npc_data(assets):
+    """Server-side NPC data (npcs.json, beside gameplay.json): the client never reads these
+    quest/merchant tables itself (their DatabaseMgr::GetTable getters have no callers)."""
+    root = Path(assets)
+    def table(name):
+        return parse_ftable(read_gbmp_zip_entry(root / 'tables.bin', 'tables/' + name + '.tbl'))[1]
+    quest_npcs = {r['0'] for name in ('creature_quest_starter', 'creature_quest_finisher')
+                  for r in table(name)}
+    programs = {}
+    for r in table('creature_machant_sell_program_item'):
+        # [I data] col 1 program id (joins creature_machant_sell_program), col 2 item entry.
+        programs.setdefault(str(r['1']), []).append(r['2'])
+    # [C] HandleGossip -> DlgNPCChat::SetChat(uint) looks texts up in String_Menu.
+    menus = sorted(r['id'] for r in table('String_Menu_en'))
+    return dict(quest_npcs=sorted(quest_npcs), gossip_menus=menus, sell_programs=programs)
+
+
+def write_json(out, data):
+    out.parent.mkdir(parents=True, exist_ok=True)
+    temporary = out.with_suffix('.tmp')
+    temporary.write_text(json.dumps(data, allow_nan=False))
+    temporary.replace(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', required=True)
@@ -52,10 +76,8 @@ def main():
     args = parser.parse_args()
     data = build_game_data(args.assets)
     out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    temporary = out.with_suffix('.tmp')
-    temporary.write_text(json.dumps(data, allow_nan=False))
-    temporary.replace(out)
+    write_json(out, data)
+    write_json(out.with_name('npcs.json'), build_npc_data(args.assets))
     print(f"Gameplay data: {len(data['spells'])} spells, {len(data['creatures'])} creature templates, {len(data['spawns'])} spawn points")
 
 

@@ -1,7 +1,8 @@
 """First local skills/creatures prototype. Wire shapes are cited in protocol modules.
 
 [I server policies] starter spell selection, simplified damage/healing, range,
-cast timing from spell_new col16, nearby English-name wildlife selection,
+cast timing from spell_new col16, nearby English-name wildlife selection
+(NPC templates excluded by data, npcs.py),
 level/HP from creature_proto col4/7. These are not full game simulation rules.
 Kills grant [I] XP (progression.py). No loot/profession or AI movement. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
@@ -13,6 +14,7 @@ import re
 import time
 
 from . import progression
+from .npcs import Npcs
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -51,6 +53,7 @@ class Gameplay:
         self.casting = False
         self.closed = False
         self.ready_at = 0
+        self.npcs = Npcs(session, data)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -63,6 +66,7 @@ class Gameplay:
         self.dead_until.clear()
         self.ready_at = 0
         self.closed = False
+        self.npcs.reset()
 
     def close(self):
         self.reset()
@@ -121,7 +125,7 @@ class Gameplay:
         now = time.monotonic()
         for row in self.spawns:
             template = self.templates.get(row['entry'])
-            if row['map'] != self.s.map_id or template is None or not (
+            if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template) or not (
                     WILDLIFE.search(template['name']) or DUMMY.search(template['name'])):
                 continue
             guid = (0x40a << 32) | row['id']
@@ -133,6 +137,7 @@ class Gameplay:
             if len(self.creatures) >= self.s.cfg.gameplay_max_creatures:
                 break
             self.add_creature(template['id'], point, guid)
+        self.npcs.refresh()
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
 
     def dummy_entries(self):
