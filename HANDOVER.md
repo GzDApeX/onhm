@@ -16,9 +16,13 @@ Turning that in should make Foundry handbooks buyable at Lonlken, because the cl
 buy button for recipes the hero can't learn (BusinessSkillLearnState).
 
 ## In flight
-- Branch `skills-talents` (worktree `../woc-skills`, session "Class spells and talents"):
-  class spell kits from spell_new and talents. Not committed or merged yet.
-  Next: merge it, run `sh scripts/test.sh`, deploy, check in game, then update this file.
+- Branch `skills-talents` (pushed; worktree `../woc-skills`): **unfinished WIP** (46bf247). The session
+  stopped mid-task. New modules `spell_data.py`, `spellcast.py`, `spells.py`, `talents.py`, a
+  `data/catalog/skills.json` and edits to `db.py`/`protocol/spell.py`, about 880 lines. Not wired into
+  session.py/gameplay.py and no tests yet; the existing tests pass. Brief: class spell kits from spell_new
+  (cast time/instant/projectile, damage/heal, mana, cooldowns, AoE) and talents (learn/reset,
+  points per level, sent at login), with exact-byte tests.
+  Next: read those modules, wire them in, add tests, merge, deploy, check in game, update this file.
 
 ## Next ideas (not started)
 Groups/dungeons (the groundwork for bots), creature respawns and roaming, gear stats and
