@@ -3,13 +3,15 @@
 [I server policies] starter spell selection, simplified damage/healing, range,
 cast timing from spell_new col16, nearby English-name wildlife selection,
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-No loot/XP/profession, AI movement, or guessed combat-log result types are sent.
+Kills grant [I] XP (progression.py). No loot/profession, AI movement, or guessed
+combat-log result types are sent.
 """
 import math
 import logging
 import re
 import time
 
+from . import progression
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -191,6 +193,27 @@ class Gameplay:
         mob['hp'] = mob['max_hp']
         self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
 
+    def award_kill(self, mob):
+        """[I] kill XP (progression.kill_xp); dummies never reach HP 0 so never pay out.
+        Persists level+XP, then 0x9E fields 3/57/58 before 0xA1 so HandleGetExp
+        @0x100025e74 sees the new level when it plays the level-up effect."""
+        fields = self.s.hero_fields
+        level = fields.get(ch.F_LEVEL, 1)
+        cap = self.s.level_cap
+        amount = progression.kill_xp(mob['level'], level) if level < cap else 0
+        if not amount:
+            return 0
+        new_level, xp, gained = progression.add_xp(level, fields.get(ch.F_XP, 0), amount, cap)
+        self.s.db.set_character_progress(self.s.selected_guid, new_level, xp)
+        values = {ch.F_XP: xp, ch.F_REQUIRED_XP: progression.required_xp(new_level, cap)}
+        if gained:
+            values[ch.F_LEVEL] = new_level
+        self.s.gm.set_fields(values)
+        self.s.send(0x00a1, world.build_get_exp(amount, level_up=bool(gained)))
+        log.info('%s killed %s (level %d): +%d XP -> level %d, %d/%d', self.s.peer, mob['name'],
+                 mob['level'], amount, new_level, xp, values[ch.F_REQUIRED_XP])
+        return amount
+
     def fail(self, entry, code):
         self.s.send(0x0251, spell.build_spell_failed(ch.wire_guid(self.s.selected_guid), entry, code))
         return False
@@ -250,6 +273,7 @@ class Gameplay:
                     self.s.send(0x009c, build_object_remove(target))
                     del self.creatures[target]
                     self.dead_until[target] = time.monotonic() + 30
+                    self.award_kill(mob)
             self.ready_at = time.monotonic() + .5
         if duration:
             self.cast_timer = self.s.server.loop.call_later(duration / 1000, complete)

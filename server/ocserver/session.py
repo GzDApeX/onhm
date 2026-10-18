@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm
+from . import gm, progression
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -55,6 +55,7 @@ class WorldSession:
         self.inventory_initialized = False
         self.hero_fields: dict[int, int] = {}     # live hero update fields (for GM edits)
         self.hero_pos = (0.0, 0.0, 0.0)
+        self.level_cap = progression.level_cap(getattr(server, 'gameplay_data', None))
         self.gm = gm.GMCommands(self)
         self.gameplay = None
         if self.cfg.gameplay_enabled and getattr(server, 'gameplay_data', None):
@@ -225,6 +226,9 @@ class WorldSession:
                       character.F_RACE: r["race"], character.F_CLASS: r["class"],
                       character.F_DISPLAY_ID: character.player_display_id(r["race"], r["gender"]),
                       character.F_MONEY: r["money"],
+                      # [C] XP bar pair (ChrBasePage::UpdateProperty @0x10019f268); curve [I].
+                      character.F_XP: progression.clamp_xp(r["level"], r["xp"], self.level_cap),
+                      character.F_REQUIRED_XP: progression.required_xp(r["level"], self.level_cap),
                       character.F_HP: hp, character.F_MAX_HP: hp,
                       # [I] typical walk/run speeds; 0 means the hero cannot move.
                       character.F_WALK_SPEED: character.f32_bits(self.cfg.walk_speed),

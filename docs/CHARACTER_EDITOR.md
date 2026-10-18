@@ -55,8 +55,11 @@ builder and GM set_fields helper. Level field 3, HP fields 7/8 and f32 speed
 fields 19/21 are the previously reversed fields documented in character.py.
 
 [C] `HandleGetExp` @0x100025e74 reads u32 gained XP + u8 level-up flag. Level
-increases send `(0,1)` using the existing builder. This does not claim to update
-an XP bar.
+increases send `(0,1)` using the existing builder. A level change also restarts the
+XP bar: fields 57/58 (current/required XP, [C] `ChrBasePage::UpdateProperty`
+@0x10019f268) go to 0 / the new level's requirement. The client has no XP table, so
+the requirement curve and kill rewards are [I] (`ocserver/progression.py`); XP stops
+at the data cap (70, highest quest level), where required 0 draws a full bar.
 
 [C] New money evidence, `re/data/dec_character_editor.c`:
 

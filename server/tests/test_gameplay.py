@@ -47,6 +47,7 @@ class GameplayWireTests(unittest.TestCase):
         self.assertEqual(spells[5233]['visual_id'], 3)
         self.assertTrue(all(r['display_id'] > 0 for r in data['creatures']))
         self.assertEqual(len(data['spawns']), 17422)
+        self.assertEqual(data['level_cap'], 70)  # highest quest level
 
     def test_extended_ftable_numeric_widths(self):
         from ocserver.assets import parse_ftable

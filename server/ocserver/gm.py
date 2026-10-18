@@ -10,12 +10,14 @@ Local single-player server: every logged-in account may use them (cfg.gm_enabled
 import logging
 import struct
 
+from . import progression
 from .protocol import character, chat, world
 
 log = logging.getLogger("ocserver.gm")
 
 PREFIX = "."
-MAX_LEVEL = 80        # [U] cap until the client's level table is read; MaxLevelInfo (0x0E) exists
+MAX_LEVEL = 80        # [I] GM/editor ceiling; XP stops at progression's data cap (70).
+                      # 0x0E MaxLevelInfo is DlgStore::CallBackMaxFreeLevel, not a level cap.
 GM_NAME = "GM"
 
 
@@ -291,14 +293,21 @@ class GMCommands:
         """Shared level editor; 0x9E field 3 + 0xA1 only on an increase.
 
         [C] readers: HandleObjectValueUpdate @0x100025fb0,
-        HandleGetExp @0x100025e74. No synthetic XP-bar value is sent.
+        HandleGetExp @0x100025e74. A changed level restarts the XP bar (fields 57/58) at 0
+        of the new level's requirement ([I] curve, progression.py).
         """
         if type(new) is not int or not 1 <= new <= MAX_LEVEL:
             raise ValueError('invalid level')
         old = self.s.hero_fields.get(character.F_LEVEL, 1)
         if persist:
             self.s.db.set_character_level(self.s.selected_guid, new)
-        self.set_fields({character.F_LEVEL: new})
+        values = {character.F_LEVEL: new}
+        if new != old:
+            self.s.db.set_character_xp(self.s.selected_guid, 0)
+            values.update({character.F_XP: 0, character.F_REQUIRED_XP:
+                           progression.required_xp(new, getattr(
+                               self.s, 'level_cap', progression.DEFAULT_LEVEL_CAP))})
+        self.set_fields(values)
         if new > old:
             self.s.send(0x00A1, world.build_get_exp(0, level_up=True))
         return old
