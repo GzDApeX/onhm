@@ -415,6 +415,11 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x420, PacketWriter().u32(3).u64(0).str16('.tele wolf').str16('').bytes())
         op, body = await read_frame(self.reader)
         self.assertEqual((op, struct.unpack_from('<fff', body, 8)), (0x502, (102.0, 5.0, 50.0)))
+        await read_frame(self.reader)                         # its chat reply
+        self.send(0x420, PacketWriter().u32(3).u64(0).str16('.tele nobody').str16('').bytes())
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x421)
+        self.assertIn(b'no "nobody" spawn', body)              # the reason, not the usage line
 
     async def test_gm_unknown_creature_reports_reason(self):
         self.send(0x420, PacketWriter().u32(3).u64(0).str16('.mob 99999').str16('').bytes())

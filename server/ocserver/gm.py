@@ -53,8 +53,14 @@ class GMCommands:
             return True
         try:
             fn(args, msg.type)
-        except (ValueError, IndexError):
-            self.reply(f"Usage: {fn.__doc__}", msg.type)
+        except (ValueError, IndexError) as exc:
+            # A command's own explanation ("no X spawn on map 1") beats the usage line; bare
+            # ValueErrors and int()/float() parse errors still show the usage.
+            reason = str(exc) if isinstance(exc, ValueError) else ''
+            if reason and not reason.startswith(('invalid literal', 'could not convert')):
+                self.reply(reason, msg.type)
+            else:
+                self.reply(f"Usage: {fn.__doc__}", msg.type)
         return True
 
     # -- commands ---------------------------------------------------------
