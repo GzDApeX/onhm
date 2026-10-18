@@ -56,6 +56,8 @@ class Config:
     # stock is local configuration: {"<creature entry>": [program id, ...]} (one tab each,
     # programs from creature_machant_sell_program). Unlisted vendors open with an empty list.
     gameplay_vendor_programs: dict = field(default_factory=dict)
+    # Hostile creatures aggro, chase, swing at the hero and leash home (combat.py, [I] policy).
+    creature_ai_enabled: bool = True
 
     admin_enabled: bool = True
     admin_bind_host: str = "127.0.0.1"

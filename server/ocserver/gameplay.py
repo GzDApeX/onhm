@@ -4,7 +4,7 @@
 cast timing from spell_new col16, nearby English-name wildlife selection
 (NPC templates excluded by data, npcs.py),
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-Kills grant [I] XP (progression.py). No loot/profession or AI movement. Hits and heals
+Kills grant [I] XP (progression.py). No loot/profession. Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -15,6 +15,7 @@ import time
 
 from . import progression
 from .npcs import Npcs
+from .combat import CreatureAI
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -54,6 +55,7 @@ class Gameplay:
         self.closed = False
         self.ready_at = 0
         self.npcs = Npcs(session, data)
+        self.combat = CreatureAI(self)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -67,6 +69,7 @@ class Gameplay:
         self.ready_at = 0
         self.closed = False
         self.npcs.reset()
+        self.combat.reset()
 
     def close(self):
         self.reset()
@@ -111,6 +114,7 @@ class Gameplay:
         if self.refresh_timer:
             self.refresh_timer.cancel()
         self.refresh()
+        self.combat.start()
 
     def refresh(self):
         if self.closed or not self.s.world_ready:
@@ -139,6 +143,10 @@ class Gameplay:
             self.add_creature(template['id'], point, guid)
         self.npcs.refresh()
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
+
+    @staticmethod
+    def is_dummy(mob):
+        return bool(DUMMY.search(mob['name']))
 
     def dummy_entries(self):
         return sorted(entry for entry, t in self.templates.items() if DUMMY.search(t['name']))
@@ -225,6 +233,8 @@ class Gameplay:
         return False
 
     def cast(self, entry, target):
+        if self.combat.hero_dead:
+            return False
         if entry not in self.known or entry not in SUPPORTED:
             return self.fail(entry, 0x8005)  # [C] CanCast: unknown spell
         if self.casting or time.monotonic() < self.ready_at:
@@ -305,3 +315,5 @@ class Gameplay:
             del self.creatures[target]
             self.dead_until[target] = time.monotonic() + 30
             self.award_kill(mob)
+        else:
+            self.combat.on_damaged(target)

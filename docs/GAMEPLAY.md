@@ -99,9 +99,18 @@ The skills/world part is an **experimental local prototype**:
 - Quest givers still answer 0x0443 with status 0: no quest log exists, and any non-zero status
   makes a tap send SendGetQuests instead of gossip (status values in protocol/menus.py).
 
-**Not implemented:** roaming/chasing/retaliating AI, collision-aware placement,
+- Hostile creatures fight back (`server/ocserver/combat.py`, `creature_ai_enabled`, default on).
+  A wildlife creature aggroes when you damage it or come within 6 units, chases at speed 5
+  (the hero moves at 7, so you can escape), stops at 3 units and swings every 2 s for
+  `4 + 2*creature_level` damage, shown as a swing plus a floating number over the hero.
+  It leashes home (and refills HP) past 40 units from its spawn or from you. Training dummies
+  never aggro or move. At 0 HP the hero dies; after the death animation the client's revive
+  box offers release, which revives you at full HP at the map spawn point (`spawn_x/y/z` on
+  `spawn_map_id`, otherwise where you entered the map). Numbers are all [I] policy.
+
+**Not implemented:** roaming/pathing AI (creatures chase in straight lines, through walls), collision-aware placement,
 spell-specific damage formulas, resources, full cooldown rules, auras/DoTs/AoEs,
-cast cancellation, sustained auto attack, corpses, loot, quests or XP rewards.
+cast cancellation, sustained auto attack, creature spells, corpse runs, loot or quests.
 Damage/healing is deliberately `10 + 2*hero_level` [I]. This is useful for validating
 cast/target/health plumbing, not a claim of original gameplay balance. The client
 may additionally enforce weapon/target requirements locally.
@@ -260,3 +269,27 @@ explicitly. [I data linkage] CreatureAppearance column 1 supplies the name key;
 columns 5/6 supply display alternatives. References are checked against real
 String_Creature/CreatureDisplayInfo rows before use. The reader layout and field
 meaning are confirmed; the choice among display alternatives is local policy.
+
+### Creature combat, hero death and revive
+
+Full readers with addresses are in `server/ocserver/protocol/combat.py`. Summary:
+
+- 0x0096 HandleObjectUpdatePosition @0x100062668 -> Creature::LoadFromMovePacket ->
+  MoveBase::LoadMoveInfoFromPack @0x100125ad4: u64 guid, u8, u8, i32 mode (<0 stop),
+  f32 field 19, f32 field 20 (speed = f19 * (1 + f20)), f32 xyz position, u32 path count,
+  [path], u8, f32 xyz destination, i32 (<0 ends). Count 0 = walk straight to the destination
+  (MoveBase::Update @0x1001253b8); destination == position stops. HandlePlayerMovement
+  (0x0223-0x022c) is not used for creatures: it casts the unit to Player and calls PredictMove.
+- HandleObjectCombat @0x100024ab8: 0x013a u64 unit + u64 target (set target, 0 clears),
+  0x013d u64 unit (StopAttack), 0x013e u64 unit, u64 attacker, u64 victim, u64 source,
+  u32 result, u32 amount, u32 [U], i32 [U] (swing animation + combat log drawn over the victim
+  250 ms later by CombatLogMgr::Update @0x10010201c), 0x0142/0x0143 u64 unit (SetInCombat
+  on/off; the hero also gets DlgHUD::NotifyHeroCombatState).
+- 0x0507 HandleUnitDead @0x10005e608: u64 guid, f32 xyz -> OnDead. Hero::UpdateReborn
+  @0x10010b7ac opens DlgRevival 2 s into the "die" animation; release sends C2S 0x0501
+  SendReleaseSoul (empty).
+- 0x0502 HandlePlayerRevive @0x10002050c: u64 guid, f32 xyz, f32 direction xyz, u32 HP,
+  max HP, resource, max resource -> SetPosition + OnRevive. (0x0092 HandleObjectRevive is only
+  u64 guid -> OnRevive, without position.)
+- Opcode slots 0x96/0x502/0x507 checked in InitPacketHandlerTable @0x1000229d8
+  (this+0x6a8 + 16*opcode).
