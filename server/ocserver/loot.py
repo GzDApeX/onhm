@@ -1,0 +1,134 @@
+"""Creature corpses and their loot. Wire layouts and client addresses: protocol/loot.py.
+
+On a kill the creature stays as a corpse (0x0507 UnitDead marks it dead on the client, which is
+all Hero::StartInteractive needs to offer looting), is removed after CORPSE_SECONDS, and carries
+rolled loot. The client ships no loot tables (creature loot is server data in this game), so the
+contents are local [I] policy: money scaled by creature level, sometimes one level-appropriate
+common item from the client's item catalog.
+"""
+import logging
+import math
+import random
+
+from .protocol import character as ch
+from .protocol import combat as wire
+from .protocol import loot as proto
+from .protocol.item import build_inventory_init, build_item_object_create, build_object_remove
+
+log = logging.getLogger(__name__)
+
+CORPSE_SECONDS = 60.0     # [I] corpse lifetime
+LOOT_RANGE = 10.0         # [I] the client range-checks first; this only rejects stale requests
+ITEM_CHANCE = 0.35        # [I] chance of one item per kill
+LOOT_RARITIES = (1, 2, 3) # [I] Coarse/Normal/Good (items col 5, catalog.RARITIES)
+
+
+def roll_loot(level, catalog, rng=random):
+    """[I] money = level x 3..8 base units; with ITEM_CHANCE one item whose required level
+    (items col 16) is within 5 levels below the creature and whose rarity is common."""
+    money = max(1, level) * rng.randint(3, 8)
+    items = []
+    if catalog and rng.random() < ITEM_CHANCE:
+        pool = [e for e, row in catalog.items()
+                if (raw := row.get('raw') or {}).get('5') in LOOT_RARITIES
+                and max(1, level - 5) <= int(raw.get('16') or 0) <= max(1, level)]
+        if pool:
+            items.append(rng.choice(sorted(pool)))
+    return money, items
+
+
+class Corpses:
+    def __init__(self, gameplay, rng=random):
+        self.g = gameplay
+        self.s = gameplay.s
+        self.rng = rng
+        self.corpses = {}
+
+    def reset(self):
+        for corpse in self.corpses.values():
+            if corpse.get('timer'):
+                corpse['timer'].cancel()
+        self.corpses = {}
+
+    def on_kill(self, guid, mob):
+        """Keep the dead creature as a lootable corpse instead of removing it."""
+        catalog = getattr(self.s.server, 'item_catalog', {})
+        money, items = roll_loot(mob.get('level', 1), catalog, self.rng)
+        self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
+        timer = self.s.server.loop.call_later(CORPSE_SECONDS, self.despawn, guid)
+        self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), money=money,
+                                  items=list(items), timer=timer)
+
+    def despawn(self, guid):
+        corpse = self.corpses.pop(guid, None)
+        if corpse is None:
+            return
+        if corpse.get('timer'):
+            corpse['timer'].cancel()
+        if not self.g.closed and self.s.world_ready:
+            self.s.send(0x009c, build_object_remove(guid))
+
+    def _near(self, guid):
+        corpse = self.corpses.get(guid)
+        if corpse is None or math.dist(self.s.hero_pos, corpse['pos']) > LOOT_RANGE:
+            return None
+        return corpse
+
+    def contents(self, corpse):
+        catalog = getattr(self.s.server, 'item_catalog', {})
+        return [(entry, (catalog.get(entry) or {}).get('raw') or {}, 1)
+                for entry in corpse['items'] if entry is not None]
+
+    def open(self, guid, opening=True):
+        corpse = self._near(guid)
+        if not opening or corpse is None:
+            return
+        # Taken items leave gaps while a window is open (the client removes by slot); a fresh
+        # open renumbers what is left.
+        corpse['items'] = [e for e in corpse['items'] if e is not None]
+        self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, corpse['money'], self.contents(corpse)))
+
+    def pickup(self, guid, slot):
+        """[I] a slot outside the item list takes the money (the money pickup index is [U])."""
+        corpse = self._near(guid)
+        if corpse is None:
+            return
+        npcs = self.g.npcs
+        if 0 <= slot < len(corpse['items']):
+            entry = corpse['items'][slot]
+            raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
+            try:
+                item = self.s.db.add_item(self.s.selected_guid, entry, 1)
+            except (OverflowError, ValueError) as exc:
+                log.info('%s loot pickup failed: %s', self.s.peer, exc)
+                return
+            if not self.s.inventory_initialized:
+                self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.s.selected_guid)))
+                self.s.inventory_initialized = True
+            self.s.send(0x0094, build_item_object_create(item['guid'], entry, 1, item['slot'], raw=raw))
+            corpse['items'][slot] = None
+            self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot))
+            log.info('%s looted entry %d from %#x', self.s.peer, entry, guid)
+        elif corpse['money']:
+            npcs.set_money(npcs.money() + corpse['money'])
+            log.info('%s looted %d money from %#x', self.s.peer, corpse['money'], guid)
+            corpse['money'] = 0
+
+
+def handlers(session) -> dict:
+    """C2S loot requests for WorldSession's dispatch table (no-ops without gameplay)."""
+    def corpses():
+        game = session.gameplay
+        return game.corpses if game is not None and session.world_ready else None
+
+    def body(payload):
+        target = corpses()
+        if target is not None:
+            target.open(*proto.parse_loot_body(payload))
+
+    def pickup(payload):
+        target = corpses()
+        if target is not None:
+            target.pickup(*proto.parse_pickup(payload))
+
+    return {proto.LOOT_BODY: body, proto.PICKUP_ITEM: pickup}

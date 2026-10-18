@@ -237,7 +237,7 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(struct.unpack_from('<I', body, 12)[0], 0x8005)
         self.session.gameplay.creatures[guid]['hp'] = 1
         self.send(0x247, struct.pack('<IQ', 5233, guid))
-        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(5)], [0x24a, 0x24b, 0x9e, 0x256, 0x9c])
+        self.assertEqual([ (await read_frame(self.reader))[0] for _ in range(5)], [0x24a, 0x24b, 0x9e, 0x256, 0x507])
         self.assertNotIn(guid, self.session.gameplay.creatures)
 
     async def test_spell_hit_sends_floating_damage_number_from_hero(self):

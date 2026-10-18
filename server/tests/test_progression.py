@@ -141,7 +141,7 @@ class XpFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await read_frame(reader))[0], 0x94)
         game.creatures[guid]['hp'] = 1
         self.send(writer, enc, 0x247, struct.pack('<IQ', 5233, guid))
-        self.assertEqual([(await read_frame(reader))[0] for _ in range(5)], [0x24a, 0x24b, 0x9e, 0x256, 0x9c])
+        self.assertEqual([(await read_frame(reader))[0] for _ in range(5)], [0x24a, 0x24b, 0x9e, 0x256, 0x507])
 
     async def test_login_sends_saved_xp_pair(self):
         self.db.set_character_progress(self.guid & 0xffffffff, 12, 1234)

@@ -165,6 +165,12 @@ The skills/world part is an **experimental local prototype**:
   0x0143 combat-off is sent on death so the client allows logout afterwards.
 - `.tele <x> <y> <z>` / `.tele <name>` (nearest spawn of that NPC or creature) / `.tele home`
   move the hero on the current map via 0x0502 [I] with unchanged HP.
+- Loot (`server/ocserver/loot.py`): a kill sends 0x0507 UnitDead and keeps the creature as a
+  corpse for 60 s. Tapping it sends 0x0300 SendLootBody (u64 corpse, u8 open); the reply is 0x0304
+  LootPrizes (u64 corpse, u32 money, u8 count <= 9, per item u64 + item body + u32). 0x0301
+  SendPickupItem (u64 corpse, i32 slot) takes an item (0x0094 into the bag, 0x0302 removes it from
+  the window); [I] a slot outside the item list takes the money. The client has no loot tables,
+  so contents are [I]: level x 3..8 money, 35% chance of one common item within 5 levels.
 - Hostile creatures fight back (`server/ocserver/combat.py`, `creature_ai_enabled`, default on).
   A wildlife creature aggroes when you damage it or come within 6 units, chases at speed 5
   (the hero moves at 7, so you can escape), stops at 3 units and swings every 2 s for

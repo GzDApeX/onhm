@@ -4,7 +4,7 @@
 cast timing from spell_new col16, nearby English-name wildlife selection
 (NPC templates excluded by data, npcs.py),
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-Kills grant [I] XP (progression.py). No loot/profession. Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
+Kills grant [I] XP (progression.py) and leave a lootable corpse (loot.py). No profession. Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -16,6 +16,7 @@ import time
 from . import progression
 from .npcs import Npcs
 from .combat import CreatureAI
+from .loot import Corpses
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -57,6 +58,7 @@ class Gameplay:
         self.ready_at = 0
         self.npcs = Npcs(session, data)
         self.combat = CreatureAI(self)
+        self.corpses = Corpses(self)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -71,6 +73,7 @@ class Gameplay:
         self.closed = False
         self.npcs.reset()
         self.combat.reset()
+        self.corpses.reset()
 
     def close(self):
         self.reset()
@@ -314,8 +317,10 @@ class Gameplay:
             mob['refilling'] = True
             self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
         elif mob['hp'] == 0:
-            self.s.send(0x009c, build_object_remove(target))
+            # The creature becomes a lootable corpse (loot.py); it leaves the live creature list
+            # so AI and visibility refresh ignore it, and is removed after its corpse timer.
             del self.creatures[target]
+            self.corpses.on_kill(target, mob)
             self.dead_until[target] = time.monotonic() + 30
             self.award_kill(mob)
         else:
