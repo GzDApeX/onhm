@@ -184,3 +184,22 @@ def build_character_login_resp(code: int, guid: int, map_id: int,
             .f32(x).f32(y).f32(z)  # [C] hero position vec3
             .str16(name)        # [I] hero name
             .bytes())
+
+
+def parse_logout_request(payload: bytes) -> int:
+    """0x45 SendLogoutCharacter @0x10001c9bc / 0x06 SendLogout @0x10001c8d0 [C]: one u64, the
+    function's argument ([I] the hero guid) -> DB id."""
+    return db_guid(PacketReader(payload).u64())
+
+
+def build_character_logout_resp() -> bytes:
+    """0x46 CharacterLogoutResp [C] empty. HandleCharacterLogoutResp @0x10001fc18 reads nothing:
+    it resets client state and, if Game+0x19d is set ([I] a logout was requested), calls
+    Game::SetLogoutCharacter @0x1000e40c0 (Game+0x19a = 1, logout screen) -> character select."""
+    return b""
+
+
+def build_logout_resp() -> bytes:
+    """0x07 LogoutResp [C] empty. HandleLogoutResp @0x10001fc6c reads nothing: it resets client
+    state and calls Game::SetLogout @0x1000e2e54 (Game+0x198 = 1, drops the reconnect manager)."""
+    return b""

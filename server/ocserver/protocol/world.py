@@ -25,6 +25,11 @@ capture-driven once the real client is connected.
 from .packet import PacketWriter
 
 
+# Row ids of tables/map_info.tbl (1..36 and 100). Any other id fails the client's MapInfo lookup
+# (map 0 made the device drop the session), so a saved position on another map is not used.
+MAP_IDS = frozenset(range(1, 37)) | {100}
+
+
 def build_load_map(guid: int, map_id: int, x: float, y: float, z: float) -> bytes:
     """0x004D CharacterLoadMap [C shape]: u64 (client skips it; [U] guid), u16 map, f32 x,y,z.
     map_id must be a row of tables/map_info.tbl or the client's MapInfo lookup fails silently."""

@@ -58,6 +58,7 @@ class WorldSession:
         self.inventory_initialized = False
         self.hero_fields: dict[int, int] = {}     # live hero update fields (for GM edits)
         self.hero_pos = (0.0, 0.0, 0.0)
+        self.spawn_pos = (0.0, 0.0, 0.0)          # where select placed the hero (0x44/0x4D/0x4F)
         self.gm = gm.GMCommands(self)
         self.gameplay = None
         if self.cfg.gameplay_enabled and getattr(server, 'gameplay_data', None):
@@ -71,6 +72,8 @@ class WorldSession:
             0x0047: self.on_create_character,
             0x0049: self.on_delete_character,
             0x0043: self.on_select_character,
+            0x0045: self.on_logout_character,
+            0x0006: self.on_logout,
             0x004E: self.on_load_map_finish,
             0x0420: self.on_chat,
             0x0319: self.on_equip_item,
@@ -115,9 +118,31 @@ class WorldSession:
                 log.warning("%s malformed %s: %s; payload=%s", self.peer, c2s_name(opcode), exc, payload.hex())
 
     def close(self):
+        self.save_character()
         if self.gameplay:
             self.gameplay.close()
         self.capture.close()
+
+    # -- character persistence ----------------------------------------------
+    def save_character(self):
+        """Persist the selected hero's map + latest MoveInfo position."""
+        if self.selected_guid is None or self.map_id not in world.MAP_IDS:
+            return
+        if not all(math.isfinite(v) for v in self.hero_pos):
+            return
+        self.db.save_character_position(self.selected_guid, self.map_id, *self.hero_pos)
+        log.info("%s saved guid=%d map=%d pos=(%.1f, %.1f, %.1f)", self.peer,
+                 self.selected_guid, self.map_id, *self.hero_pos)
+
+    def leave_world(self):
+        """Save, then drop the per-character world state so another character can be selected."""
+        self.save_character()
+        if self.gameplay:
+            self.gameplay.reset()
+        self.selected_guid = self.selected_row = self.map_id = None
+        self.world_ready = self.inventory_initialized = False
+        self.hero_fields = {}
+        self.hero_pos = self.spawn_pos = (0.0, 0.0, 0.0)
 
     # -- handlers ---------------------------------------------------------
     def on_ping(self, payload: bytes):
@@ -198,16 +223,18 @@ class WorldSession:
         if row is None or row["account_id"] != self.account["id"]:
             log.info("%s select of unknown guid=%d", self.peer, guid)
             return
-        self.world_ready = False
-        self.inventory_initialized = False
-        if self.gameplay:
-            self.gameplay.reset()
+        self.leave_world()       # a select while in the world saves the previous hero first
         self.selected_guid = guid
         self.selected_row = row
         # New characters are stored with map_id 0, which is not a map_info.tbl row; use the
         # configured spawn (a graveyard point read from tables/map_graveyard.tbl).
-        self.map_id = row["map_id"] or self.cfg.spawn_map_id
-        pos = (self.cfg.spawn_x, self.cfg.spawn_y, self.cfg.spawn_z)
+        saved = (row["x"], row["y"], row["z"])
+        if row["map_id"] in world.MAP_IDS and all(math.isfinite(v) for v in saved):
+            self.map_id, pos = row["map_id"], saved
+        else:
+            self.map_id = self.cfg.spawn_map_id
+            pos = (self.cfg.spawn_x, self.cfg.spawn_y, self.cfg.spawn_z)
+        self.spawn_pos = self.hero_pos = pos
         self.send(0x0044, character.build_character_login_resp(
             msg.GERR_OK, guid, self.map_id, *pos, name=row["name"]))
         # Tell the client which map to load + where to spawn (0x4D). [U] sequence.
@@ -215,12 +242,28 @@ class WorldSession:
         log.info("%s selected guid=%d -> CharacterLoginResp + LoadMap map=%d pos=%s",
                  self.peer, guid, self.map_id, pos)
 
+    def on_logout_character(self, payload: bytes):
+        # 0x45 back to character select; the client then asks for the list again (0x4B).
+        try:
+            guid = character.parse_logout_request(payload)
+        except EOFError:
+            guid = None
+        if guid != self.selected_guid:
+            log.info("%s LogoutCharacter guid=%d, selected=%s", self.peer, guid, self.selected_guid)
+        self.leave_world()
+        self.send(0x0046, character.build_character_logout_resp())
+
+    def on_logout(self, payload: bytes):
+        # 0x06 full logout; the client drops the session itself (Game::SetLogout).
+        self.leave_world()
+        self.send(0x0007, character.build_logout_resp())
+
     def on_load_map_finish(self, payload: bytes):
         # 0x4E: client finished loading the map -> enter it, create the hero, hand over control.
         if self.selected_guid is None:
             return
         g = character.wire_guid(self.selected_guid)
-        pos = (self.cfg.spawn_x, self.cfg.spawn_y, self.cfg.spawn_z)
+        pos = self.spawn_pos
         self.send(0x004F, world.build_enter_map_resp(g, self.map_id, *pos))
         if self.cfg.send_hero_object:
             # Without this the client has a map but ObjectMgr::GetHero() stays null and it
