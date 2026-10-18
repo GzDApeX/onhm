@@ -74,6 +74,9 @@ class Corpses:
             return None
         return corpse
 
+    def _looter(self):
+        return ch.wire_guid(self.s.selected_guid)
+
     def contents(self, corpse):
         catalog = getattr(self.s.server, 'item_catalog', {})
         return [(entry, (catalog.get(entry) or {}).get('raw') or {}, 1)
@@ -89,7 +92,8 @@ class Corpses:
         self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, corpse['money'], self.contents(corpse)))
 
     def pickup(self, guid, slot):
-        """[I] a slot outside the item list takes the money (the money pickup index is [U])."""
+        """Slot proto.MONEY_SLOT (-1, DlgLoot::PickMoney) takes the money [C]; other slots outside
+        the item list are treated the same way [I]."""
         corpse = self._near(guid)
         if corpse is None:
             return
@@ -107,12 +111,14 @@ class Corpses:
                 self.s.inventory_initialized = True
             self.s.send(0x0094, build_item_object_create(item['guid'], entry, 1, item['slot'], raw=raw))
             corpse['items'][slot] = None
-            self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot))
+            self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot, self._looter()))
             log.info('%s looted entry %d from %#x', self.s.peer, entry, guid)
         elif corpse['money']:
             npcs.set_money(npcs.money() + corpse['money'])
             log.info('%s looted %d money from %#x', self.s.peer, corpse['money'], guid)
             corpse['money'] = 0
+            self.s.send(proto.LOOT_ITEM_REMOVE,
+                        proto.build_loot_item_remove(guid, proto.MONEY_SLOT, self._looter()))
 
 
 def handlers(session) -> dict:

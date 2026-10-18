@@ -28,7 +28,8 @@ class LootPacketTests(unittest.TestCase):
         body = proto.build_loot_prizes(0x40a00000007, 25, [(3000, raw, 1)])
         self.assertEqual(body, struct.pack('<QIB', 0x40a00000007, 25, 1)
                          + build_merchandise_item(0, 3000, raw, 1) + struct.pack('<I', 0))
-        self.assertEqual(proto.build_loot_item_remove(0x40a00000007, 2), struct.pack('<QIQ', 0x40a00000007, 2, 0))
+        self.assertEqual(proto.build_loot_item_remove(0x40a00000007, 2, 5), struct.pack('<QIQ', 0x40a00000007, 2, 5))
+        self.assertEqual(proto.build_loot_item_remove(7, proto.MONEY_SLOT), struct.pack('<QIQ', 7, 0xffffffff, 0))
         with self.assertRaises(ValueError):
             proto.build_loot_prizes(1, 0, [(3000, raw, 1)] * 10)      # client cap is 9
 
@@ -81,11 +82,14 @@ class CorpseFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(op, 0x0ac8)                     # first item: inventory init
         self.assertEqual((await flow.read_frame(self.reader))[0], 0x94)
         op, body = await flow.read_frame(self.reader)
-        self.assertEqual((op, struct.unpack('<QIQ', body)), (0x302, (guid, 0, 0)))
+        hero = character.wire_guid(self.session.selected_guid)
+        self.assertEqual((op, struct.unpack('<QIQ', body)), (0x302, (guid, 0, hero)))
         self.assertIn(3, [r['entry_id'] for r in self.db.list_items(self.session.selected_guid)])
         before = game.npcs.money()
         self.send(0x301, struct.pack('<Qi', guid, -1))    # take the money
         self.assertEqual((await flow.read_frame(self.reader))[0], 0x9e)
+        op, body = await flow.read_frame(self.reader)     # clears the money in the open window
+        self.assertEqual((op, struct.unpack('<QIQ', body)), (0x302, (guid, 0xffffffff, hero)))
         self.assertEqual(game.npcs.money(), before + 3)
         self.send(0x300, struct.pack('<QB', guid, 1))     # reopen: now empty
         op, body = await flow.read_frame(self.reader)

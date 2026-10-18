@@ -11,8 +11,10 @@ S2C 0x0304 HandleLootPrizes @0x10004d32c: u64 corpse guid, u32 money, u8 item co
     goods, protocol/npc.py), u32 [U] per-item value (stored beside the item; 0 here). The packet
     is only shown for a guid the client itself asked to open (SendLootBody adds it to its set).
     IGM::SetItems2LootDlg then opens the loot window.
-S2C 0x0302 HandleLootItemRemove @0x10004dac4: u64 corpse guid, u32 slot, u64 [U] (0) ->
-    IGM::RemoveLootItem when that corpse's window is open.
+S2C 0x0302 HandleLootItemRemove @0x10004dac4: u64 corpse guid, u32 slot, u64 looter guid ->
+    IGM::RemoveLootItem when that corpse's window is open. DlgLoot::removeItem @0x10025da28: slot -1
+    clears the money entry, any other slot hides the item with that slot; the pickup sound plays
+    only when the looter is the hero [C].
 """
 from .npc import build_merchandise_item
 from .packet import PacketReader, PacketWriter
@@ -43,5 +45,8 @@ def build_loot_prizes(corpse: int, money: int, items) -> bytes:
     return w.bytes()
 
 
-def build_loot_item_remove(corpse: int, slot: int) -> bytes:
-    return PacketWriter().u64(corpse).u32(slot).u64(0).bytes()
+MONEY_SLOT = -1   # [C] DlgLoot::PickMoney sends it; removeItem(-1) clears the money
+
+
+def build_loot_item_remove(corpse: int, slot: int, looter: int = 0) -> bytes:
+    return PacketWriter().u64(corpse).u32(slot & 0xffffffff).u64(looter).bytes()
