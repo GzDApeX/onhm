@@ -199,6 +199,15 @@ Response **0x0048 CharacterCreate**: `u32 code` (success code value [U]; server 
 shape `u32, u64, u32, u32, u32, str16, u64, str16, u32, u32, u32, str16` [C shape], field
 meanings [U]: hands the client a map-server host/port + token to enter the world.
 
+### 0x0045 LogoutCharacter / 0x0006 Logout (C→S) [C] — SendLogoutCharacter 0x10001c9bc, SendLogout 0x10001c8d0
+Both `u64` (the function argument; [I] hero guid). Replies have **empty bodies** [C]:
+**0x0046 CharacterLogoutResp** (HandleCharacterLogoutResp 0x10001fc18 resets client state and,
+if Game+0x19d is set [I: logout pending], calls Game::SetLogoutCharacter 0x1000e40c0 → back to
+character select) and **0x0007 LogoutResp** (HandleLogoutResp 0x10001fc6c → Game::SetLogout
+0x1000e2e54, drops the reconnect manager). No success code is read. The server saves the hero's
+map + last MoveInfo position on either request and on disconnect; select restores it when the
+saved map is a map_info.tbl row. That the client re-requests 0x4B after 0x46 is [U] (not seen on device yet).
+
 ### 0x004E LoadMapFinish (C→S) [C opcode] — sent after the client loads the map.
 The world-entry response chain (CharacterLoadMap 0x4D, EnterMapResp 0x4F, PlayerFirstPushToWorld
 0x56, ObjectCreate 0x94 for the hero) is **not reversed yet** — this is where world entry stands.

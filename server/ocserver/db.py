@@ -155,6 +155,11 @@ class Database:
             self.conn.execute("UPDATE characters SET level = ? WHERE guid = ?", (level, guid))
             self.conn.commit()
 
+    def save_character_position(self, guid: int, map_id: int, x: float, y: float, z: float):
+        with self._lock, self.conn:
+            self.conn.execute("UPDATE characters SET map_id = ?, x = ?, y = ?, z = ? WHERE guid = ?",
+                              (map_id, x, y, z, guid))
+
     def delete_character(self, guid: int, account_id: int) -> bool:
         with self._lock:
             cur = self.conn.execute(
