@@ -64,6 +64,15 @@ SCHEMA = [
     "ALTER TABLE characters ADD COLUMN xp INTEGER NOT NULL DEFAULT 0;",
 ]
 
+# Learned talent ranks per character (talents.py), replayed in SpellInit's _LoadTalent block.
+TALENT_TABLE = """
+CREATE TABLE IF NOT EXISTS character_talents (
+    character_guid INTEGER NOT NULL REFERENCES characters(guid),
+    talent_id INTEGER NOT NULL, rank INTEGER NOT NULL CHECK(rank > 0),
+    PRIMARY KEY(character_guid, talent_id)
+);
+"""
+
 
 class Database:
     def __init__(self, path: str):
@@ -74,6 +83,9 @@ class Database:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self._lock = threading.RLock()
         self._migrate()
+        with self._lock:
+            # Outside the numbered SCHEMA so branches adding versions do not collide.
+            self.conn.executescript(TALENT_TABLE)
 
     def _migrate(self):
         with self._lock:
@@ -298,6 +310,19 @@ class Database:
         with self._lock, self.conn:
             self.conn.execute('INSERT OR REPLACE INTO character_actions VALUES(?,?,?,?,?)',
                               (guid, slot, entry, kind, extra))
+
+    def character_talents(self, guid):
+        with self._lock:
+            return {r[0]: r[1] for r in self.conn.execute(
+                'SELECT talent_id, rank FROM character_talents WHERE character_guid=?', (guid,))}
+
+    def set_character_talent(self, guid, talent_id, rank):
+        with self._lock, self.conn:
+            self.conn.execute('INSERT OR REPLACE INTO character_talents VALUES(?,?,?)', (guid, talent_id, rank))
+
+    def reset_character_talents(self, guid):
+        with self._lock, self.conn:
+            self.conn.execute('DELETE FROM character_talents WHERE character_guid=?', (guid,))
 
     def close(self):
         with self._lock:

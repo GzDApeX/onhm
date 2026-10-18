@@ -1,0 +1,371 @@
+"""Hero spell casting from the client's spell data (spells.py / spell_data.py).
+
+Wire per cast (all [C] readers, protocol/spell.py):
+  C2S 0x0247 cast (u32 spell, u64 target)
+  -> 0x0251 SpellCastFailed with a Hero::CanCast-style code, or
+  -> 0x024a SpellStart (cast time; 0 for instants) ... then, when the cast completes,
+     0x024b SpellGo (missile speed col 39, hit list), 0x024f SpellCooldown (spell, then the
+     global cooldown), 0x009e field 10 (resource after the cost), and per affected unit
+     0x009e HP + 0x0256 SpellDamageLog (0x14 hit, 5 crit, 0x0e heal). Projectiles apply
+     their effects distance / speed after the SpellGo. Auras: 0x02b6 AuraAdd / 0x02b8 AuraRemove.
+
+Server rules are [I] local policy (the client ships no damage formulas):
+  - values from spell_effect: base + rand(0..col 10); weapon effects use the hero's weapon
+    damage x misc % + base; AP effects AP x base %; crits from the hero's (spell) crit chance
+    plus crit-chance modifiers, x1.5; no misses, resists, armour or spell power yet.
+  - spells outside skills.json (Auto Attack without a weapon effect, legacy fixtures) hit for
+    10 + 2 x level and heal for the same, as the first prototype did.
+  - targets by spell_affect_type: area types use effect radius (col 5) around the caster or the
+    target; chain types add up to 3 creatures within the radius of the target; friend types
+    are always the hero (there are no parties).
+  - periodic auras tick every col 32 ms for col 31 ms; stun/sleep/root-like states stop the
+    creature AI for their duration; other states are shown (aura icon) but have no effect.
+  - resource: costs are paid when the spell goes off; mana regenerates 2 % of max every 2 s,
+    vigor 5 and morale 2 per 2 s.
+"""
+import logging
+import math
+import random
+import time
+
+from . import spells as sp
+from .protocol import character as ch, spell as wire, world
+
+log = logging.getLogger(__name__)
+
+MELEE_RANGE = 6.0            # [I] range of col-21 == 0 spells (melee), as the first prototype
+RANGE_SLACK = 3.0            # [I] CanCast adds the target's bounding radius to col 21
+MAX_FLIGHT = 3.0             # seconds
+LEGACY_GCD = 0.5             # [I] spells without col 28 data
+REGEN_SECONDS = 2.0
+CRIT_MULTIPLIER = 1.5
+CHAIN_EXTRA = 3
+CONTROL_AURAS = {sp.A_STUN, sp.A_SLEEP, 44, 45}      # stun, sleep, fear, charm
+NO_POWER_ERROR = {sp.POWER_MANA: wire.NO_MANA, sp.POWER_MORALE: wire.NO_MORALE, sp.POWER_VIGOR: wire.NO_VIGOR}
+
+
+class SpellCaster:
+    def __init__(self, gameplay):
+        self.g = gameplay
+        self.s = gameplay.s
+        self.rng = random.Random()
+        self.cooldowns = {}          # spell id -> monotonic ready time
+        self.buffs = {}              # spell id -> (expiry, [Modifier])
+        self.timers = set()
+        self.regen_timer = None
+
+    # -- plumbing -------------------------------------------------------------
+    @property
+    def book(self):
+        return self.g.book
+
+    def hero(self):
+        return ch.wire_guid(self.s.selected_guid)
+
+    def later(self, delay, fn, *args):
+        def run():
+            self.timers.discard(handle)
+            if not self.g.closed and self.s.world_ready:
+                fn(*args)
+        handle = self.s.server.loop.call_later(delay, run)
+        self.timers.add(handle)
+        return handle
+
+    def reset(self):
+        for t in self.timers:
+            t.cancel()
+        self.timers.clear()
+        if self.regen_timer:
+            self.regen_timer.cancel()
+        self.regen_timer = None
+        self.buffs.clear()
+
+    def start(self):
+        if self.regen_timer:
+            self.regen_timer.cancel()
+        self.regen_timer = self.s.server.loop.call_later(REGEN_SECONDS, self._regen)
+
+    def modifiers(self):
+        now = time.monotonic()
+        mods = list(self.g.talents.modifiers()) if self.g.talents else []
+        for spell_id, (expiry, buff_mods) in list(self.buffs.items()):
+            if expiry <= now:
+                del self.buffs[spell_id]
+            else:
+                mods.extend(buff_mods)
+        return mods
+
+    def attributes(self):
+        try:
+            return self.s._hero_stats()['attributes']
+        except Exception:                      # fixtures without an item catalog / row
+            return None
+
+    # -- validation ------------------------------------------------------------
+    def fail(self, entry, code):
+        self.s.send(0x0251, wire.build_spell_failed(self.hero(), entry, code))
+        return False
+
+    def resolve(self, spell, target):
+        """-> (target guid, point, error)"""
+        hero = self.hero()
+        if spell.friendly:
+            return hero, self.s.hero_pos, None   # [I] no other friends: heals land on the hero
+        target = target or self.g.target
+        mob = self.g.creatures.get(target)
+        if mob is None or mob['hp'] <= 0:
+            if spell.needs_enemy or not spell.effects:
+                return 0, None, wire.NEED_TARGET
+            return 0, self.s.hero_pos, None      # self-centred area spell
+        limit = (spell.range or MELEE_RANGE) + (RANGE_SLACK if spell.range else 0)
+        distance = math.dist(self.s.hero_pos, mob['pos'])
+        if distance > limit or distance < spell.min_range:
+            return target, mob['pos'], wire.OUT_OF_RANGE
+        return target, mob['pos'], None
+
+    def cast(self, entry, target):
+        g = self.g
+        if g.combat.hero_dead:
+            return False
+        spell = self.book.get(entry)
+        if entry not in g.known or spell is None:
+            return self.fail(entry, wire.INVALID_SPELL)       # [C] CanCast: unknown spell
+        now = time.monotonic()
+        if g.casting or now < g.ready_at:
+            return self.fail(entry, wire.CASTING)              # [C] CanCast: currently casting
+        if now < self.cooldowns.get(entry, 0):
+            return self.fail(entry, wire.NOT_READY)
+        target, point, error = self.resolve(spell, target)
+        if error:
+            return self.fail(entry, error)
+        mods = self.modifiers()
+        cost = max(0, round(sp.modified(spell.cost, spell, mods, sp.OP_COST)))
+        if cost > self.s.hero_fields.get(ch.F_RESOURCE, 0):
+            return self.fail(entry, NO_POWER_ERROR.get(spell.power, wire.NO_MANA))
+        cast_ms = max(0, min(10000, round(sp.modified(spell.cast, spell, mods, sp.OP_CAST_TIME))))
+        hero = self.hero()
+        self.s.send(0x024a, wire.build_spell_start(hero, entry, cast_ms, spell.visual, target, point))
+        g.casting = True
+
+        def complete():
+            g.cast_timer = None
+            g.casting = False
+            if g.closed or not self.s.world_ready or g.combat.hero_dead:
+                return
+            aim = point
+            if target and target != hero:
+                mob = g.creatures.get(target)
+                if mob is None:
+                    self.fail(entry, wire.NEED_TARGET)
+                    return
+                aim = mob['pos']
+            self.go(spell, target, aim, cost, mods)
+        if cast_ms:
+            g.cast_timer = self.s.server.loop.call_later(cast_ms / 1000, complete)
+        else:
+            complete()
+        return True
+
+    # -- spell go ----------------------------------------------------------------
+    def go(self, spell, target, point, cost, mods):
+        g, hero = self.g, self.hero()
+        targets = self.affected(spell, target, point, mods)
+        hits = [t for t in targets if t != hero] or ([target] if target else [])
+        self.s.send(0x024b, wire.build_spell_go(hero, spell.id, spell.visual, target, point,
+                                                spell.speed, hits=hits))
+        cooldown = max(0, round(sp.modified(spell.cooldown, spell, mods, sp.OP_COOLDOWN)))
+        if cooldown:
+            self.cooldowns[spell.id] = time.monotonic() + cooldown / 1000
+            self.s.send(0x024f, wire.build_spell_cooldown(wire.CD_SPELL, spell.id, cooldown))
+        if spell.gcd:
+            self.s.send(0x024f, wire.build_spell_cooldown(wire.CD_GLOBAL, 0, spell.gcd))
+        g.ready_at = time.monotonic() + (spell.gcd / 1000 if spell.gcd else LEGACY_GCD)
+        if cost:
+            have = self.s.hero_fields.get(ch.F_RESOURCE, 0)
+            self.s.gm.set_fields({ch.F_RESOURCE: max(0, have - cost)})
+        distance = math.dist(self.s.hero_pos, point) if point else 0
+        delay = min(distance / spell.speed, MAX_FLIGHT) if spell.speed > 0 and target != hero else 0
+        if delay > 0:
+            self.later(delay, self.apply, spell, target, point, mods, 0)
+        else:
+            self.apply(spell, target, point, mods, 0)
+
+    def affected(self, spell, target, point, mods):
+        """Union of the units the spell's effects select (for the SpellGo hit list)."""
+        out = []
+        for e in spell.effects or [None]:
+            for t in self.select(e, spell, target, point, mods):
+                if t not in out:
+                    out.append(t)
+        return out
+
+    def select(self, effect, spell, target, point, mods):
+        hero = self.hero()
+        if effect is None:
+            return [hero] if spell.friendly else ([target] if target else [])
+        affect = effect.affect
+        if affect in sp.FRIEND_AFFECTS:
+            return [hero]
+        radius = sp.modified(effect.radius, spell, mods, sp.OP_RADIUS) or MELEE_RANGE
+        if affect in sp.ENEMY_AREAS or (affect in sp.TARGET_AREAS and not target):
+            centre = self.s.hero_pos
+        elif affect in sp.TARGET_AREAS:
+            centre = point
+        elif affect == sp.AFFECT_CHAIN and target:
+            near = [g for g, m in self.g.creatures.items() if g != target and math.dist(m['pos'], point) <= radius]
+            near.sort(key=lambda g: math.dist(self.g.creatures[g]['pos'], point))
+            return [target] + near[:CHAIN_EXTRA]
+        elif affect == sp.AFFECT_NEARBY:
+            near = sorted(self.g.creatures, key=lambda g: math.dist(self.g.creatures[g]['pos'], self.s.hero_pos))
+            return [g for g in near[:1] if math.dist(self.g.creatures[g]['pos'], self.s.hero_pos) <= radius]
+        else:
+            return [target] if target in self.g.creatures else []
+        return [g for g, m in self.g.creatures.items() if math.dist(m['pos'], centre) <= radius]
+
+    # -- effects ------------------------------------------------------------------
+    def roll(self, effect):
+        return effect.base + (self.rng.randint(0, effect.rand) if effect.rand > 0 else 0)
+
+    def crit(self, spell, effect, mods, attributes):
+        if attributes is None:
+            return False
+        from .hero_stats import CRIT_CHANCE, SPELL_CRIT_CHANCE
+        physical = effect.school in (0, 7) or effect.type in sp.WEAPON_EFFECTS
+        chance = attributes[CRIT_CHANCE if physical else SPELL_CRIT_CHANCE]
+        chance += sum(m.value for m in mods if m.op == sp.OP_CRIT and m.applies(spell)) / 100
+        return self.rng.random() < chance
+
+    def weapon(self, effect, attributes):
+        from . import hero_stats as hs
+        if attributes is None:
+            return 1, 2
+        lo, hi = {sp.E_OFF_WEAPON: (hs.OH_MIN, hs.OH_MAX),
+                  sp.E_RANGED_WEAPON: (hs.RANGED_MIN, hs.RANGED_MAX)}.get(effect.type, (hs.MH_MIN, hs.MH_MAX))
+        if not attributes[hi]:
+            lo, hi = hs.MH_MIN, hs.MH_MAX            # [I] no off-hand / ranged weapon: main hand
+        return attributes[lo], attributes[hi]
+
+    def amount(self, spell, effect, mods, attributes):
+        if effect.type in sp.WEAPON_EFFECTS:
+            lo, hi = self.weapon(effect, attributes)
+            value = self.rng.randint(min(lo, hi), max(lo, hi)) * (effect.misc or 100) / 100 + effect.base
+        elif effect.type == sp.E_AP_DAMAGE and attributes is not None:
+            from .hero_stats import ATTACK_POWER
+            value = attributes[ATTACK_POWER] * effect.base / 100
+        else:
+            value = self.roll(effect)
+        return sp.modified(value, spell, mods, sp.OP_VALUE)
+
+    def legacy_amount(self):
+        return 10 + 2 * self.s.hero_fields.get(ch.F_LEVEL, 1)
+
+    def apply(self, spell, target, point, mods, depth):
+        """Run a spell's effects. depth > 0 for triggered spells (no cost / cooldown)."""
+        hero = self.hero()
+        immediate = [e for e in spell.effects if not e.aura]
+        auras = [e for e in spell.effects if e.aura]
+        attributes = self.attributes() if spell.effects else None
+        if not spell.effects or spell.id == sp.AUTO_ATTACK:
+            # [I] no effect data (or Auto Attack's "switch melee" effect): flat prototype values.
+            amount = self.legacy_amount()
+            if spell.id == sp.AUTO_ATTACK and attributes is not None:
+                lo, hi = self.weapon(sp.Effect(0, 2, 0, 0, sp.E_MAIN_WEAPON, 0, 0, 0, 100), attributes)
+                amount = max(1, self.rng.randint(min(lo, hi), max(lo, hi)))
+            if spell.friendly:
+                self.g.heal_hero(spell.id, amount)
+            elif target in self.g.creatures:
+                self.g.hit(spell.id, target, amount)
+            return
+        for e in immediate:
+            units = self.select(e, spell, target, point, mods)
+            if e.type in (sp.E_DAMAGE, sp.E_AP_DAMAGE) or e.type in sp.WEAPON_EFFECTS:
+                for unit in units:
+                    if unit == hero or unit not in self.g.creatures:
+                        continue
+                    crit = self.crit(spell, e, mods, attributes)
+                    value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
+                    self.g.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if crit else wire.DAMAGE_HIT)
+            elif e.type == sp.E_HEAL:
+                crit = self.crit(spell, e, mods, attributes)
+                value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
+                self.g.heal_hero(spell.id, max(1, round(value)), crit)
+            elif e.type == sp.E_TRIGGER and depth < 2:
+                triggered = self.book.get(e.misc)
+                if triggered and self.rng.random() * 100 < (e.base or 100):
+                    self.apply(triggered, target, point, mods, depth + 1)
+            elif e.type == sp.E_ETHEREAL_AOE and depth < 2:
+                self.periodic_trigger(spell, e.misc, target, point, mods, depth, on_caster=False)
+            else:
+                log.debug('spell %d effect %d type %d [U] not simulated', spell.id, e.id, e.type)
+        if auras:
+            self.apply_auras(spell, auras, target, point, mods, depth)
+
+    def apply_auras(self, spell, auras, target, point, mods, depth):
+        hero = self.hero()
+        duration = round(sp.modified(spell.aura_ms, spell, mods, sp.OP_DURATION))
+        on_hero = all(e.affect in sp.FRIEND_AFFECTS for e in auras)
+        units = [hero] if on_hero else [u for u in self.select(auras[0], spell, target, point, mods)
+                                        if u in self.g.creatures]
+        if duration <= 0 or not units:
+            return
+        debuff = not on_hero and any(e.type in sp.DEBUFF_AURAS for e in auras)
+        for unit in units:
+            self.s.send(0x02b6, wire.build_aura_add(unit, hero, spell.id, spell.visual, duration, duration, debuff))
+            self.later(duration / 1000, self.aura_expired, unit, spell)
+        for e in auras:
+            if e.type in (sp.A_PERIODIC_DAMAGE, sp.A_PERIODIC_HEAL):
+                period = spell.period or duration
+                ticks = max(1, duration // period)
+                value = max(1, round(sp.modified(self.roll(e), spell, mods, sp.OP_PERIODIC)))
+                for unit in units:
+                    for k in range(1, ticks + 1):
+                        self.later(k * period / 1000, self.tick, spell.id, unit, e.type, value)
+            elif e.type in (sp.A_MOD_FLAT, sp.A_MOD_PCT) and on_hero:
+                self.buffs[spell.id] = (time.monotonic() + duration / 1000, sp.modifiers_of(spell))
+            elif e.type == sp.A_PERIODIC_TRIGGER and depth < 2:
+                self.periodic_trigger(spell, e.misc, target, point, mods, depth, on_caster=on_hero)
+            elif e.type in CONTROL_AURAS or (e.type == sp.A_SLOW and e.base >= 100):
+                until = time.monotonic() + duration / 1000
+                for unit in units:
+                    mob = self.g.creatures.get(unit)
+                    if mob is not None:
+                        mob['cc_until'] = max(mob.get('cc_until', 0), until)
+
+    def periodic_trigger(self, spell, triggered_id, target, point, mods, depth, on_caster):
+        """Lightning Shield / Flame Storm / Permafrost: cast the named spell every period."""
+        triggered = self.book.get(triggered_id)
+        period = spell.period or 1000
+        if triggered is None or spell.aura_ms <= 0:
+            return
+        for k in range(1, max(1, spell.aura_ms // period) + 1):
+            self.later(k * period / 1000, self.retrigger, triggered, target, point, mods, depth + 1, on_caster)
+
+    def retrigger(self, spell, target, point, mods, depth, on_caster):
+        if on_caster:
+            point = self.s.hero_pos
+            target = 0
+        self.apply(spell, target if target in self.g.creatures else 0, point, mods, depth)
+
+    def tick(self, spell_id, unit, kind, value):
+        if kind == sp.A_PERIODIC_HEAL:
+            if unit == self.hero() and not self.g.combat.hero_dead:
+                self.g.heal_hero(spell_id, value)
+        elif unit in self.g.creatures:
+            self.g.hit(spell_id, unit, value)
+
+    def aura_expired(self, unit, spell):
+        if unit == self.hero() or unit in self.g.creatures:
+            self.s.send(0x02b8, wire.build_aura_remove(unit, spell.id, spell.visual, self.hero()))
+
+    # -- resource regeneration ---------------------------------------------------------
+    def _regen(self):
+        self.regen_timer = None
+        if self.g.closed or not self.s.world_ready:
+            return
+        f = self.s.hero_fields
+        cur, top = f.get(ch.F_RESOURCE, 0), f.get(ch.F_MAX_RESOURCE, 0)
+        if cur < top and not self.g.combat.hero_dead:
+            klass = self.s.selected_row['class'] if self.s.selected_row else 0
+            gain = {1: 2, 3: 5}.get(klass, max(1, top // 50))
+            self.s.gm.set_fields({ch.F_RESOURCE: min(top, cur + gain)})
+        self.regen_timer = self.s.server.loop.call_later(REGEN_SECONDS, self._regen)

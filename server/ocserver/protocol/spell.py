@@ -27,16 +27,31 @@ SPELL_SLOTS = 6
 SHORTCUT_SLOTS = 36
 
 
-def build_spell_init(spell_ids=(), tutorials_done=TUTORIALS_ALL_DONE, actions=None, skillsets=(0, 0, 0)) -> bytes:
+def build_talent_block(skillsets=(0, 0, 0), used=(0, 0, 0), talents=None) -> bytes:
+    """[C] CGameSession::_LoadTalent @0x10006949c: (u32 skillset, u32 used points) x3 ->
+    Hero::SetSkillsetId / SetTalentUsedPoint, then u32 n, n x (u32 talent id, u32 rank) into
+    the hero's talent map (Hero+0x8888, read by GetTalentRankById @0x100118068). Shared by
+    SpellInit and 0x0296 TalentResetResp (HandleTalentResetResp @0x10006dbdc parses the
+    same block). DlgTalent counts a tree's points per skillset, so the ids must be
+    character_class cols 3..5 (the tree ids in spell_talent col 3)."""
+    if len(skillsets) != 3 or len(used) != 3:
+        raise ValueError('three skillset IDs required')
+    w = PacketWriter()
+    for skillset, points in zip(skillsets, used):
+        w.u32(skillset).u32(points)
+    talents = sorted((talents or {}).items())
+    w.u32(len(talents))
+    for talent, rank in talents:
+        w.u32(talent).u32(rank)
+    return w.bytes()
+
+
+def build_spell_init(spell_ids=(), tutorials_done=TUTORIALS_ALL_DONE, actions=None, skillsets=(0, 0, 0),
+                     used=(0, 0, 0), talents=None) -> bytes:
     w = PacketWriter().u16(len(spell_ids))
     for s in spell_ids:
         w.u32(s)
-    # [C] _LoadTalent @0x10006949c: three interleaved skillset ID/used-point pairs.
-    if len(skillsets) != 3:
-        raise ValueError('three skillset IDs required')
-    for skillset in skillsets:
-        w.u32(skillset).u32(0)
-    w.u32(0)                      # talent count
+    w.raw(build_talent_block(skillsets, used, talents))
     # _LoadUiConfig
     w.u32(len(tutorials_done))
     for t in tutorials_done:
@@ -70,18 +85,20 @@ def build_spell_start(caster, spell_id, duration, visual, target, pos):
     return PacketWriter().u64(caster).u32(spell_id).u32(duration).u32(visual).raw(build_cast_target(target, pos)).bytes()
 
 
-def build_spell_go(caster, spell_id, visual, target, pos, missile_speed=0.0):
+def build_spell_go(caster, spell_id, visual, target, pos, missile_speed=0.0, hits=None):
     """[C] 0x024b HandleSpellGo @0x10006a67c: u64 caster, u32 spell,
     u32 visual, f32 missile speed, SpellCastTarget, u8 hit count + u64 hits,
-    u8 miss count + u64 misses (explicit zero). A guid target supplies one hit.
+    u8 miss count + u64 misses (explicit zero). By default a guid target supplies one hit;
+    area spells pass every affected unit in `hits`.
     [C] The f32 reaches SpellEffectMgr::AddMissileEffect @0x1000fd01c ->
     MissileEffect ctor @0x1000f8a14 -> LocatableObject::SetSpeed; 0 left projectiles
     (Fireball) sitting in the caster's hand.
     """
     w = PacketWriter().u64(caster).u32(spell_id).u32(visual).f32(missile_speed).raw(build_cast_target(target, pos))
-    w.u8(1 if target else 0)
-    if target:
-        w.u64(target)
+    hits = list(hits) if hits is not None else ([target] if target else [])
+    w.u8(len(hits[:255]))
+    for guid in hits[:255]:
+        w.u64(guid)
     return w.u8(0).bytes()
 
 
@@ -107,3 +124,85 @@ def build_spell_damage_log(attacker, victim, spell_id, result, amount, source):
     """
     return (PacketWriter().u64(attacker).u64(victim).u32(spell_id)
             .i32(result).i32(amount).u64(source).bytes())
+
+
+# [C] Hero::ReportError(SpellCastError) @0x100114d6c -> GetSpellErrorMsg @0x1003d7204: code -
+# 0x8000 indexes a String table (pointer list @0x100d16b74, en.bar pack 2), e.g.
+CAST_OK, NO_MANA, TARGET_DEAD, INVALID_SPELL = 0x8000, 0x8003, 0x8004, 0x8005
+INTERRUPTED, CASTING, NOT_READY, OUT_OF_RANGE = 0x8006, 0x8008, 0x8009, 0x800a
+NEED_TARGET, NOT_LEARNED, PASSIVE, NO_MORALE, NO_VIGOR = 0x800e, 0x8010, 0x8011, 0x801e, 0x801f
+INVALID_TARGET = 0x8002
+# texts: 0x8002 "Invalid target.", 0x8003 "Not enough mana.", 0x8004 "Target is dead.",
+# 0x8009 "Spell is not ready.", 0x800a "Target is out of range.", 0x800e "You need a target.",
+# 0x8010 "Spell not learned.", 0x8011 "Cannot cast a passive spell.", 0x801e "Not enough
+# morale.", 0x801f "Not enough vigor."; 0x8008 is blank (no message while casting).
+
+# [C] CCoolDownMgr::AddCoolDownEx @0x1000f80e8 kinds: 0 spell (keyed by spell id,
+# Handler_AddSpell_Spell @0x1000f6938), 1 category (keyed by SpellPrototype +0x98, spell_new
+# col 27), 2 global (consulted when col 28 != 0, GetCoolDownSpell @0x1000f8224).
+CD_SPELL, CD_CATEGORY, CD_GLOBAL = 0, 1, 2
+
+
+def build_spell_cooldown(kind, key, duration, remaining=None, spell_id=0, item=0):
+    """[C] 0x024f HandleSpellCooldown @0x10006cfa4 (register-level reading in
+    re/data/dec_spell_cooldown_talent.c): u32 kind, then
+      kind 2:    u32 ms                         -> AddCoolDownEx(2, 0, 0, ms, ms, 0)
+      kind 0/1:  u32 id, u32 remaining, u32 duration, u32 spell, u32 item
+                 -> AddCoolDownEx(kind, item != 0, id, duration, remaining, item or spell)
+    The cooldown starts at now - (duration - remaining). For kind 0 the client also looks up
+    the spell's slot (Hero::GetSlotBySpellID @0x1001170b4). The first id is stored in the
+    record (+8) but not used as the key [U]; the key is the last non-zero word."""
+    w = PacketWriter().u32(kind)
+    if kind == CD_GLOBAL:
+        return w.u32(duration).bytes()
+    remaining = duration if remaining is None else remaining
+    return w.u32(key).u32(remaining).u32(duration).u32(spell_id or key).u32(item).bytes()
+
+
+def build_remove_cooldown(kind, key):
+    """[C] 0x0250 HandleSpellRemoveCooldown @0x10006d20c: u32 kind (0 spell, 1 category),
+    u32 key -> CCoolDownMgr::RemoveSpellCoolDown @0x1000f7f48 (marks it finished)."""
+    return PacketWriter().u32(kind).u32(key).bytes()
+
+
+def build_spell_learn(spell_id):
+    """[C] 0x0257 HandleSpellLearn @0x10006d5e8: u32 spell -> Hero::LoadSpellProto,
+    AddSpell, ReplaceLowLevelSpell (a new rank replaces lower ranks of the same col 29 line
+    on the bars)."""
+    return PacketWriter().u32(spell_id).bytes()
+
+
+def build_spell_forget(spell_id):
+    """[C] 0x0258 HandleSpellForget @0x10006d68c: u32 spell -> Hero::RemoveSpell."""
+    return PacketWriter().u32(spell_id).bytes()
+
+
+def build_spell_interrupt(caster, spell_id):
+    """[C] 0x024d HandleSpellInterrupt @0x10006a0d8: u64 caster, u32 spell, then a u32 the
+    handler skips [U] (sent 0). Clears the cast bar and the caster's spell effects."""
+    return PacketWriter().u64(caster).u32(spell_id).u32(0).bytes()
+
+
+def build_aura_add(unit, caster, spell_id, visual, remaining_ms, duration_ms, debuff, stacks=1):
+    """[C] 0x02b6 HandleAuraAdd @0x10006d23c: u64 unit, then Unit::LoadAndAddAura
+    @0x10014fddc: u64 caster, u32 spell, u32 effect key, i32 remaining ms (expiry = now +),
+    i32 duration ms (< 0 = unlimited; BuffDataList::isUnlimitDuration @0x1001dbc14), u8 debuff
+    (BuffDataList +0x18, isDebuff @0x1001dbbe4), u32 stacks (getStack @0x1001dbacc). The
+    effect key goes to SpellEffectMgr::AddAurasEffect as the SpellEffect id; [I] the spell's
+    visual (spell_new col 26), as for SpellStart/SpellGo."""
+    return (PacketWriter().u64(unit).u64(caster).u32(spell_id).u32(visual).i32(remaining_ms)
+            .i32(duration_ms).u8(1 if debuff else 0).u32(stacks).bytes())
+
+
+def build_aura_remove(unit, spell_id, visual, caster=0):
+    """[C] 0x02b8 HandleAuraRemove @0x10006d2bc: u64 (skipped [U]; caster here), u64 unit,
+    u32 spell -> BuffDataList::removeItem, u32 effect key -> RemoveAurasEffect."""
+    return PacketWriter().u64(caster).u64(unit).u32(spell_id).u32(visual).bytes()
+
+
+def build_talent_active_resp(talent, rank, points_spent):
+    """[C] 0x0294 HandleTalentActiveResp @0x10006d940: u32 talent, u32 rank, i32 points.
+    points == 0 makes the client ignore the packet; otherwise the rank is stored and points are
+    added to the used count of the talent's tree (spell_talent col 3 matched against the
+    SpellInit skillsets), then DlgTalent::SetTalentRank redraws the page."""
+    return PacketWriter().u32(talent).u32(rank).i32(points_spent).bytes()
