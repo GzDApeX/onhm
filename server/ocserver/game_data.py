@@ -67,6 +67,85 @@ def build_npc_data(assets):
     return dict(quest_npcs=sorted(quest_npcs), gossip_menus=menus, sell_programs=programs)
 
 
+def _pairs(row, ids, counts):
+    """[(id, count)] for objective/reward column groups, keeping the group index (None = empty)."""
+    out = []
+    for i, c in zip(ids, counts):
+        entry, count = int(row[str(i)] or 0), int(row[str(c)] or 0)
+        out.append([entry, max(1, count)] if entry else None)
+    while out and out[-1] is None:
+        out.pop()
+    return out
+
+
+def quest_from_row(r):
+    """One quests.tbl row as server quest data. The client never reads QuestPrototype itself
+    (DatabaseMgr::GetTable<QuestPrototype> @0x100b2ea70 has no callers), so every column meaning
+    here is [I data], cross-checked on the starter chain (quests 5..8, String_Quest_en texts):
+      col 4 min level, col 5 quest level, col 16 next quest, col 122 previous quest
+      col 24..29 String_Quest ids: title, details (offer), objectives, log text, completion,
+                 incomplete; col 31..34 per-objective names ("Prairie Wolves")
+      col 35..38 / 39..42 items to collect + counts (quest 7: 6 Bone Necklaces)
+      col 43..46 / 63..66 creatures to kill + counts (quest 6: 5 x Prairie Wolf 756)
+      col 47..62 other objective ids/counts (unsupported here)
+      col 75..78 / 81..84 reward items + counts, col 87..90 / 91..94 choice items + counts
+      col 108 XP, col 109 money."""
+    kills = _pairs(r, range(43, 47), range(63, 67))
+    return dict(
+        id=r['id'], min_level=int(r['4'] or 0), level=int(r['5'] or 0),
+        next=int(r['16'] or 0), prev=int(r['122'] or 0),
+        title=r['24'], details=r['25'], objectives=r['26'], log=r['27'],
+        complete=r['28'], incomplete=r['29'], objective_text=[r[str(c)] for c in range(31, 35)],
+        kills=kills, collect=_pairs(r, range(35, 39), range(39, 43)),
+        rewards=_pairs(r, range(75, 79), range(81, 85)),
+        choices=_pairs(r, range(87, 91), range(91, 95)),
+        xp=min(int(r['108'] or 0), 10_000_000), money=min(int(r['109'] or 0), 10_000_000),
+        other=any(int(r[str(c)] or 0) for c in range(47, 63)))
+
+
+def build_quest_data(assets):
+    """Server-side quest data (quests.json, beside gameplay.json): quests.tbl rows plus the
+    creature_quest_starter / creature_quest_finisher links ([I data] col 0 creature, col 1 quest:
+    Alex 732 starts quest 5, Sheriff Edgar 745 finishes it and starts 6 and 7)."""
+    root = Path(assets)
+    def table(name):
+        return parse_ftable(read_gbmp_zip_entry(root / 'tables.bin', 'tables/' + name + '.tbl'))[1]
+    quests = {str(r['id']): quest_from_row(r) for r in table('quests')}
+    # Reward items that teach spells when used ("Handbook: Primary Foundry"): items col 58 is the
+    # use spell [I data]; its effects are spell_new col 33..38 [I data] (the six effect ids
+    # BusinessSkillLearnState @0x1001e59c8 walks), and a spell_effect row with col 6 == 0 and
+    # col 7 == 10 learns the spell in col 11 [C] (same function; col 22 reads "Learn Spell").
+    items = {r['id']: r for r in table('items')}
+    spells = {r['id']: r for r in table('spell_new')}
+    effects = {r['id']: r for r in table('spell_effect')}
+    learn, professions = {}, {}
+    rewarded = {pair[0] for q in quests.values() for pair in q['rewards'] + q['choices'] if pair}
+    for entry in sorted(rewarded):
+        use = spells.get(int((items.get(entry) or {}).get('58') or 0))
+        if use is None:
+            continue
+        rows = [effects.get(use[str(c)]) for c in range(33, 39)]
+        taught = [e['11'] for e in rows if e and e['6'] == 0 and e['7'] == 10 and e['11'] in spells]
+        if taught:
+            learn[str(entry)] = taught
+            for spell in taught:
+                # [C] profession spells have SpellPrototype type (+4, col 1) 0x17..0x19.
+                if 0x17 <= spells[spell]['1'] <= 0x19:
+                    professions[str(spell)] = spells[spell]['1']
+    # [I data] items col 75 names the quest the item starts (Letter of Introduction (Tailor) 5784
+    # -> quest 683 "A Letter to Maythies", which has no creature starter).
+    item_starts = {str(r['75']): r['id'] for r in items.values()
+                   if isinstance(r.get('75'), int) and str(r['75']) in quests}
+    links = {}
+    for name in ('creature_quest_starter', 'creature_quest_finisher'):
+        group = links.setdefault(name.rsplit('_', 1)[1] + 's', {})
+        for r in table(name):
+            if str(r['1']) in quests:
+                group.setdefault(str(r['0']), []).append(r['1'])
+    return dict(quests=quests, starters=links['starters'], finishers=links['finishers'],
+                learn=learn, professions=professions, item_starts=item_starts)
+
+
 def write_json(out, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.tmp')
@@ -83,6 +162,7 @@ def main():
     out = Path(args.out)
     write_json(out, data)
     write_json(out.with_name('npcs.json'), build_npc_data(args.assets))
+    write_json(out.with_name('quests.json'), build_quest_data(args.assets))
     print(f"Gameplay data: {len(data['spells'])} spells, {len(data['creatures'])} creature templates, {len(data['spawns'])} spawn points")
 
 

@@ -62,6 +62,16 @@ SCHEMA = [
     """,
     # v5: hero XP toward the next level (fields 57/58, see progression.py); existing rows get 0.
     "ALTER TABLE characters ADD COLUMN xp INTEGER NOT NULL DEFAULT 0;",
+    # v6: quest log (quests.py). rewarded = 0 while in the log (slot 0..19), 1 once turned in.
+    """
+    CREATE TABLE character_quests (
+        character_guid INTEGER NOT NULL REFERENCES characters(guid),
+        quest_id INTEGER NOT NULL, slot INTEGER NOT NULL, rewarded INTEGER NOT NULL DEFAULT 0,
+        kill0 INTEGER NOT NULL DEFAULT 0, kill1 INTEGER NOT NULL DEFAULT 0,
+        kill2 INTEGER NOT NULL DEFAULT 0, kill3 INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(character_guid, quest_id)
+    );
+    """,
 ]
 
 
@@ -298,6 +308,33 @@ class Database:
         with self._lock, self.conn:
             self.conn.execute('INSERT OR REPLACE INTO character_actions VALUES(?,?,?,?,?)',
                               (guid, slot, entry, kind, extra))
+
+    # -- quests ----------------------------------------------------------------
+    def character_quests(self, guid):
+        with self._lock:
+            return self.conn.execute('SELECT * FROM character_quests WHERE character_guid = ? '
+                                     'ORDER BY slot', (guid,)).fetchall()
+
+    def add_quest(self, guid, quest_id, slot):
+        with self._lock, self.conn:
+            self.conn.execute('INSERT INTO character_quests (character_guid, quest_id, slot) '
+                              'VALUES (?, ?, ?)', (guid, quest_id, slot))
+
+    def set_quest_kills(self, guid, quest_id, kills):
+        kills = (list(kills) + [0] * 4)[:4]
+        with self._lock, self.conn:
+            self.conn.execute('UPDATE character_quests SET kill0 = ?, kill1 = ?, kill2 = ?, kill3 = ? '
+                              'WHERE character_guid = ? AND quest_id = ?', (*kills, guid, quest_id))
+
+    def reward_quest(self, guid, quest_id):
+        with self._lock, self.conn:
+            self.conn.execute('UPDATE character_quests SET rewarded = 1 '
+                              'WHERE character_guid = ? AND quest_id = ?', (guid, quest_id))
+
+    def drop_quest(self, guid, quest_id):
+        with self._lock, self.conn:
+            self.conn.execute('DELETE FROM character_quests WHERE character_guid = ? AND quest_id = ? '
+                              'AND rewarded = 0', (guid, quest_id))
 
     def close(self):
         with self._lock:
