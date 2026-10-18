@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm, hero_stats, loot, menu_replies, npcs, progression
+from . import gm, hero_stats, loot, menu_replies, npcs, progression, quests
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -101,6 +101,7 @@ class WorldSession:
         self.handlers.update(menu_replies.handlers(self))
         self.handlers.update(npcs.handlers(self))
         self.handlers.update(loot.handlers(self))
+        self.handlers.update(quests.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -296,7 +297,8 @@ class WorldSession:
             self.hero_pos = pos
             self.send(0x0094, world.build_hero_object_create(
                 g, self.map_id, *pos, name=r["name"], fields=fields,
-                equip=self._equip_block(), attributes=hero_stats.pack_attributes(stats["attributes"])))
+                equip=self._equip_block(), attributes=hero_stats.pack_attributes(stats["attributes"]),
+                quests=self.gameplay.quests.log_records() if self.gameplay else ()))
             # Spell book + tutorials-complete + skill bar; without it the HUD stays hidden.
             self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
         if self.cfg.send_hero_object:

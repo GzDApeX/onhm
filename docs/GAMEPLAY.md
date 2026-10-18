@@ -157,8 +157,25 @@ The skills/world part is an **experimental local prototype**:
   (`{"1272": [24]}`) overrides it per entry. Buy 0x0325 -> money (field 59) minus items col 8, item via
   `db.add_item` + 0x0094, 0x0326 OK. Sell 0x0327 -> whole stack removed (0x009C), money plus
   items col 9 x count, 0x0328 OK; col 6 bit 0 items are unsellable (client prices, [C]).
-- Quest givers still answer 0x0443 with status 0: no quest log exists, and any non-zero status
-  makes a tap send SendGetQuests instead of gossip (status values in protocol/menus.py).
+- Quests (`server/ocserver/quests.py`, wire in `protocol/quest.py`, data in
+  `data/catalog/quests.json`). A quest giver is marked by its QuestStatus, not a creature flag:
+  the client asks 0x0443 for every unit it adds (ObjectMgr::AddUnit) and 0x0454 answers
+  1 low level / 3 in progress / 4 available ("!") / 6 ready to turn in ("?"). A non-zero status
+  makes the quest an interaction option: alone, a tap sends 0x0442 GetQuests; with gossip or a
+  vendor the client's NPC menu shows it. 0x0442 -> 0x0455 opens the quest dialog (offer,
+  unfinished or complete text, money and reward items), or 0x0453 lists several quests first.
+  Accept 0x0446 -> 0x0456 adds the log entry (slot 0..19) plus 0x0450 per creature to kill;
+  kills send 0x044C (quest, objective, count), then 0x044F when everything is done. Turn in
+  0x0447 -> 0x0458, reward items via `db.add_item` + 0x0094, money (field 59) and XP (0x00A1,
+  same path and level cap as kill XP). Abandon 0x0448 -> 0x044B. The log is saved in
+  `character_quests` (schema v6) and sent back on login inside the hero ObjectCreate.
+  [I policy] Only kill quests and "talk to X" quests (no objectives) are offered; quests that
+  collect items or use other objective columns are not, until quest items drop. Previous-quest
+  (col 122) and min-level (col 4) gating, priority turn-in > offer > in progress.
+  Try it: `.tele Edgar` (Sheriff Edgar 745 near the Fallen Leaf Tavern, High Forest map 1),
+  accept "Wolves!" (quest 6), kill 5 Prairie Wolves (756, around (80, 8, -25)), return:
+  74 XP, 240 money, Fading Scholar's Gloves and Dust-Covered Boots. Alex (732, at (24, 3, 4))
+  offers "A Climate of Unrest" (quest 5): accept, then turn it in at Edgar.
 
 - Death: "Revive from cemetery" sends 0x0501 (nearest graveyard); "Revive here" sends 0x002B
   SendRuneConsumptionRequest with u32 type 2, answered with 0x0502 at the death spot. The hero's
@@ -182,7 +199,8 @@ The skills/world part is an **experimental local prototype**:
 
 **Not implemented:** roaming/pathing AI (creatures chase in straight lines, through walls), collision-aware placement,
 spell-specific damage formulas, resources, full cooldown rules, auras/DoTs/AoEs,
-cast cancellation, sustained auto attack, creature spells, corpse runs, loot or quests.
+cast cancellation, sustained auto attack, creature spells, corpse runs, quest items or
+quest objectives other than kills.
 Damage/healing is deliberately `10 + 2*hero_level` [I]. This is useful for validating
 cast/target/health plumbing, not a claim of original gameplay balance. The client
 may additionally enforce weapon/target requirements locally.
@@ -200,7 +218,9 @@ python3 -m ocserver.game_data --assets ../build/ipa/Payload/ONHMClient.app/ONHMA
 
 The extractor reads 8,274 spell records and creature templates with validated display references,
 17,422 spawn rows, and character-class skillset IDs. It also writes `npcs.json` beside the output
-(quest starter/finisher entries, String_Menu ids, sell-program item lists). Output is ignored in
+(quest starter/finisher entries, String_Menu ids, sell-program item lists) and `quests.json`
+(quests.tbl rows with [I data] column meanings, see `game_data.quest_from_row`, plus the
+starter/finisher links). Output is ignored in
 `server/data/catalog/`. The extended FTABLE decoder handles `i` (signed 32-bit),
 `c` (one byte), and `h` (two bytes); row stride is checked for every table.
 Creature spawn column semantics (entry/map/xyz/facing) are [I], cross-checked
@@ -221,7 +241,8 @@ Config flags:
 ```
 
 The dataclass default is false for explicit opt-in; the local config enables it.
-Schema v4 adds character_spells and character_actions, retaining v1–v3 data.
+Schema v4 adds character_spells and character_actions, retaining v1–v3 data; v6 adds
+character_quests.
 Spells from a previous class are not automatically granted to a new class, and
 stale cross-class bar bindings are replaced by current-class defaults. Explicit
 empty bar slots remain empty. Session close/map switch cancels pending casts and
@@ -365,3 +386,36 @@ Full readers with addresses are in `server/ocserver/protocol/combat.py`. Summary
   u64 guid -> OnRevive, without position.)
 - Opcode slots 0x96/0x502/0x507 checked in InitPacketHandlerTable @0x1000229d8
   (this+0x6a8 + 16*opcode).
+
+### Quests
+
+Full layouts with addresses are in `server/ocserver/protocol/quest.py`. Summary ([C] unless marked):
+
+- C2S: 0x0442 Hero::SendGetQuests @0x100137080 (u64 giver, u32 quest or 0), 0x0443
+  SendRequestObjectQuestStatus (u64 unit; sent by ObjectMgr::AddUnit @0x10012a5c4), 0x0444
+  (u64 hero, after 0x0456/0x0458; [I] answered with fresh giver statuses), 0x0445
+  SendSetCanAcceptQuest (dialog closed, empty), 0x0446 SendAcceptQuest (u64, u32 quest), 0x0447
+  SendFinishQuest (u64, u32 quest, i32 chosen reward, -1 = none; [U] index vs item slot),
+  0x0448 SendDestroyQuest (u32 log slot, u32 quest).
+- 0x0454 status list (u8 count, per unit u64 + u32 status). Status 5/7 are [U] variants of 4/6.
+- 0x0455 Hero::HandleGetQuests @0x1001374d0: u64 giver, u32 quest, 2 x u32 [U], u32 status,
+  String_Quest ids (3 for status 3/4/5, plus a 4th and an animation id for 3; 2 + animation for
+  6/7), 24 x u32 [U] skipped, i32 money, 4 item lists (u32 count, per item u64 + Item body).
+  BaseQuest::SetItems @0x100295548 groups items by their slot field: 5..10 = the list the player
+  must pick from before turning in (choice rewards), 1..4 = second list (fixed rewards here).
+  Which text id lands in which dialog field is [I].
+- 0x0453 HandleQuestListResp: u8 count <= 7, per quest u32 status, u32 quest, u32 [U],
+  u32 quest level (colour), u32 title id.
+- QuestLog::Init @0x1000f4218 (in 0x0456 after u32 quest + u32 slot, and per quest in the hero
+  ObjectCreate tail, Hero::LoadFromCreatePacket @0x10010b018): header with a timer pair and the
+  can-finish byte, 3 text ids, 4 objective blocks of 13 u32 (current kills/triggers/items, item
+  entry/count, trigger count, 4 x u32 [U], two kill counts, objective name id), u32 [U], 4 item
+  lists, 5 zone flags. BaseQuest::GetQuestProcessInfo @0x1002958b8 draws "name  cur/need".
+- 0x044C/0x044D/0x044E kill/loot/trigger update (u32 quest, u32 objective, u32 count), 0x044F
+  can finish (u32 quest), 0x0458 complete (u32 quest, u32 animation count, u64 giver), 0x044B
+  destroyed (u32 slot, u32 quest), 0x0450/0x0451 objective add/remove (u32 OBJECT_TYPE 0x40a,
+  u32 creature entry; Creature::IsHeroQuestRelation uses them).
+- Quest data: the client never reads QuestPrototype (GetTable<QuestPrototype> has no callers),
+  so quests.tbl column meanings are [I data], checked against the starter chain texts
+  (quest 5 Alex -> Edgar, 6 "Wolves!" kill 5 Prairie Wolves, 7 loot 6 Bone Necklaces, 8 Tyler's
+  stones).

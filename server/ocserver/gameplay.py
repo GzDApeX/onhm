@@ -4,7 +4,7 @@
 cast timing from spell_new col16, nearby English-name wildlife selection
 (NPC templates excluded by data, npcs.py),
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-Kills grant [I] XP (progression.py) and leave a lootable corpse (loot.py). No profession. Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
+Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py). No profession. Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -17,6 +17,7 @@ from . import progression
 from .npcs import Npcs
 from .combat import CreatureAI
 from .loot import Corpses
+from .quests import Quests
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -59,6 +60,7 @@ class Gameplay:
         self.npcs = Npcs(session, data)
         self.combat = CreatureAI(self)
         self.corpses = Corpses(self)
+        self.quests = Quests(self)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -74,6 +76,7 @@ class Gameplay:
         self.npcs.reset()
         self.combat.reset()
         self.corpses.reset()
+        self.quests.reset()
 
     def close(self):
         self.reset()
@@ -215,11 +218,16 @@ class Gameplay:
         """[I] kill XP (progression.kill_xp); dummies never reach HP 0 so never pay out.
         Persists level+XP, then 0x9E fields 3/57/58 before 0xA1 so HandleGetExp
         @0x100025e74 sees the new level when it plays the level-up effect."""
+        level = self.s.hero_fields.get(ch.F_LEVEL, 1)
+        amount = progression.kill_xp(mob['level'], level) if level < self.s.level_cap else 0
+        return self.grant_xp(amount, f"killed {mob['name']} (level {mob['level']})")
+
+    def grant_xp(self, amount, reason):
+        """Add XP (kills, quest rewards) under the level cap; returns the XP actually granted."""
         fields = self.s.hero_fields
         level = fields.get(ch.F_LEVEL, 1)
         cap = self.s.level_cap
-        amount = progression.kill_xp(mob['level'], level) if level < cap else 0
-        if not amount:
+        if level >= cap or amount <= 0:
             return 0
         new_level, xp, gained = progression.add_xp(level, fields.get(ch.F_XP, 0), amount, cap)
         self.s.db.set_character_progress(self.s.selected_guid, new_level, xp)
@@ -230,8 +238,9 @@ class Gameplay:
         self.s.send(0x00a1, world.build_get_exp(amount, level_up=bool(gained)))
         if gained:
             self.s.refresh_hero_stats(refill=True)
-        log.info('%s killed %s (level %d): +%d XP -> level %d, %d/%d', self.s.peer, mob['name'],
-                 mob['level'], amount, new_level, xp, values[ch.F_REQUIRED_XP])
+            self.quests.refresh_givers()     # low-level quest icons may turn available
+        log.info('%s %s: +%d XP -> level %d, %d/%d', self.s.peer, reason,
+                 amount, new_level, xp, values[ch.F_REQUIRED_XP])
         return amount
 
     def fail(self, entry, code):
@@ -323,5 +332,6 @@ class Gameplay:
             self.corpses.on_kill(target, mob)
             self.dead_until[target] = time.monotonic() + 30
             self.award_kill(mob)
+            self.quests.on_kill(mob)
         else:
             self.combat.on_damaged(target)
