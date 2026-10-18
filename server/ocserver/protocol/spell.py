@@ -70,12 +70,15 @@ def build_spell_start(caster, spell_id, duration, visual, target, pos):
     return PacketWriter().u64(caster).u32(spell_id).u32(duration).u32(visual).raw(build_cast_target(target, pos)).bytes()
 
 
-def build_spell_go(caster, spell_id, visual, target, pos):
+def build_spell_go(caster, spell_id, visual, target, pos, missile_speed=0.0):
     """[C] 0x024b HandleSpellGo @0x10006a67c: u64 caster, u32 spell,
-    u32 visual, u32 [U] zero, SpellCastTarget, u8 hit count + u64 hits,
+    u32 visual, f32 missile speed, SpellCastTarget, u8 hit count + u64 hits,
     u8 miss count + u64 misses (explicit zero). A guid target supplies one hit.
+    [C] The f32 reaches SpellEffectMgr::AddMissileEffect @0x1000fd01c ->
+    MissileEffect ctor @0x1000f8a14 -> LocatableObject::SetSpeed; 0 left projectiles
+    (Fireball) sitting in the caster's hand.
     """
-    w = PacketWriter().u64(caster).u32(spell_id).u32(visual).u32(0).raw(build_cast_target(target, pos))
+    w = PacketWriter().u64(caster).u32(spell_id).u32(visual).f32(missile_speed).raw(build_cast_target(target, pos))
     w.u8(1 if target else 0)
     if target:
         w.u64(target)

@@ -82,6 +82,8 @@ class GameplayWireTests(unittest.TestCase):
                          struct.pack('<QIII', 7, 13, 2000, 45) + target)
         self.assertEqual(spell.build_spell_go(7, 13, 45, 88, (1., 2., 3.)),
                          struct.pack('<QIII', 7, 13, 45, 0) + target + b'\1' + struct.pack('<Q', 88) + b'\0')
+        # Missile speed is the f32 after the visual (MissileEffect -> SetSpeed).
+        self.assertEqual(spell.build_spell_go(7, 13, 45, 88, (1., 2., 3.), 20.0)[16:20], struct.pack('<f', 20.0))
         self.assertEqual(spell.build_spell_failed(7, 13, 0x800e), struct.pack('<QII', 7, 13, 0x800e))
 
     def test_creature_body_exact_offsets(self):
@@ -336,7 +338,7 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         for mob in game.creatures.values():
             self.assertAlmostEqual(math.dist((x, y, z), mob['pos']), 8.0, places=3)
 
-    async def test_dummy_stays_empty_then_refills_instead_of_dying(self):
+    async def test_dummy_bottoms_at_one_hp_then_refills_instead_of_dying(self):
         import ocserver.gameplay as gp
         game = self.session.gameplay
         self.add_dummy_templates(game, (784,))
@@ -347,7 +349,7 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         try:
             self.send(0x247, struct.pack('<IQ', 5233, guid))
             self.assertEqual([(await read_frame(self.reader))[0] for _ in range(3)], [0x24a, 0x24b, 0x9e])
-            self.assertEqual(game.creatures[guid]['hp'], 0)          # bar shows empty first
+            self.assertEqual(game.creatures[guid]['hp'], 1)          # bar shows a sliver first
             op, body = await read_frame(self.reader)                 # then the refill
         finally:
             gp.DUMMY_REFILL_SECONDS = old

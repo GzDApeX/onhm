@@ -185,8 +185,9 @@ class Gameplay:
 
     def refill_dummy(self, guid):
         mob = self.creatures.get(guid)
-        if self.closed or not self.s.world_ready or mob is None or mob['hp'] != 0:
+        if self.closed or not self.s.world_ready or mob is None:
             return
+        mob['refilling'] = False
         mob['hp'] = mob['max_hp']
         self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
 
@@ -216,6 +217,9 @@ class Gameplay:
         row = self.spells[entry]['raw']
         duration = max(0, min(5000, int(row.get('16', 0))))
         visual = self.spells[entry].get('visual_id', 0)
+        # [I] spell_new col 39 (f32) as missile speed: 20 Fireball, 30 ranger shots, 0 for
+        # melee/area spells (Swift Strike, Shock Wave, Auto Attack).
+        speed = float(row.get('39', 0) or 0)
         self.s.send(0x024a, spell.build_spell_start(hero, entry, duration, visual, target, point))
         self.casting = True
         def complete():
@@ -226,7 +230,7 @@ class Gameplay:
             if entry not in HEALS and target not in self.creatures:
                 self.fail(entry, 0x800e)
                 return
-            self.s.send(0x024b, spell.build_spell_go(hero, entry, visual, target, point))
+            self.s.send(0x024b, spell.build_spell_go(hero, entry, visual, target, point, speed))
             # [I] Deliberately simple local combat policy, not reversed spell effect math.
             amount = 10 + 2 * self.s.hero_fields.get(ch.F_LEVEL, 1)
             if entry in HEALS:
@@ -234,9 +238,13 @@ class Gameplay:
                 self.s.gm.set_fields({ch.F_HP: value})
             else:
                 mob = self.creatures[target]
-                mob['hp'] = max(0, mob['hp'] - amount)
+                dummy = DUMMY.search(mob['name'])
+                # [C] DlgHUD::Update draws a special frame at HP < 1 that looks like a full bar,
+                # so a dummy bottoms out at 1 HP (a sliver), then refills.
+                mob['hp'] = max(1 if dummy else 0, mob['hp'] - amount)
                 self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
-                if mob['hp'] == 0 and DUMMY.search(mob['name']):
+                if dummy and mob['hp'] == 1 and not mob.get('refilling'):
+                    mob['refilling'] = True
                     self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
                 elif mob['hp'] == 0:
                     self.s.send(0x009c, build_object_remove(target))

@@ -68,7 +68,8 @@ The skills/world part is an **experimental local prototype**:
   Phy/Mag/Boss, 3270, 3501 Little Dummy, 3643, 4275) spawn at their 44 shipped positions like
   wildlife (High Forest: 1226 near (-5, 57), three 784 near (-578, 142)). `.dummies` places all
   of them in an 8-unit circle around you, clearing other creatures and ignoring the local limit.
-  [I policy] A dummy that reaches 0 HP stays empty for 3 s, then refills instead of dying
+  [I policy] A dummy bottoms out at 1 HP (the target bar draws HP 0 like a full bar) for 3 s,
+  then refills instead of dying
   (an instant refill hid the hit on the target bar). HP comes from creature_proto col 7
   uncapped up to 10M, so Dummy_Boss has 300000 and dummy 4275 has 500000.
 - Casts have start/go/failure replies and update target HP. HP reaching zero removes
