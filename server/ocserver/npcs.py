@@ -8,8 +8,11 @@ NPCs are sent with team 0, the hero's team, so the client cannot attack them.
 [I policy] Gossip links: link_menu=N leads to String_Menu id (current + N), which matches every
 multi-option menu in String_Menu_en (guild Q&A 87 -> 88/89/90, travel 41 -> 42/43); "back" and
 the NPC's first hello show its col 56 text. Gossip scripts (teleports) are not implemented.
-[I policy] Vendors sell from config gameplay_vendor_programs only; buy/sell prices are the
-client's own (protocol/npc.py buy_price/sell_price); interaction range is local policy.
+[C data] Vendor stock: creature_proto col 55 lists the vendor's sell-program ids
+("46,138," -> creature_machant_sell_program 46 and 138); 384 of 390 vendor templates carry
+valid ids there, every non-vendor has "0". Config gameplay_vendor_programs overrides it per entry.
+Buy/sell prices are the client's own (protocol/npc.py buy_price/sell_price); interaction range
+is local policy.
 """
 import json
 import logging
@@ -123,10 +126,10 @@ class Npcs:
 
     # -- vendors ------------------------------------------------------------
     def stock(self, npc):
-        """Tabs of (entry, raw) for this vendor, from gameplay_vendor_programs."""
+        """Tabs of (entry, raw) for this vendor: config override, else creature_proto col 55."""
         catalog = getattr(self.s.server, 'item_catalog', {})
         tabs = []
-        for program in self.s.cfg.gameplay_vendor_programs.get(str(npc['entry']), [])[:proto.TAB_LIMIT]:
+        for program in self.vendor_programs(npc['entry'])[:proto.TAB_LIMIT]:
             items, seen = [], set()
             for entry in self.programs.get(str(program), []):
                 if entry in catalog and entry not in seen:
@@ -134,6 +137,13 @@ class Npcs:
                     items.append((entry, catalog[entry].get('raw') or {}))
             tabs.append(items)
         return tabs
+
+    def vendor_programs(self, entry):
+        override = self.s.cfg.gameplay_vendor_programs.get(str(entry))
+        if override is not None:
+            return list(override)
+        raw = self.templates.get(entry, {}).get('raw', {})
+        return [int(p) for p in str(raw.get('55', '')).split(',') if p.strip().isdigit() and int(p) > 0]
 
     def open_vendor(self, guid):
         npc = self.near(guid)

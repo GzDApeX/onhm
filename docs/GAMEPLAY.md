@@ -151,15 +151,20 @@ The skills/world part is an **experimental local prototype**:
   0x0518 (guid, link, kind 1, current menu); [I] the next menu is current + link (true of every
   multi-option menu). Back (0x0519) re-shows the first text. Gossip scripts (teleports, kind 2)
   close the dialog: not implemented.
-- Vendors (flag bit 2): 0x0324 HelloProfiteer -> 0x0329 ShowMerchandises. No shipped table links
-  a vendor to a creature_machant_sell_program, so stock is the local
-  `gameplay_vendor_programs` map (`{"1272": [24]}` = Merchant1-10 sells program 24 "1~10Food");
-  other vendors open empty. Buy 0x0325 -> money (field 59) minus items col 8, item via
+- Vendors (flag bit 2): 0x0324 HelloProfiteer -> 0x0329 ShowMerchandises. [C data] creature_proto
+  col 55 lists each vendor's sell programs ("46,138," -> creature_machant_sell_program 46 and 138;
+  384 of 390 vendors carry valid ids, non-vendors "0"); config `gameplay_vendor_programs`
+  (`{"1272": [24]}`) overrides it per entry. Buy 0x0325 -> money (field 59) minus items col 8, item via
   `db.add_item` + 0x0094, 0x0326 OK. Sell 0x0327 -> whole stack removed (0x009C), money plus
   items col 9 x count, 0x0328 OK; col 6 bit 0 items are unsellable (client prices, [C]).
 - Quest givers still answer 0x0443 with status 0: no quest log exists, and any non-zero status
   makes a tap send SendGetQuests instead of gossip (status values in protocol/menus.py).
 
+- Death: "Revive from cemetery" sends 0x0501 (nearest graveyard); "Revive here" sends 0x002B
+  SendRuneConsumptionRequest with u32 type 2, answered with 0x0502 at the death spot. The hero's
+  0x0143 combat-off is sent on death so the client allows logout afterwards.
+- `.tele <x> <y> <z>` / `.tele <name>` (nearest spawn of that NPC or creature) / `.tele home`
+  move the hero on the current map via 0x0502 [I] with unchanged HP.
 - Hostile creatures fight back (`server/ocserver/combat.py`, `creature_ai_enabled`, default on).
   A wildlife creature aggroes when you damage it or come within 6 units, chases at speed 5
   (the hero moves at 7, so you can escape), stops at 3 units and swings every 2 s for

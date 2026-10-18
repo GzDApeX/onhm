@@ -96,6 +96,7 @@ class WorldSession:
             0x0137: self.on_start_attack,
             0x0098: self.on_request_player_attribute,
             0x0501: self.on_release_soul,
+            0x002B: self.on_rune_consumption,
         }
         self.handlers.update(menu_replies.handlers(self))
         self.handlers.update(npcs.handlers(self))
@@ -349,6 +350,16 @@ class WorldSession:
         # [C] SendReleaseSoul @0x1000623a4 (0x501, empty) from DlgRevival -> 0x502 revive.
         if self.gameplay and self.world_ready:
             self.gameplay.combat.release_soul()
+
+    REVIVE_HERE = 2   # [C] RuneStoneConsumptionType sent by DlgRevival's "revive here"
+
+    def on_rune_consumption(self, payload):
+        # [C] SendRuneConsumptionRequest @0x10003f3c0: u32 RuneStoneConsumptionType (< 15).
+        kind = msg.PacketReader(payload).u32() if len(payload) >= 4 else -1
+        if kind == self.REVIVE_HERE and self.gameplay and self.world_ready:
+            self.gameplay.combat.revive_here()
+        else:
+            log.info("%s rune consumption type %s ignored (only revive-here is handled)", self.peer, kind)
 
     def on_player_state(self, payload: bytes):
         # [C] Shared MoveInfo prefix: guid, position xyz (write @0x1003d96d4).

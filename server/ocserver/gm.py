@@ -7,6 +7,7 @@ use packets reversed from the client:
   0x00A1 GetExp             - level-up effect / "+N XP" text
 Local single-player server: every logged-in account may use them (cfg.gm_enabled).
 """
+import math
 import logging
 import struct
 
@@ -70,6 +71,7 @@ class GMCommands:
         elif page == 'world':
             self.reply('World: .enemies lists nearby wildlife; .mobs <name> searches templates; .mob <id> spawns one nearby.', t)
             self.reply('Training: .dummies places every dummy around you.', t)
+            self.reply('Travel: .tele <x> <y> <z> | .tele <npc or creature name> | .tele home', t)
         elif page == 'items':
             self.reply('Bag: .bag lists slots; .delete <slot> [count] removes items, saved across relog.', t)
             self.reply("Items: .items <name> to search; .spawn <item id> [count] to give yourself an item.", t)
@@ -350,6 +352,33 @@ class GMCommands:
         mx = self.s.hero_fields.get(character.F_MAX_HP, 100)
         self.set_fields({character.F_HP: mx})
         self.reply("Healed", t)
+
+    def cmd_tele(self, args, t):
+        """.tele <x> <y> <z> | .tele <npc or creature name> | .tele home - move on this map"""
+        gameplay = self._gameplay()
+        if gameplay.combat.hero_dead:
+            raise ValueError('you are dead; release or revive first')
+        if len(args) == 3:
+            pos = tuple(float(v) for v in args)
+            label = 'there'
+        elif args and args[0].lower() == 'home':
+            pos, label = gameplay.combat.respawn_point(), 'the respawn point'
+        elif args:
+            name = ' '.join(args).lower()
+            rows = [(r, gameplay.templates[r['entry']]['name']) for r in gameplay.spawns
+                    if r['map'] == self.s.map_id and r['entry'] in gameplay.templates
+                    and name in gameplay.templates[r['entry']]['name'].lower()]
+            if not rows:
+                raise ValueError(f'no "{name}" spawn on map {self.s.map_id}')
+            hero = self.s.hero_pos
+            row, label = min(rows, key=lambda rn: math.dist(hero, (rn[0]['x'], rn[0]['y'], rn[0]['z'])))
+            pos = (row['x'] + 2.0, row['y'], row['z'])      # stand beside it, not inside it
+        else:
+            raise ValueError
+        if not all(math.isfinite(v) for v in pos):
+            raise ValueError('invalid position')
+        gameplay.combat.teleport(pos)
+        self.reply(f"Teleported to {label} ({pos[0]:.1f}, {pos[1]:.1f}, {pos[2]:.1f}).", t)
 
     def cmd_gps(self, args, t):
         """.gps"""

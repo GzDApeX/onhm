@@ -403,6 +403,19 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(op, 0x94)
         self.assertEqual(struct.unpack_from('<Q', body)[0], (0x40a << 32) | 5229)
 
+    async def test_gm_tele_moves_hero_by_coordinates_and_by_name(self):
+        game = self.session.gameplay
+        self.send(0x420, PacketWriter().u32(3).u64(0).str16('.tele 10 8 20').str16('').bytes())
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x502)
+        self.assertEqual(struct.unpack_from('<fff', body, 8), (10.0, 8.0, 20.0))
+        self.assertEqual((await read_frame(self.reader))[0], 0x421)
+        self.assertEqual(self.session.hero_pos, (10.0, 8.0, 20.0))
+        game.spawns = [dict(id=12, entry=7, map=self.session.map_id, x=100, y=5, z=50, facing=0)]
+        self.send(0x420, PacketWriter().u32(3).u64(0).str16('.tele wolf').str16('').bytes())
+        op, body = await read_frame(self.reader)
+        self.assertEqual((op, struct.unpack_from('<fff', body, 8)), (0x502, (102.0, 5.0, 50.0)))
+
     async def test_gm_unknown_creature_reports_reason(self):
         self.send(0x420, PacketWriter().u32(3).u64(0).str16('.mob 99999').str16('').bytes())
         op, body = await read_frame(self.reader)

@@ -140,9 +140,11 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         self.game.creatures[guid]['next_swing'] = 0
         self.ai.tick()
         ops = await self.frames()
-        self.assertEqual([op for op, _ in ops], [0x13e, 0x9e, 0x507, 0x13d, 0x13a, 0x143])
+        # The hero leaves combat (0x143 for the hero) before dying, so the client allows logout.
+        self.assertEqual([op for op, _ in ops], [0x13e, 0x9e, 0x143, 0x507, 0x13d, 0x13a, 0x143])
         self.assertEqual(struct.unpack_from('<IIi', ops[0][1], 32)[:2], (spell.DAMAGE_HIT, 3))
-        self.assertEqual(ops[2][1], struct.pack('<Qfff', self.hero, *self.session.hero_pos))
+        self.assertEqual(ops[2][1], struct.pack('<Q', self.hero))
+        self.assertEqual(ops[3][1], struct.pack('<Qfff', self.hero, *self.session.hero_pos))
         self.assertTrue(self.ai.hero_dead)
         self.assertFalse(self.game.cast(5233, guid))
         self.ai.tick()                                       # dead: nobody re-aggroes
@@ -159,6 +161,25 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.hero_fields[character.F_HP], hp)
         self.send(0x501)                                     # alive: ignored
         self.assertEqual(await self.frames(), [])
+
+    async def test_revive_here_rune_request_revives_where_the_hero_died(self):
+        guid = await self.asyncSetUpGame(2)
+        self.ai.tick()
+        await self.frames()
+        died_at = self.session.hero_pos
+        self.session.hero_fields[character.F_HP] = 3
+        self.game.creatures[guid]['next_swing'] = 0
+        self.ai.tick()
+        await self.frames()
+        self.assertTrue(self.ai.hero_dead)
+        self.send(0x002B, struct.pack('<I', 7))              # other rune uses: ignored
+        self.assertEqual(await self.frames(), [])
+        self.send(0x002B, struct.pack('<I', 2))              # DlgRevival "revive here"
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x502])
+        for got, want in zip(struct.unpack_from('<fff', ops[0][1], 8), died_at):
+            self.assertAlmostEqual(got, want, places=4)
+        self.assertFalse(self.ai.hero_dead)
 
     async def test_revive_at_nearest_graveyard_with_aggro_grace(self):
         import ocserver.combat as combat

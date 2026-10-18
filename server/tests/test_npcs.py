@@ -199,6 +199,15 @@ class NpcFlowTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x15, struct.pack('<I', 9))
         await self.expect(0x16)
 
+    async def test_vendor_programs_default_to_creature_proto_col_55(self):
+        npcs = self.game.npcs
+        npcs.templates[MERCHANT]['raw']['55'] = '46,138,'
+        self.assertEqual(npcs.vendor_programs(MERCHANT), [4])           # config override wins
+        self.cfg.gameplay_vendor_programs = {}
+        self.assertEqual(npcs.vendor_programs(MERCHANT), [46, 138])     # client data otherwise
+        npcs.templates[MERCHANT]['raw']['55'] = '0'
+        self.assertEqual(npcs.vendor_programs(MERCHANT), [])
+
     async def test_vendor_list_buy_and_sell(self):
         await self.spawn_all()
         merchant = (0x40a << 32) | 0x64

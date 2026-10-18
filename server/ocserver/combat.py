@@ -167,6 +167,10 @@ class CreatureAI:
             self.hero_died(guid)
 
     def hero_died(self, killer=0):
+        # Leave combat on the client too: without COMBAT_OFF it keeps refusing logout with
+        # "Cannot log out during battle" after the hero dies (Mac client, 2026-10-18).
+        if self.hero_in_combat:
+            self.s.send(wire.COMBAT_OFF, wire.build_unit_only(self.hero()))
         self.hero_dead = True
         self.hero_in_combat = False
         self.death_pos = self.s.hero_pos
@@ -188,14 +192,15 @@ class CreatureAI:
             return (cfg.spawn_x, cfg.spawn_y, cfg.spawn_z)
         return self.s.spawn_pos
 
-    def release_soul(self):
-        """C2S 0x0501 from DlgRevival: revive at the respawn point with full HP/resource."""
+    def release_soul(self, pos=None):
+        """C2S 0x0501 from DlgRevival: revive at the respawn point with full HP/resource.
+        `pos` revives elsewhere (revive here: the place the hero died)."""
         if not self.hero_dead:
             return False
         fields = self.s.hero_fields
         max_hp = max(1, fields.get(ch.F_MAX_HP, 100))
         max_res = fields.get(ch.F_MAX_RESOURCE, 0)
-        pos = self.respawn_point()
+        pos = pos or self.respawn_point()
         self.hero_dead = False
         self.grace_until = time.monotonic() + REVIVE_GRACE_SECONDS
         self.s.hero_pos = pos
@@ -204,3 +209,24 @@ class CreatureAI:
             self.hero(), pos, max_hp, max_hp, max_res, max_res))
         log.info('%s hero released at %s', self.s.peer, pos)
         return True
+
+    def teleport(self, pos):
+        """[I] GM move on the current map. 0x0502 PlayerRevive sets the hero's position (SetPosition
+        in HandlePlayerRevive @0x10002050c) and is the one hero-position packet confirmed on the
+        client; it is sent with the hero's current HP/resource so nothing else changes."""
+        f = self.s.hero_fields
+        hp, max_hp = f.get(ch.F_HP, 100), max(1, f.get(ch.F_MAX_HP, 100))
+        res, max_res = f.get(ch.F_RESOURCE, 0), f.get(ch.F_MAX_RESOURCE, 0)
+        for guid, mob in self.g.creatures.items():
+            if mob.get('ai') == 'chase':
+                self.evade(guid, mob)
+        self.s.hero_pos = tuple(pos)
+        self.s.send(wire.PLAYER_REVIVE, wire.build_player_revive(self.hero(), pos, hp, max_hp, res, max_res))
+        log.info('%s hero teleported to %s', self.s.peer, pos)
+
+    def revive_here(self):
+        """[C] DlgRevival "revive here" sends SendRuneConsumptionRequest 0x002B with u32 type 2
+        (SendRuneConsumptionRequest @0x10003f3c0; type seen in a Mac client capture). The dialog
+        offers it for 0 runes, so [I] it always succeeds: revive in place via 0x0502. Failure
+        replies (0x002C status 2 / sub 3, HandleRuneConsumptionResponse @0x10003f4c8) are unused."""
+        return self.release_soul(self.death_pos or self.s.hero_pos)
