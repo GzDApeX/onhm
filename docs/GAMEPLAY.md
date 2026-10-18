@@ -169,9 +169,25 @@ The skills/world part is an **experimental local prototype**:
   0x0447 -> 0x0458, reward items via `db.add_item` + 0x0094, money (field 59) and XP (0x00A1,
   same path and level cap as kill XP). Abandon 0x0448 -> 0x044B. The log is saved in
   `character_quests` (schema v6) and sent back on login inside the hero ObjectCreate.
-  [I policy] Only kill quests and "talk to X" quests (no objectives) are offered; quests that
-  collect items or use other objective columns are not, until quest items drop. Previous-quest
-  (col 122) and min-level (col 4) gating, priority turn-in > offer > in progress.
+  Collect objectives count matching items in the bag (re-checked every 3 s and before each quest
+  action, 0x044D updates) and the items are taken at turn-in. [I policy] Quests using other
+  objective columns (47..62) are not offered. Previous-quest (col 122) and min-level (col 4)
+  gating, priority turn-in > offer > in progress. Quests an item starts (items col 75, the
+  Letters of Introduction) are offered by their finisher while you carry the item.
+- Crafting (professions): "The Apprentice" (quest 682, Mastoo 2262 at (-585, 5, 136), level 6)
+  asks for 10 Grenadine (5204), 10 Poor Fur (5199) and 10 Bronze Mineral (5192) and gives the
+  three Letters of Introduction. A letter makes its teacher offer the next quest: 683 Maythies
+  (2122, garment), 684 Wakye (2123, leather), 685 Lonlken (2124, foundry). Turning that in with
+  the handbook chosen teaches the profession at once: the handbook's use spell (items col 58,
+  e.g. 1397 "Learn Primary Foundry") learns spells through "Learn Spell" effects (spell_effect
+  col 7 == 10 -> col 11): Primary Foundry 1394 + recipe 1230, Primary Leather 1393 + 1110,
+  Primary Garment 1392 + 964. The server sends 0x0257 SpellLearn per spell and sets hero field 68
+  (m_values +0x110) to the profession type (0x17 foundry, 0x18 garment, 0x19 leather), which
+  BusinessSkillData::BusinessSkillLearnState @0x1001e59c8 compares with the type of the spell a
+  handbook requires (handbook col 19, e.g. Bronze Boots needs 1394). Field 77 (+0x134, skill vs
+  the item's required skill) stays 0 [I]. Learned profession spells are re-sent on login.
+  [I policy] one profession per hero; gathering is not modelled, so get materials with `.spawn`;
+  vendor handbooks (recipes) still need item use, which is not implemented.
   Try it: `.tele Edgar` (Sheriff Edgar 745 near the Fallen Leaf Tavern, High Forest map 1),
   accept "Wolves!" (quest 6), kill 5 Prairie Wolves (756, around (80, 8, -25)), return:
   74 XP, 240 money, Fading Scholar's Gloves and Dust-Covered Boots. Alex (732, at (24, 3, 4))

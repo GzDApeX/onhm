@@ -111,13 +111,39 @@ def build_quest_data(assets):
     def table(name):
         return parse_ftable(read_gbmp_zip_entry(root / 'tables.bin', 'tables/' + name + '.tbl'))[1]
     quests = {str(r['id']): quest_from_row(r) for r in table('quests')}
+    # Reward items that teach spells when used ("Handbook: Primary Foundry"): items col 58 is the
+    # use spell [I data]; its effects are spell_new col 33..38 [I data] (the six effect ids
+    # BusinessSkillLearnState @0x1001e59c8 walks), and a spell_effect row with col 6 == 0 and
+    # col 7 == 10 learns the spell in col 11 [C] (same function; col 22 reads "Learn Spell").
+    items = {r['id']: r for r in table('items')}
+    spells = {r['id']: r for r in table('spell_new')}
+    effects = {r['id']: r for r in table('spell_effect')}
+    learn, professions = {}, {}
+    rewarded = {pair[0] for q in quests.values() for pair in q['rewards'] + q['choices'] if pair}
+    for entry in sorted(rewarded):
+        use = spells.get(int((items.get(entry) or {}).get('58') or 0))
+        if use is None:
+            continue
+        rows = [effects.get(use[str(c)]) for c in range(33, 39)]
+        taught = [e['11'] for e in rows if e and e['6'] == 0 and e['7'] == 10 and e['11'] in spells]
+        if taught:
+            learn[str(entry)] = taught
+            for spell in taught:
+                # [C] profession spells have SpellPrototype type (+4, col 1) 0x17..0x19.
+                if 0x17 <= spells[spell]['1'] <= 0x19:
+                    professions[str(spell)] = spells[spell]['1']
+    # [I data] items col 75 names the quest the item starts (Letter of Introduction (Tailor) 5784
+    # -> quest 683 "A Letter to Maythies", which has no creature starter).
+    item_starts = {str(r['75']): r['id'] for r in items.values()
+                   if isinstance(r.get('75'), int) and str(r['75']) in quests}
     links = {}
     for name in ('creature_quest_starter', 'creature_quest_finisher'):
         group = links.setdefault(name.rsplit('_', 1)[1] + 's', {})
         for r in table(name):
             if str(r['1']) in quests:
                 group.setdefault(str(r['0']), []).append(r['1'])
-    return dict(quests=quests, starters=links['starters'], finishers=links['finishers'])
+    return dict(quests=quests, starters=links['starters'], finishers=links['finishers'],
+                learn=learn, professions=professions, item_starts=item_starts)
 
 
 def write_json(out, data):

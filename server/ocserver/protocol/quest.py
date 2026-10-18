@@ -24,6 +24,7 @@ STATUS_INCOMPLETE = 3
 STATUS_AVAILABLE = 4
 STATUS_COMPLETE = 6
 
+GOAL_KILL, GOAL_COLLECT = 'kill', 'collect'
 OBJECTIVES = 4           # [C] QuestLog::Init @0x1000f4218 reads exactly 4 objective blocks
 LOG_SLOTS = 20           # [C] Hero::AddQuestLog @0x100116884 rejects slot > 0x13
 DIALOG_ITEMS = 12        # [C] BaseQuest::SetItems @0x100295548 walks 12 item pointers
@@ -178,7 +179,9 @@ def build_quest_log(title: int, objectives: int, log: int, can_finish: bool, goa
       QuestLog::LoadQuestItems: 4 item lists (u32 count + records, at most 15 each) [C]
       4 x u8 zone flag (+0x2c9..+0x2cc) and u8 +0x2c8 [C], each followed by a "uuffffffff"
         record when non-zero; 0 here.
-    goals: list of up to 4 (creature entry, current, required, name id) or None per index."""
+    goals: list of up to 4 (kind, entry, current, required, name id) or None per index; kind
+    GOAL_KILL fills the kill fields (creature entry in the first +0x258 u32 [I]), GOAL_COLLECT the
+    item fields."""
     goals = list(goals)
     if len(goals) > OBJECTIVES:
         raise ValueError('at most 4 objectives')
@@ -186,11 +189,12 @@ def build_quest_log(title: int, objectives: int, log: int, can_finish: bool, goa
     w = PacketWriter().u32(0).u32(0).u8(0).u32(0).u32(0).u8(1 if can_finish else 0)
     w.u32(title).u32(objectives).u32(log)
     for goal in goals:
-        creature, current, required, name = goal or (0, 0, 0, 0)
-        w.u32(current).u32(0).u32(0)                  # kills, triggers, items
-        w.u32(0).u32(0).u32(0)                        # item entry, item count, trigger count
-        w.u32(creature).u32(0).u32(0).u32(0)
-        w.u32(0).u32(required).u32(name)              # +0x2a8, +0x298, objective name
+        kind, entry, current, required, name = goal or (GOAL_KILL, 0, 0, 0, 0)
+        kill = kind == GOAL_KILL
+        w.u32(current if kill else 0).u32(0).u32(0 if kill else current)   # kills, triggers, items
+        w.u32(0 if kill else entry).u32(0 if kill else required).u32(0)    # item entry/count, triggers
+        w.u32(entry if kill else 0).u32(0).u32(0).u32(0)
+        w.u32(0).u32(required if kill else 0).u32(name)                   # +0x2a8, +0x298, name
     w.u32(0)
     _items(w, list(rewards), LOG_ITEMS)
     _items(w, list(choices), LOG_ITEMS)
@@ -223,6 +227,22 @@ def build_quest_update_kill(entry: int, index: int, count: int) -> bytes:
     if not 0 <= index < OBJECTIVES:
         raise ValueError('objective index out of range')
     return struct.pack('<III', entry, index, count)
+
+
+def build_quest_update_item(entry: int, index: int, count: int, can_finish: bool) -> bytes:
+    """0x044D -> QuestLog::OnQuestUpdateLoot @0x1000f4f1c: u32 entry [C], u32 objective index [C],
+    u32 item count [C] -> +0x20[index], u8 can-be-finished [C] -> QuestLog+10 (going 1 -> 0
+    refreshes object view states)."""
+    if not 0 <= index < OBJECTIVES:
+        raise ValueError('objective index out of range')
+    return struct.pack('<IIIB', entry, index, count, 1 if can_finish else 0)
+
+
+def build_spell_learn(spell: int) -> bytes:
+    """0x0257 HandleSpellLearn @0x10006d5e8: u32 spell [C] -> Hero::LoadSpellProto, AddSpell
+    (also DlgBusinessSkills::onAddSpell), ReplaceLowLevelSpell. Used for profession spells
+    taught by quest rewards."""
+    return struct.pack('<I', spell)
 
 
 def build_quest_can_finish(entry: int) -> bytes:

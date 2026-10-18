@@ -120,6 +120,7 @@ class Gameplay:
             return
         if self.refresh_timer:
             self.refresh_timer.cancel()
+        self.quests.on_enter()
         self.refresh()
         self.combat.start()
 
@@ -149,6 +150,7 @@ class Gameplay:
                 break
             self.add_creature(template['id'], point, guid)
         self.npcs.refresh()
+        self.quests.refresh()
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
 
     @staticmethod
