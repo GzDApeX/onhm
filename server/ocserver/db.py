@@ -60,7 +60,8 @@ SCHEMA = [
         PRIMARY KEY(character_guid, slot)
     );
     """,
-
+    # v5: hero XP toward the next level (fields 57/58, see progression.py); existing rows get 0.
+    "ALTER TABLE characters ADD COLUMN xp INTEGER NOT NULL DEFAULT 0;",
 ]
 
 
@@ -159,6 +160,15 @@ class Database:
         with self._lock, self.conn:
             self.conn.execute("UPDATE characters SET map_id = ?, x = ?, y = ?, z = ? WHERE guid = ?",
                               (map_id, x, y, z, guid))
+
+    def set_character_xp(self, guid: int, xp: int):
+        with self._lock, self.conn:
+            self.conn.execute("UPDATE characters SET xp = ? WHERE guid = ?", (xp, guid))
+
+    def set_character_progress(self, guid: int, level: int, xp: int):
+        with self._lock, self.conn:
+            self.conn.execute("UPDATE characters SET level = ?, xp = ? WHERE guid = ?",
+                              (level, xp, guid))
 
     def delete_character(self, guid: int, account_id: int) -> bool:
         with self._lock:

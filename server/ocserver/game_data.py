@@ -35,7 +35,13 @@ def build_game_data(assets):
     # row IDs join creature_proto; map IDs and coordinates match map assets.
     spawns = [dict(id=r['id'], entry=r['1'], map=r['2'], x=r['3'], y=r['4'], z=r['5'], facing=r['6'])
               for r in table('creature_spawns')]
-    return dict(spells=spells, creatures=creatures, spawns=spawns,
+    # The client ships no level -> required-XP table: field 58 (ChrBasePage::UpdateProperty
+    # @0x10019f268, m_values+0xe8) is server-supplied, so progression.py's curve is [I].
+    # [I data semantics] quests col4 min level / col5 quest level (col4 <= col5 in every row):
+    # quest content tops out at level 70, as do item required levels ([C] col16,
+    # _GetReqLevelString @0x100342b50; 908 items need 70, one outlier needs 100).
+    level_cap = max(r['5'] for r in table('quests'))
+    return dict(spells=spells, creatures=creatures, spawns=spawns, level_cap=level_cap,
                 class_skillsets={str(r['id']): [r['3'], r['4'], r['5']] for r in table('character_class')})
 
 
