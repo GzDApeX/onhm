@@ -62,6 +62,9 @@ query verified stats. Existing REA Mach-O Evidence above remains valid.
 
 - Read-only DB/API check: SoReZ, guid 1, Orc (race 2), Mage (class 2), gender 0,
   level 70, money 9999, appearance [2,11,5,6,1]. Offline at inspection time.
+- Superseded (branch hero-stats): HP/resource/attributes now come from `hero_stats.py`
+  ([C] slot layout, [I] base formulas, [C data] gear bonuses); see GAMEPLAY.md "Hero stats".
+  The three bullets below describe the earlier state.
 - `session.on_load_map_finish` still hard-codes hero HP/maxHP to 100.
   `gm.set_level` changes level only; it does not recalculate class attributes.
 - `protocol/world.py` sends a zeroed CharacterAttribute block on hero creation.

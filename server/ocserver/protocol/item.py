@@ -146,17 +146,25 @@ def equip_block(equipped: dict[int, tuple[int, dict]]) -> list[int]:
 STATS_U32 = 72   # CharacterAttribute::read @0x10010a1fc (Hero::LoadFromCharacterStatsPacket thunk)
 
 
-def build_equip_appearance(player_guid: int, block: list[int]) -> bytes:
+def _stats_block(attributes: bytes | None) -> bytes:
+    if attributes is None:
+        return bytes(4 * STATS_U32)
+    if len(attributes) != 4 * STATS_U32:
+        raise ValueError('attribute block must be 72 u32')
+    return attributes
+
+
+def build_equip_appearance(player_guid: int, block: list[int], attributes: bytes | None = None) -> bytes:
     """S2C 0x0315 HandleEquipAppearance @0x10004e358 [C]: u64 player guid, equip block (23 u32),
-    then for the hero a CharacterAttribute stats block (72 u32, zero = not modelled [U])."""
-    return struct.pack('<Q23I', player_guid, *block) + bytes(4 * STATS_U32)
+    then for the hero a CharacterAttribute stats block (72 u32, hero_stats.pack_attributes)."""
+    return struct.pack('<Q23I', player_guid, *block) + _stats_block(attributes)
 
 
-def build_equip_respon(code: int = 0x6000) -> bytes:
+def build_equip_respon(code: int = 0x6000, attributes: bytes | None = None) -> bytes:
     """S2C 0x031A HandleEquipRespon @0x10004e77c [C]: u32 code; 0x6000 = OK and is followed by a
     stats block; other codes show an error (0x6025/0x6026 have specific strings)."""
     body = struct.pack('<I', code)
-    return body + (bytes(4 * STATS_U32) if code == 0x6000 else b"")
+    return body + (_stats_block(attributes) if code == 0x6000 else b"")
 
 
 def parse_destroy_item(payload):

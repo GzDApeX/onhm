@@ -6,30 +6,91 @@ assets, or `re/bin`. Keep auth_bind_host and advertise_host at the server host's
 
 ## Available to try
 
-### Stat verification before combat tests
+### Hero stats (HP, resource, CharacterAttribute)
 
-The user wants original stats as the target, with unknowns explicit. Original
-HP/mana/class-growth/gear-bonus/combat formulas are **not verified**. Login still
-uses 100 HP, resource fields default to zero, and detailed attributes are zeroed
-on login/equip. Level changes do not recalculate them. Do not call this authentic
-level-70 character balance. Crocodile 807 currently uses inferred level 6 / HP 183;
-its shipped raw row also has 224 in column 8, whose meaning is unresolved.
+Original base stats are still the target and are **not verified**. The client ships no
+class/level stat table: tables.bin has `character_class`/`character_race` only, and the
+`playercreateinfo*` tables named in the binary are server-side. So the server computes:
 
-Use `.stats` for your character or `.stats mob 807` for a template without spawning
-anything. `/admin/character` and its detail API show the same distinction between
-valid field identities, local test values and unimplemented calculations.
-Equipped-item checks cover confirmed class masks / required level only; missing
-metadata is unknown, not unrestricted. No incompatible items are automatically
-removed. No new balance formulas or numerical stat changes were introduced.
+- [C data] equipped item bonuses: the 9 (type, value) pairs in items.tbl columns 28..45
+  (ItemPrototype +0x70..+0xb4, summed per type by IGM::UpdateHeroAccPropValue @0x10036299c),
+  armour col 54 of class-4 items, weapon damage f32 cols 48/49 and speed col 55 (ms)
+  (Item::GetDesc @0x10011e274). Stat-type names: ItemProtoStringMgr::_InitText @0x100344c40
+  vector +0x1a0, listed in `re/data/item_stat_types.tsv` (1 Health, 2 Mana, 3..8 fire/frost/
+  poison/energy/holy/shadow resistance, 9 all resistance, 10 armour, 11 Str, 12 Agi, 13 Sta,
+  14 Wis, 15 AP, 16 ranged AP, 17 hit, 18 crit, 20 block, 21 block value, 22 dodge, 23 parry,
+  24 spell power, 25 spell hit, 26 spell crit, 27 healing, 28/29 MP/HP per 8 s, 46..51 school
+  spell power, 59 resilience, 60 haste, 61 spell haste).
+- [I] everything else in `server/ocserver/hero_stats.py`: per-class Str/Agi/Sta/Wis base and
+  growth, max HP = 50 + 2*Sta + 8*L + 0.9*L^2 (+ item Health; tuned just above the median
+  creature_proto HP per level), MP = 20 + 3*Wis + 5*L (+ item Mana), Morale/Vigor fixed 100,
+  AP = 2*Str, ranged AP = 2*Agi, 14 AP = 1 DPS, rating -> chance = r / (100 + 20*L) (+5% base
+  crit/dodge), armour +2 per Agi, mitigation = armour / (armour + 400 + 85*L), unarmed 1-2 / 2.0 s.
+- [C] resource label by class (UpdateProperty @0x10019f268, field 33): 1 Morale, 3 Vigor, else MP.
 
-[C] ChrBasePage::UpdateProperty @0x10019f268 reads resource fields 10/11 and XP
-fields 57/58. `_InitText` @0x10019f080 / localized English string IDs 0x158..0x15b
-identify Strength, Stamina, Agility, Wisdom. Resource labels are MP (Mage/Monk),
-Morale (Warrior) and Vigor (Ranger). These mappings do not establish original
-values. Cached-project evidence is `dec_stat_ui_existing_project.c`; exact
-English text/offsets are in `stats_asset_ledger.json`, with lookup reader evidence
-in `dec_string_pack_format.c`. These are direct local parser/Ghidra results,
-not REA-returned function Evidence. See the handoff for REA query limitations.
+Sent: hero 0x94 (Hero tail, full HP/resource), 0x315/0x31A after equip (plus 0x9E when max
+HP/resource changed; current values are kept and clamped, full stays full), 0x9E + 0x0099
+after a level change (a level-up refills). C2S 0x0098 SendRequestPlayerAttribute
+@0x10001d330 (u64 guid) is answered with S2C 0x0099 HandlePlayerAttributeRespon @0x100020814,
+whose whole body is the 72-word block; it always loads into the hero, so only the hero's own
+guid is answered. `.stats` and `/admin/character` show the computed values.
+
+#### CharacterAttribute slots
+
+[C] CharacterAttribute::read @0x10010a1fc (via Hero::LoadFromCharacterStatsPacket
+@0x10010a1f0, Hero+0x8508) reads 72 u32 to the struct offsets below; it also derives two
+floats that are not on the wire: +0x6c melee DPS = ((min+max)/2)/(speed/1000) of main hand
+plus off hand, +0x98 ranged DPS. Readers: base page ChrBasePage::UpdateProperty @0x10019f268
+(copy at page+8, SetCurAttr @0x1001a0780, labels _InitText @0x10019f080), ChrMeleePage
+@0x1001a3400, ChrRangedPage @0x1001a54e8, ChrSpellPage @0x1001a6680, ChrDefensePage
+@0x1001a1a28 (`re/data/dec_character_attribute.c`). f32 = the page formats the word as a float
+(chances are 0..1, shown x100 %). Values shown with SetSWFAccPropText(.., true) @0x10036265c
+use a highlight colour when bit 31 is set [C]; the server never sets it. Label column is [C]
+unless marked; the value column is what the server sends.
+
+| Slot | Offset | Meaning | Value sent |
+|---|---|---|---|
+| 0 | 0x00 | resource "Restore" (base page, MP line) | [I] 2 + Wis/5 (MP classes) + item 28 |
+| 1 | 0x04 | HP "Restore" ("%s/%ds", HP line) | [I] 2 + Sta/10 + item 29 |
+| 2 | 0x08 | Strength (0x158) | [I] base + item 11 |
+| 3 | 0x0c | Agility (0x15a) | [I] base + item 12 |
+| 4 | 0x10 | Stamina (0x159) | [I] base + item 13 |
+| 5 | 0x14 | Wisdom (0x15b) | [I] base + item 14 |
+| 6 | 0x18 | Armor (0x73; base page when page flag set, defence page) | col 54 + item 10 + [I] 2*Agi |
+| 7, 8, 9 | 0x1c, 0x20, 0x24 | main hand damage min, max, attack time ms | slot 13 weapon cols 48/49/55, else [I] 1-2/2000 |
+| 10, 11 | 0x28, 0x2c | [U] (main-hand extra line?) | 0 |
+| 12 | 0x30 | [C] non-zero shows a second main-hand line; meaning [U] | 0 |
+| 13, 14, 15 | 0x34, 0x38, 0x3c | off hand damage min, max, attack time ms | slot 14 weapon, else 0 |
+| 16, 17, 18 | 0x40, 0x44, 0x48 | [U] | 0 |
+| 19 | 0x4c | melee Attack power | [I] 2*Str + item 15 |
+| 20 | 0x50 | f32 AP as DPS ("(x DPS)") | [I] AP/14 |
+| 21, 22 | 0x54, 0x58 | hit level, f32 hit chance (melee and ranged page) | item 17, [I] chance |
+| 23, 24 | 0x5c, 0x60 | crit level, f32 crit chance | item 18, [I] 5% + chance |
+| 25, 26 | 0x64, 0x68 | haste level, f32 haste ratio | item 60, [I] chance |
+| 27, 28, 29 | 0x70, 0x74, 0x78 | ranged damage min, max, attack time ms | slot 15 weapon, else 0 |
+| 30, 31 | 0x7c, 0x80 | [U] | 0 |
+| 32 | 0x84 | [C] non-zero shows a second ranged line; meaning [U] | 0 |
+| 33 | 0x8c | [U] | 0 |
+| 34 | 0x88 | f32 ranged hit chance | [I] same as slot 22 |
+| 35, 36 | 0x90, 0x94 | ranged Attack power, f32 its DPS | [I] 2*Agi + item 16, /14 |
+| 37..42 | 0x9c..0xb0 | Spell Power, six per-school icons ([I] order fire, frost, poison, energy, holy, shadow) | [I] Wis + item 24 + items 46..51 |
+| 43 | 0xb4 | Healing power | [I] Wis + item 27 |
+| 44, 45, 46 | 0xb8, 0xbc, 0xc0 | spell hit, crit, haste levels | items 25, 26, 61 |
+| 47, 48, 49 | 0xc4, 0xc8, 0xcc | f32 spell hit, crit chance, haste ratio | [I] chances (crit +5%) |
+| 50 | 0xd0 | f32 Physical mitigation | [I] armour curve |
+| 51, 52, 53 | 0xd4, 0xd8, 0xdc | dodge, parry, block levels | items 22, 23, 20 |
+| 54 | 0xe0 | Block value | item 21 |
+| 55, 56, 57 | 0xe4, 0xe8, 0xec | f32 dodge, parry, block chance | [I] chances (dodge +5%) |
+| 58..63 | 0xf0..0x104 | Resistance, six per-school icons ([I] order as items 3..8) | items 3..8 + item 9 |
+| 64, 66, 68 | 0x108, 0x10c, 0x110 | talent tree skillset ids: tag_Talent::SetTalent @0x1001a07d8 (Spell_Skillset lookup) for 0x108 and 0x10c; 0x110 [I] third tree | 0 [U] |
+| 65, 67, 69 | 0x114, 0x118, 0x11c | talent points shown "%d" for the trees above (0x11c [I]) | 0 [U] |
+| 70 | 0x120 | Resilience | item 59 |
+| 71 | 0x124 | f32 PVP damage reduction | [I] chance (cap 50%) |
+
+Equipment slots 13/14/15 as main hand / off hand / ranged are [I] (protocol/item.py).
+Not modelled: set bonuses, enchants/gems, buffs, talents, the bit-31 highlight, and any
+original rating conversions. Crocodile 807 still uses inferred level 6 / HP 183; its raw
+column 8 (224) is unresolved. Use `.stats` or `.stats mob 807` to inspect.
 
 ### Existing prototype features
 

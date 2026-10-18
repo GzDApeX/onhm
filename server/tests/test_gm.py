@@ -88,6 +88,10 @@ class GMEndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(op, 0xA1)                                         # level-up effect
         self.assertEqual(PacketReader(body).u32(), 0)
         op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x9E)                                         # new max HP/resource
+        op, body = await read_frame(self.reader)
+        self.assertEqual((op, len(body)), (0x99, 4 * 72))                  # attributes
+        op, body = await read_frame(self.reader)
         self.assertEqual(op, 0x421)
         self.assertEqual(self.db.get_character(character.db_guid(self.guid))["level"], 5)
 

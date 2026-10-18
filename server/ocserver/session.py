@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm, menu_replies, npcs, progression
+from . import gm, hero_stats, menu_replies, npcs, progression
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -94,6 +94,7 @@ class WorldSession:
             0x0242: self.on_set_action,
             0x0138: self.on_change_target,
             0x0137: self.on_start_attack,
+            0x0098: self.on_request_player_attribute,
             0x0501: self.on_release_soul,
         }
         self.handlers.update(menu_replies.handlers(self))
@@ -272,7 +273,8 @@ class WorldSession:
             # Without this the client has a map but ObjectMgr::GetHero() stays null and it
             # drops the session ~12s later (device, 2026-10-17 17:55).
             r = self.selected_row
-            hp = 100  # [U] placeholder until stats are modelled
+            # [I] class/level/gear formulas (hero_stats.py); a hero enters with full HP/resource.
+            stats = self._hero_stats(r["level"])
             fields = {character.F_LEVEL: r["level"], character.F_GENDER: r["gender"],
                       character.F_RACE: r["race"], character.F_CLASS: r["class"],
                       character.F_DISPLAY_ID: character.player_display_id(r["race"], r["gender"]),
@@ -280,7 +282,9 @@ class WorldSession:
                       # [C] XP bar pair (ChrBasePage::UpdateProperty @0x10019f268); curve [I].
                       character.F_XP: progression.clamp_xp(r["level"], r["xp"], self.level_cap),
                       character.F_REQUIRED_XP: progression.required_xp(r["level"], self.level_cap),
-                      character.F_HP: hp, character.F_MAX_HP: hp,
+                      character.F_HP: stats["max_hp"], character.F_MAX_HP: stats["max_hp"],
+                      character.F_RESOURCE: stats["max_resource"],
+                      character.F_MAX_RESOURCE: stats["max_resource"],
                       # [I] typical walk/run speeds; 0 means the hero cannot move.
                       character.F_WALK_SPEED: character.f32_bits(self.cfg.walk_speed),
                       character.F_RUN_SPEED: character.f32_bits(self.cfg.run_speed)}
@@ -290,7 +294,7 @@ class WorldSession:
             self.hero_pos = pos
             self.send(0x0094, world.build_hero_object_create(
                 g, self.map_id, *pos, name=r["name"], fields=fields,
-                equip=self._equip_block()))
+                equip=self._equip_block(), attributes=hero_stats.pack_attributes(stats["attributes"])))
             # Spell book + tutorials-complete + skill bar; without it the HUD stays hidden.
             self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
         if self.cfg.send_hero_object:
@@ -354,6 +358,46 @@ class WorldSession:
         if self.selected_guid is not None and guid == character.wire_guid(self.selected_guid) and all(math.isfinite(v) for v in pos):
             self.hero_pos = pos
 
+    # -- hero stats ---------------------------------------------------------
+    def _hero_stats(self, level: int | None = None) -> dict:
+        from .protocol import item as it
+        if level is None:
+            level = self.hero_fields.get(character.F_LEVEL, self.selected_row["level"])
+        equipped = {r["slot"]: self._raw(r["entry_id"]) for r in self.db.list_items(self.selected_guid)
+                    if it.EQUIP_START <= r["slot"] < it.EQUIP_END}
+        return hero_stats.compute(self.selected_row["class"], level, equipped)
+
+    def refresh_hero_stats(self, refill: bool = False, send_attributes: bool = True) -> dict:
+        """Recompute after a level or gear change: 0x9E for changed HP/resource fields, then
+        (unless the caller sends the block itself in 0x315/0x31A) 0x0099 with the attributes.
+        [I] current HP/resource stay put, clamped to the new maximum; full stays full, and
+        refill (level-up) fills both."""
+        stats = self._hero_stats()
+        values = {}
+        for cur_f, max_f, new_max in ((character.F_HP, character.F_MAX_HP, stats["max_hp"]),
+                                      (character.F_RESOURCE, character.F_MAX_RESOURCE, stats["max_resource"])):
+            old_max = self.hero_fields.get(max_f, 0)
+            cur = self.hero_fields.get(cur_f, 0)
+            new_cur = new_max if refill or cur >= old_max else min(cur, new_max)
+            if old_max != new_max:
+                values[max_f] = new_max
+            if cur != new_cur:
+                values[cur_f] = new_cur
+        if values and self.world_ready:
+            self.gm.set_fields(values)
+        if send_attributes and self.world_ready:
+            self.send(0x0099, hero_stats.build_player_attribute_respon(stats["attributes"]))
+        return stats
+
+    def on_request_player_attribute(self, payload: bytes):
+        # [C] SendRequestPlayerAttribute @0x10001d330: u64 guid. The 0x0099 reply always loads
+        # into the hero (HandlePlayerAttributeRespon @0x100020814), so only the hero is answered.
+        guid = msg.PacketReader(payload).u64()
+        if self.world_ready and guid == character.wire_guid(self.selected_guid):
+            self.send(0x0099, hero_stats.build_player_attribute_respon(self._hero_stats()["attributes"]))
+        else:
+            log.info("%s attribute request for %#x not answered (not the hero)", self.peer, guid)
+
     # -- equipment ----------------------------------------------------------
     def _raw(self, entry_id: int) -> dict:
         return getattr(self.server, "item_catalog", {}).get(entry_id, {}).get("raw") or {}
@@ -372,8 +416,10 @@ class WorldSession:
         src = item_row["slot"]
         other = self.db.move_item(self.selected_guid, item_row["guid"], dst)
         self.send(0x0314, it.build_item_swap_slot(item_row["guid"], src, other or 0, dst))
-        self.send(0x0315, it.build_equip_appearance(g, self._equip_block()))
-        self.send(0x031A, it.build_equip_respon(0x6000))
+        stats = self.refresh_hero_stats(send_attributes=False)
+        attributes = hero_stats.pack_attributes(stats["attributes"])
+        self.send(0x0315, it.build_equip_appearance(g, self._equip_block(), attributes))
+        self.send(0x031A, it.build_equip_respon(0x6000, attributes))
         log.info("%s moved item %#x (entry %d) slot %d -> %d%s", self.peer, item_row["guid"],
                  item_row["entry_id"], src, dst, f" (swapped {other:#x})" if other else "")
 

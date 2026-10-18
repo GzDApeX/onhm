@@ -9,6 +9,7 @@ import unittest
 from ocserver.assets import build_character_options
 from ocserver.catalog import item_facets
 from ocserver.db import Database, SCHEMA
+from ocserver import hero_stats
 from ocserver.gm import MAX_LEVEL
 from ocserver.protocol import character as ch
 from ocserver.stats_audit import equipment_stats_audit
@@ -26,6 +27,8 @@ class CharacterEditorTests(unittest.TestCase):
                                     ch.F_MONEY: 0}
         self.session.db = self.db
         self.session.peer = 'fake'
+        self.refreshes = []
+        self.session.refresh_hero_stats = lambda refill=False: self.refreshes.append(refill)
 
     def edit(self, changes, guid=None):
         status, body = self.request('/admin/api/characters/' + str(guid or self.hero['guid']), json.dumps(changes))
@@ -53,7 +56,10 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertTrue(audit['health']['consistent'])
         self.assertFalse(audit['health']['original_value_verified'])
         self.assertEqual(audit['health']['maximum'], 100)
-        self.assertEqual(audit['attributes']['status'], 'unimplemented')
+        self.assertEqual(audit['attributes']['status'], 'inferred')
+        # Computed for the live level (70), not the saved one; inspection sends nothing.
+        self.assertEqual(audit['health']['computed_maximum'],
+                         hero_stats.compute(self.hero['class'], 70)['max_hp'])
         self.assertEqual(self.db.get_character(self.hero['guid'])['level'], 1)
         self.assertEqual(self.sent, [])  # Inspection must not repair by guessing values.
 
@@ -94,6 +100,7 @@ class CharacterEditorTests(unittest.TestCase):
         self.sent.clear()
         self.edit({'level': 2})
         self.assertEqual([op for op, _, _ in self.sent], [0x9e])
+        self.assertEqual(self.refreshes, [True, False])   # level-up refills, level-down clamps
 
     def test_hp_speed_and_money(self):
         self.prepare()

@@ -90,8 +90,9 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         ops = await self.frames()
         self.assertEqual([op for op, _ in ops], [0x13e, 0x9e])
         damage = combat.melee_damage(1)
+        full = self.session.hero_fields[character.F_MAX_HP]          # hero_stats.py [I] max HP
         self.assertEqual(ops[0][1], struct.pack('<QQQQIIIi', guid, guid, self.hero, guid, spell.DAMAGE_HIT, damage, 0, 0))
-        self.assertEqual(self.session.hero_fields[character.F_HP], 100 - damage)
+        self.assertEqual(self.session.hero_fields[character.F_HP], full - damage)
         self.ai.tick(0.5)                                   # cooldown: no second swing yet
         self.assertEqual(await self.frames(), [])
 
@@ -147,13 +148,15 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         self.ai.tick()                                       # dead: nobody re-aggroes
         self.assertNotIn(0x13a, [op for op, _ in await self.frames()])
         cfg = self.cfg
+        hp = self.session.hero_fields[character.F_MAX_HP]
+        res = self.session.hero_fields[character.F_MAX_RESOURCE]
         self.send(0x501)
         ops = await self.frames()
         self.assertEqual([op for op, _ in ops], [0x502])
         self.assertEqual(ops[0][1], struct.pack('<QffffffIIII', self.hero, cfg.spawn_x, cfg.spawn_y, cfg.spawn_z,
-                                                0., 0., 1., 100, 100, 0, 0))
+                                                0., 0., 1., hp, hp, res, res))
         self.assertFalse(self.ai.hero_dead)
-        self.assertEqual(self.session.hero_fields[character.F_HP], 100)
+        self.assertEqual(self.session.hero_fields[character.F_HP], hp)
         self.send(0x501)                                     # alive: ignored
         self.assertEqual(await self.frames(), [])
 

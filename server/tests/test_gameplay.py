@@ -420,8 +420,9 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x420, PacketWriter().u32(3).u64(0).str16('.stats').str16('').bytes())
         replies = [await read_frame(self.reader) for _ in range(3)]
         self.assertEqual([op for op, body in replies], [0x421] * 3)
-        self.assertIn(b'local test value', replies[0][1])
-        self.assertIn(b'not implemented', replies[1][1])
+        self.assertIn(b'UNVERIFIED', replies[0][1])
+        self.assertIn(b'Str ', replies[1][1])           # computed primary attributes
+        self.assertIn(b'[I]', replies[2][1])
 
     async def test_movement_variants_keep_manual_spawn_near_hero(self):
         for opcode in (0x223, 0x224, 0x229, 0x22a, 0x22b, 0x22c):

@@ -63,7 +63,7 @@ class CharacterEditor:
             live = dict(hp=fields.get(ch.F_HP), max_hp=fields.get(ch.F_MAX_HP),
                         walk_speed=speed(ch.F_WALK_SPEED), run_speed=speed(ch.F_RUN_SPEED),
                         level=fields.get(ch.F_LEVEL), money=fields.get(ch.F_MONEY)) if session else None
-            audit = character_stats_audit(row, session)
+            audit = character_stats_audit(row, session, self.db.list_items(guid), self.admin.world.item_catalog)
             audit['equipment'] = equipment_stats_audit(row, self.db.list_items(guid), self.admin.world.item_catalog)
             return 200, dict(character=self.serialize(row), hero_fields=fields, live=live,
                              stats_audit=audit, options=self.options)
