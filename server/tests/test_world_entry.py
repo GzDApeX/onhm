@@ -138,6 +138,25 @@ class WorldBuildersTest(unittest.TestCase):
         for _ in range(8): r.u8()
         self.assertEqual(r.remaining(), 0)
 
+    def test_hero_native_display_matches_field_6(self):
+        # Player::IsModelChanged is (native display != field 6); a mismatch makes the Character
+        # panel fit its camera to the bounding box and draw the hero oversized.
+        from ocserver.protocol import character as ch
+        disp = ch.player_display_id(2, 0)
+        body = world.build_hero_object_create(
+            (0x20A << 32) | 1, 1, 0.0, 0.0, 0.0, name="SoReZ",
+            fields={ch.F_RACE: 2, ch.F_GENDER: 0, ch.F_DISPLAY_ID: disp})
+        r = PacketReader(body)
+        r.u64(); r.u32(); r.u64()
+        for _ in range(6): r.f32()
+        r.u32()
+        unit = [r.u32() for _ in range(31)]
+        self.assertEqual(unit[ch.F_DISPLAY_ID - 1], disp)
+        r.u8(); r.u8(); r.u8(); r.u32(); r.u32()
+        r.str16(); r.str16(); r.u32()
+        for _ in range(6 + 0x31 + 23 + 1): r.u32()                    # VIP, fields, equip, stand
+        self.assertEqual(r.u32(), disp)                               # native display id
+
     def test_spell_init_layout(self):
         from ocserver.protocol import spell
         r = PacketReader(spell.build_spell_init())

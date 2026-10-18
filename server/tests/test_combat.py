@@ -1,0 +1,173 @@
+"""Creature aggro / chase / melee / leash and hero death + release (combat.py)."""
+import math
+import struct
+import unittest
+
+from ocserver import combat
+from ocserver.protocol import character, combat as wire, spell
+from ocserver.protocol.packet import PacketReader
+import test_gameplay as tg
+from test_gameplay import read_frame
+
+
+class CombatWireTests(unittest.TestCase):
+    def test_creature_move_layout(self):
+        # [C] MoveBase::LoadMoveInfoFromPack @0x100125ad4.
+        body = wire.build_creature_move(9, (1., 2., 3.), (4., 5., 6.), 5.)
+        self.assertEqual(body, struct.pack('<QBBiff', 9, 0, 0, 0, 5., 0.) + struct.pack('<fffIB', 1., 2., 3., 0, 0)
+                         + struct.pack('<fffi', 4., 5., 6., -1))
+
+    def test_combat_packets(self):
+        # [C] HandleObjectCombat @0x100024ab8.
+        self.assertEqual(wire.build_change_target(9, 7), struct.pack('<QQ', 9, 7))
+        self.assertEqual(wire.build_unit_only(9), struct.pack('<Q', 9))
+        self.assertEqual(wire.build_melee_result(9, 7, 0x14, 6), struct.pack('<QQQQIIIi', 9, 9, 7, 9, 0x14, 6, 0, 0))
+
+    def test_death_and_revive(self):
+        # [C] HandleUnitDead @0x10005e608, HandlePlayerRevive @0x10002050c.
+        self.assertEqual(wire.build_unit_dead(7, (1., 2., 3.)), struct.pack('<Qfff', 7, 1., 2., 3.))
+        self.assertEqual(wire.build_player_revive(7, (1., 2., 3.), 90, 100, 5, 10),
+                         struct.pack('<QffffffIIII', 7, 1., 2., 3., 0., 0., 1., 90, 100, 5, 10))
+        with self.assertRaises(ValueError):
+            wire.build_unit_dead(7, (math.nan, 0., 0.))
+
+
+class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
+    creature_ai = True
+    asyncSetUp = tg.GameplayFlowTests.asyncSetUp
+    asyncTearDown = tg.GameplayFlowTests.asyncTearDown
+    send = tg.GameplayFlowTests.send
+
+    async def frames(self):
+        """Everything the server sent before a ping round trip."""
+        self.send(0x15, struct.pack('<I', 1))
+        out = []
+        while True:
+            op, body = await read_frame(self.reader)
+            if op == 0x16:
+                return out
+            out.append((op, body))
+
+    async def asyncSetUpGame(self, offset, name='Wolf'):
+        self.game = self.session.gameplay
+        self.ai = self.game.combat
+        self.ai.reset()                       # drive ticks by hand
+        self.hero = character.wire_guid(self.session.selected_guid)
+        if name != 'Wolf':
+            self.game.templates[784] = dict(id=784, name=name, name_id=1, display_id=1, raw={'4': 1, '7': 30})
+        x, y, z = self.session.hero_pos
+        guid = self.game.add_creature(7 if name == 'Wolf' else 784, (x + offset, y, z))
+        await self.frames()
+        return guid
+
+    async def test_hit_aggro_then_chase_to_melee_and_swing(self):
+        guid = await self.asyncSetUpGame(20)
+        self.ai.tick()
+        self.assertEqual(await self.frames(), [])          # 20 > aggro radius: stays put
+        self.game.hit(5233, guid, 5)
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x9e, 0x256, 0x13a, 0x142])
+        self.assertEqual(ops[2][1], struct.pack('<QQ', guid, self.hero))
+        start = self.game.creatures[guid]['pos']
+        self.ai.tick(0.5)
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x96, 0x142])
+        self.assertEqual(ops[1][1], struct.pack('<Q', self.hero))   # hero enters combat
+        r = PacketReader(ops[0][1])
+        self.assertEqual((r.u64(), r.u8(), r.u8(), r.i32(), r.f32(), r.f32()), (guid, 0, 0, 0, combat.CHASE_SPEED, 0.))
+        pos = (r.f32(), r.f32(), r.f32())
+        self.assertAlmostEqual(math.dist(start, pos), combat.CHASE_SPEED * 0.5, places=3)
+        self.assertEqual((r.u32(), r.u8()), (0, 0))
+        dest = (r.f32(), r.f32(), r.f32())
+        self.assertAlmostEqual(math.dist(dest, self.session.hero_pos), combat.MELEE_RANGE * 0.8, places=3)
+        self.assertEqual(r.i32(), -1)
+        for _ in range(10):
+            self.ai.tick(0.5)
+        self.assertLessEqual(math.dist(self.game.creatures[guid]['pos'], self.session.hero_pos), combat.MELEE_RANGE)
+        await self.frames()
+        self.game.creatures[guid]['next_swing'] = 0
+        self.ai.tick(0.5)
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x13e, 0x9e])
+        damage = combat.melee_damage(1)
+        full = self.session.hero_fields[character.F_MAX_HP]          # hero_stats.py [I] max HP
+        self.assertEqual(ops[0][1], struct.pack('<QQQQIIIi', guid, guid, self.hero, guid, spell.DAMAGE_HIT, damage, 0, 0))
+        self.assertEqual(self.session.hero_fields[character.F_HP], full - damage)
+        self.ai.tick(0.5)                                   # cooldown: no second swing yet
+        self.assertEqual(await self.frames(), [])
+
+    async def test_proximity_aggro_but_never_dummies(self):
+        dummy = await self.asyncSetUpGame(2, name='Training Dummy')
+        self.ai.tick()
+        self.game.hit(5233, dummy, 5)
+        self.assertEqual([op for op, _ in await self.frames()], [0x9e, 0x256])
+        self.assertIsNone(self.game.creatures[dummy].get('ai'))
+        x, y, z = self.session.hero_pos
+        wolf = self.game.add_creature(7, (x + 4, y, z))
+        await self.frames()
+        self.ai.tick()
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops][:2], [0x13a, 0x142])
+        self.assertEqual(ops[0][1], struct.pack('<QQ', wolf, self.hero))
+
+    async def test_leash_returns_home_and_refills(self):
+        guid = await self.asyncSetUpGame(4)
+        self.ai.tick()
+        await self.frames()
+        home = self.game.creatures[guid]['home']
+        self.game.creatures[guid]['hp'] = 10
+        x, y, z = self.session.hero_pos
+        self.session.hero_pos = (x + 200, y, z)
+        self.ai.tick()
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x13d, 0x13a, 0x143, 0x143])
+        self.assertEqual(ops[1][1], struct.pack('<QQ', guid, 0))
+        self.assertEqual(ops[3][1], struct.pack('<Q', self.hero))   # hero leaves combat
+        self.game.creatures[guid]['pos'] = (home[0] - 3, home[1], home[2])
+        self.ai.tick(0.5)
+        self.assertEqual([op for op, _ in await self.frames()], [0x96])
+        self.ai.tick(0.5)
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x96, 0x9e])
+        self.assertEqual(self.game.creatures[guid]['hp'], 30)
+        self.assertIsNone(self.game.creatures[guid]['ai'])
+
+    async def test_hero_death_blocks_casts_and_release_revives_at_spawn(self):
+        guid = await self.asyncSetUpGame(2)
+        self.ai.tick()
+        await self.frames()
+        self.session.hero_fields[character.F_HP] = 3
+        self.game.creatures[guid]['next_swing'] = 0
+        self.ai.tick()
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x13e, 0x9e, 0x507, 0x13d, 0x13a, 0x143])
+        self.assertEqual(struct.unpack_from('<IIi', ops[0][1], 32)[:2], (spell.DAMAGE_HIT, 3))
+        self.assertEqual(ops[2][1], struct.pack('<Qfff', self.hero, *self.session.hero_pos))
+        self.assertTrue(self.ai.hero_dead)
+        self.assertFalse(self.game.cast(5233, guid))
+        self.ai.tick()                                       # dead: nobody re-aggroes
+        self.assertNotIn(0x13a, [op for op, _ in await self.frames()])
+        cfg = self.cfg
+        hp = self.session.hero_fields[character.F_MAX_HP]
+        res = self.session.hero_fields[character.F_MAX_RESOURCE]
+        self.send(0x501)
+        ops = await self.frames()
+        self.assertEqual([op for op, _ in ops], [0x502])
+        self.assertEqual(ops[0][1], struct.pack('<QffffffIIII', self.hero, cfg.spawn_x, cfg.spawn_y, cfg.spawn_z,
+                                                0., 0., 1., hp, hp, res, res))
+        self.assertFalse(self.ai.hero_dead)
+        self.assertEqual(self.session.hero_fields[character.F_HP], hp)
+        self.send(0x501)                                     # alive: ignored
+        self.assertEqual(await self.frames(), [])
+
+    async def test_timer_ticks_and_close_cancels(self):
+        await self.asyncSetUpGame(30)
+        self.ai.start()
+        handle = self.ai.timer
+        self.assertIsNotNone(handle)
+        self.game.close()
+        self.assertTrue(handle.cancelled())
+
+
+if __name__ == '__main__':
+    unittest.main()

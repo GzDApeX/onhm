@@ -95,6 +95,7 @@ class WorldSession:
             0x0138: self.on_change_target,
             0x0137: self.on_start_attack,
             0x0098: self.on_request_player_attribute,
+            0x0501: self.on_release_soul,
         }
         self.handlers.update(menu_replies.handlers(self))
 
@@ -342,6 +343,11 @@ class WorldSession:
         # [I policy] Initial prototype performs one basic hit per start request.
         if self.gameplay and self.world_ready:
             self.gameplay.cast(5, self.gameplay.target)
+
+    def on_release_soul(self, payload):
+        # [C] SendReleaseSoul @0x1000623a4 (0x501, empty) from DlgRevival -> 0x502 revive.
+        if self.gameplay and self.world_ready:
+            self.gameplay.combat.release_soul()
 
     def on_player_state(self, payload: bytes):
         # [C] Shared MoveInfo prefix: guid, position xyz (write @0x1003d96d4).
