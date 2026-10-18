@@ -42,6 +42,7 @@ class Gameplay:
         self.spells = {r['id']: r for r in data['spells']}
         self.templates = {r['id']: r for r in data['creatures']}
         self.spawns = data['spawns']
+        self.graveyards = data.get('graveyards', [])
         self.skillsets = data.get('class_skillsets', {})
         self.creatures = {}
         self.cooldowns = {}

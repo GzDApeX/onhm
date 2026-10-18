@@ -18,6 +18,7 @@ CHASE_SPEED = 5.0           # hero walk/run is 7.0 by default, so the hero can e
 EVADE_SPEED = 8.0
 SWING_SECONDS = 2.0
 FIRST_SWING_SECONDS = 0.5
+REVIVE_GRACE_SECONDS = 5.0  # no proximity aggro right after a revive (attacking still pulls)
 log = logging.getLogger(__name__)
 
 
@@ -41,6 +42,8 @@ class CreatureAI:
         self.timer = None
         self.hero_dead = False
         self.hero_in_combat = False
+        self.death_pos = None
+        self.grace_until = 0.0
 
     @property
     def enabled(self):
@@ -112,7 +115,8 @@ class CreatureAI:
                 continue
             state = mob.get('ai')
             if state is None:
-                if not self.hero_dead and math.dist(hero_pos, mob['pos']) <= AGGRO_RADIUS:
+                if (not self.hero_dead and now >= self.grace_until
+                        and math.dist(hero_pos, mob['pos']) <= AGGRO_RADIUS):
                     self.aggro(guid)
                     state = mob.get('ai')
                 else:
@@ -165,6 +169,7 @@ class CreatureAI:
     def hero_died(self, killer=0):
         self.hero_dead = True
         self.hero_in_combat = False
+        self.death_pos = self.s.hero_pos
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(self.hero(), self.s.hero_pos))
         for guid, mob in self.g.creatures.items():
             if mob.get('ai') == 'chase':
@@ -172,6 +177,12 @@ class CreatureAI:
         log.info('%s hero died (killer %#x)', self.s.peer, killer)
 
     def respawn_point(self):
+        """Nearest map_graveyard row on this map to where the hero died, else the start point."""
+        near = self.death_pos or self.s.hero_pos
+        graves = [g for g in self.g.graveyards if g['map'] == self.s.map_id]
+        if graves:
+            g = min(graves, key=lambda g: math.dist(near, (g['x'], g['y'], g['z'])))
+            return (g['x'], g['y'], g['z'])
         cfg = self.s.cfg
         if self.s.map_id == cfg.spawn_map_id:
             return (cfg.spawn_x, cfg.spawn_y, cfg.spawn_z)
@@ -186,6 +197,7 @@ class CreatureAI:
         max_res = fields.get(ch.F_MAX_RESOURCE, 0)
         pos = self.respawn_point()
         self.hero_dead = False
+        self.grace_until = time.monotonic() + REVIVE_GRACE_SECONDS
         self.s.hero_pos = pos
         fields.update({ch.F_HP: max_hp, ch.F_RESOURCE: max_res})
         self.s.send(wire.PLAYER_REVIVE, wire.build_player_revive(

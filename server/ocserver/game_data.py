@@ -41,7 +41,12 @@ def build_game_data(assets):
     # quest content tops out at level 70, as do item required levels ([C] col16,
     # _GetReqLevelString @0x100342b50; 908 items need 70, one outlier needs 100).
     level_cap = max(r['5'] for r in table('quests'))
+    # [I data semantics] map_graveyard col1..3 xyz, col6 map: graveyard 2 is exactly the
+    # High Forest start point (-298.67, 8.01, 24.21) and map-9 rows sit beside map-9 spawns.
+    graveyards = [dict(id=r['id'], map=r['6'], x=r['1'], y=r['2'], z=r['3'])
+                  for r in table('map_graveyard')]
     return dict(spells=spells, creatures=creatures, spawns=spawns, level_cap=level_cap,
+                graveyards=graveyards,
                 class_skillsets={str(r['id']): [r['3'], r['4'], r['5']] for r in table('character_class')})
 
 

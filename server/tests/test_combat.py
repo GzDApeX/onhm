@@ -160,6 +160,36 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x501)                                     # alive: ignored
         self.assertEqual(await self.frames(), [])
 
+    async def test_revive_at_nearest_graveyard_with_aggro_grace(self):
+        import ocserver.combat as combat
+        guid = await self.asyncSetUpGame(2)
+        x, y, z = self.session.hero_pos
+        m = self.session.map_id
+        self.game.graveyards = [dict(id=1, map=m, x=x + 500, y=y, z=z),
+                                dict(id=2, map=m, x=x + 1, y=y, z=z),      # nearest on this map
+                                dict(id=3, map=m + 1, x=x, y=y, z=z)]      # other map: ignored
+        self.ai.tick()
+        await self.frames()
+        self.session.hero_fields[character.F_HP] = 3
+        self.game.creatures[guid]['next_swing'] = 0
+        self.ai.tick()
+        await self.frames()
+        self.assertTrue(self.ai.hero_dead)
+        self.session.hero_pos = (x + 900, y, z)               # client drift while dead: use death spot
+        self.send(0x501)
+        ops = await self.frames()
+        for got, want in zip(struct.unpack_from('<fff', ops[0][1], 8), (x + 1, y, z)):
+            self.assertAlmostEqual(got, want, places=3)
+        # The killer walked home next to the graveyard; the revived hero gets a grace window.
+        self.game.creatures[guid]['ai'] = None
+        self.game.creatures[guid]['pos'] = (x + 2, y, z)
+        self.ai.tick()
+        self.assertNotIn(0x13a, [op for op, _ in await self.frames()])
+        self.ai.grace_until = 0                               # grace over: proximity aggro again
+        self.ai.tick()
+        self.assertIn(0x13a, [op for op, _ in await self.frames()])
+        self.assertGreater(combat.REVIVE_GRACE_SECONDS, 0)
+
     async def test_timer_ticks_and_close_cancels(self):
         await self.asyncSetUpGame(30)
         self.ai.start()
