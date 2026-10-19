@@ -292,6 +292,27 @@ class GMCommands:
         self.s.selected_row = self.s.db.get_character(self.s.selected_guid)
         self.reply(f"Profession skill saved: {value}.", t)
 
+    def cmd_talents(self, args, t):
+        """.talents - learned talents and unspent points (learn them in the Talent window)"""
+        if args:
+            raise ValueError
+        g = self._gameplay()
+        if not g.book:
+            raise ValueError('Talents need skills.json (spell_data.py).')
+        for line in g.talents.describe() or ['No talents learned.']:
+            self.reply(line, t)
+        self.reply(f"Unspent talent points: {g.talents.unspent()}", t)
+
+    def cmd_talentreset(self, args, t):
+        """.talentreset - forget all talents and refund the points"""
+        if args:
+            raise ValueError
+        g = self._gameplay()
+        if not g.book:
+            raise ValueError('Talents need skills.json (spell_data.py).')
+        g.talents.reset()
+        self.reply(f"Talents reset; {g.talents.unspent()} points to spend.", t)
+
     def cmd_gear(self, args, t):
         """.gear - list equipped items"""
         if args:
@@ -344,6 +365,9 @@ class GMCommands:
         if new != old and self.s.world_ready:
             # [I] hero_stats.py: max HP/resource and attributes follow the level; a level-up refills.
             self.s.refresh_hero_stats(refill=new > old)
+            gameplay = getattr(self.s, 'gameplay', None)
+            if gameplay:
+                gameplay.on_level_changed()
         return old
 
     def cmd_levelup(self, args, t):

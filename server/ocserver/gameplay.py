@@ -12,12 +12,16 @@ import math
 import logging
 import re
 import time
+from pathlib import Path
 
 from . import progression
 from .npcs import Npcs
 from .combat import CreatureAI
 from .loot import Corpses
 from .quests import Quests
+from .spellcast import SpellCaster
+from .spells import AUTO_ATTACK, SpellBook
+from .talents import Talents
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -36,6 +40,17 @@ DUMMY_REFILL_SECONDS = 3.0
 # [C data] creature_proto col 7 HP reaches 500000 (dummy 4275); keep a sanity cap above that.
 MAX_CREATURE_HP = 10_000_000
 log = logging.getLogger(__name__)
+
+
+def load_spell_book(server, raw_spells):
+    """skills.json beside gameplay.json (spell_data.py), cached on the server. Without it the
+    class kits fall back to the legacy STARTERS prototype."""
+    book = getattr(server, 'spell_book', None)
+    if book is None:
+        cfg = getattr(server, 'cfg', None)
+        path = Path(cfg.gameplay_data_path).with_name('skills.json') if cfg else Path('missing')
+        book = server.spell_book = SpellBook.load(path, raw_spells)
+    return book
 
 
 class Gameplay:
@@ -61,6 +76,9 @@ class Gameplay:
         self.combat = CreatureAI(self)
         self.corpses = Corpses(self)
         self.quests = Quests(self)
+        self.book = load_spell_book(session.server, self.spells)
+        self.talents = Talents(self)
+        self.caster = SpellCaster(self)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -77,22 +95,59 @@ class Gameplay:
         self.combat.reset()
         self.corpses.reset()
         self.quests.reset()
+        self.caster.reset()
 
     def close(self):
         self.reset()
         self.closed = True
 
+    def kit(self):
+        """[I] Spells the hero knows now: the class kit for its level and talents (spells.py)."""
+        klass = self.s.selected_row['class']
+        level = self.s.hero_fields.get(ch.F_LEVEL, self.s.selected_row['level'])
+        return self.book.kit(klass, level, self.talents.taught_spell_talents())
+
+    def kit_order(self):
+        """Kit spells in the class's line order (default action bar)."""
+        lines = self.book.classes.get(self.s.selected_row['class'], {}).get('lines', ())
+        return [r for line in lines for r in line['ranks'] if r in self.known]
+
+    def refresh_kit(self):
+        """Level or talent change: teach new ranks/lines (0x0257, which also swaps lower ranks
+        on the action bar) and forget what left the kit (0x0258)."""
+        if not self.book or not self.s.world_ready:
+            return
+        new = self.kit()
+        for entry in sorted(new - self.known):
+            self.s.send(0x0257, spell.build_spell_learn(entry))
+        for entry in sorted(self.known - new):
+            self.s.send(0x0258, spell.build_spell_forget(entry))
+        self.known = new
+
     def prepare(self):
         guid, klass = self.s.selected_guid, self.s.selected_row['class']
         self.s.db.learn_spell(guid, 5)
-        for entry in STARTERS.get(klass, ()):
-            if entry in self.spells:
-                self.s.db.learn_spell(guid, entry, klass)
-        self.known = set(self.s.db.character_spells(guid, klass)) & set(self.spells) & SUPPORTED
         items = {r['entry_id'] for r in self.s.db.list_items(guid)}
-        actions = {slot: value for slot, value in self.s.db.character_actions(guid).items()
+        saved = self.s.db.character_actions(guid)
+        if self.book:
+            self.talents.load()
+            self.known = self.kit()
+            # Bars saved with the older 5000-series kit: same-named spells of the live kit.
+            for slot, (entry, kind, extra) in list(saved.items()):
+                if kind == 0 and entry and entry not in self.known:
+                    mapped = self.book.same_name_in_kit(entry, self.known)
+                    if mapped:
+                        saved[slot] = (mapped, kind, extra)
+                        self.s.db.set_character_action(guid, slot, mapped, kind, extra)
+            defaults = [AUTO_ATTACK] + [e for e in self.kit_order() if e != AUTO_ATTACK]
+        else:
+            for entry in STARTERS.get(klass, ()):
+                if entry in self.spells:
+                    self.s.db.learn_spell(guid, entry, klass)
+            self.known = set(self.s.db.character_spells(guid, klass)) & set(self.spells) & SUPPORTED
+            defaults = [5] + [entry for entry in STARTERS.get(klass, ()) if entry in self.known]
+        actions = {slot: value for slot, value in saved.items()
                    if value[0] == 0 or (value[0] in self.known if value[1] == 0 else value[0] in items)}
-        defaults = [5] + [entry for entry in STARTERS.get(klass, ()) if entry in self.known]
         for slot, entry in enumerate(defaults[:6]):
             if slot not in actions:
                 actions[slot] = (entry, 0, 0)
@@ -102,8 +157,12 @@ class Gameplay:
         items = {r['entry_id'] for r in self.s.db.list_items(guid)}
         actions = {slot: value for slot, value in actions.items()
                    if value[0] == 0 or (value[0] in self.known if value[1] == 0 else value[0] in items)}
-        return spell.build_spell_init(sorted(self.known), actions=actions,
-                                      skillsets=self.skillsets.get(str(klass), (0, 0, 0)))
+        skillsets = self.skillsets.get(str(klass), (0, 0, 0))
+        if self.book:
+            return spell.build_spell_init(sorted(self.known), actions=actions, skillsets=skillsets,
+                                          used=self.talents.used_by_skillset(skillsets),
+                                          talents=self.talents.learned)
+        return spell.build_spell_init(sorted(self.known), actions=actions, skillsets=skillsets)
 
     def set_action(self, slot, entry, kind, extra):
         if not 0 <= slot < 42 or kind not in (0, 1) or not 0 <= extra <= 0xffff:
@@ -123,6 +182,9 @@ class Gameplay:
         self.quests.on_enter()
         self.refresh()
         self.combat.start()
+        if self.book:
+            self.caster.start()
+            self.talents.send_points()
 
     def refresh(self):
         if self.closed or not self.s.world_ready:
@@ -240,6 +302,7 @@ class Gameplay:
         self.s.send(0x00a1, world.build_get_exp(amount, level_up=bool(gained)))
         if gained:
             self.s.refresh_hero_stats(refill=True)
+            self.on_level_changed()
             self.quests.refresh_givers()     # low-level quest icons may turn available
         log.info('%s %s: +%d XP -> level %d, %d/%d', self.s.peer, reason,
                  amount, new_level, xp, values[ch.F_REQUIRED_XP])
@@ -249,7 +312,15 @@ class Gameplay:
         self.s.send(0x0251, spell.build_spell_failed(ch.wire_guid(self.s.selected_guid), entry, code))
         return False
 
+    def on_level_changed(self):
+        """New ranks and talent points for the hero's new level."""
+        if self.book:
+            self.refresh_kit()
+            self.talents.send_points()
+
     def cast(self, entry, target):
+        if self.book:
+            return self.caster.cast(entry, target)
         if self.combat.hero_dead:
             return False
         if entry not in self.known or entry not in SUPPORTED:
@@ -310,7 +381,18 @@ class Gameplay:
             complete()
         return True
 
-    def hit(self, entry, target, amount):
+    def heal_hero(self, entry, amount, crit=False):
+        """Heal the hero and show the green number (0x0256 DAMAGE_HEAL; [U] crit heal code)."""
+        if self.closed or not self.s.world_ready or self.combat.hero_dead:
+            return
+        hero = ch.wire_guid(self.s.selected_guid)
+        before = self.s.hero_fields.get(ch.F_HP, 100)
+        value = min(self.s.hero_fields.get(ch.F_MAX_HP, 100), before + amount)
+        self.s.gm.set_fields({ch.F_HP: value})
+        self.s.send(0x0256, spell.build_spell_damage_log(hero, hero, entry, spell.DAMAGE_HEAL,
+                                                         value - before, hero))
+
+    def hit(self, entry, target, amount, result=spell.DAMAGE_HIT):
         mob = self.creatures.get(target)
         if self.closed or not self.s.world_ready or mob is None:
             return
@@ -323,7 +405,7 @@ class Gameplay:
         self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
         # Floating damage number (HandleSpellDamageLog); the hero is the source.
         self.s.send(0x0256, spell.build_spell_damage_log(
-            hero, target, entry, spell.DAMAGE_HIT, before - mob['hp'], hero))
+            hero, target, entry, result, before - mob['hp'], hero))
         if dummy and mob['hp'] == 1 and not mob.get('refilling'):
             mob['refilling'] = True
             self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)

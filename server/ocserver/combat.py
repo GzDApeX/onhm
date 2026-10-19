@@ -113,6 +113,11 @@ class CreatureAI:
         for guid, mob in list(self.g.creatures.items()):
             if guid not in self.g.creatures or self.g.is_dummy(mob):
                 continue
+            if mob.get('cc_until', 0) > now:       # [I] stunned / asleep (spellcast.py)
+                if mob.get('moving'):
+                    mob['moving'] = False
+                    self._stop(guid, mob)
+                continue
             state = mob.get('ai')
             if state is None:
                 if (not self.hero_dead and now >= self.grace_until

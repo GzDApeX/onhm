@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm, hero_stats, loot, menu_replies, npcs, progression, quests
+from . import gm, hero_stats, loot, menu_replies, npcs, progression, quests, talents
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -102,6 +102,7 @@ class WorldSession:
         self.handlers.update(npcs.handlers(self))
         self.handlers.update(loot.handlers(self))
         self.handlers.update(quests.handlers(self))
+        self.handlers.update(talents.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
