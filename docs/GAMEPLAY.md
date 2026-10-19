@@ -110,8 +110,21 @@ on login; freed bag slots are reused.
 
 The skills/world part is an **experimental local prototype**:
 
-- Login grants three real rank-one class spells plus basic attack. Spell books
-  are saved per character/class. The six primary and 36 shortcut slots can now
+- **Class spell kits and talents** (`spells.py`, `spellcast.py`, `talents.py`, data from
+  `spell_data.py` -> `skills.json` beside gameplay.json). SpellInit carries the class kit: every
+  line of the class's two talent trees that no talent teaches, at the highest rank for the
+  hero's level ([I] rank r of n arrives at level 1 + (r-1)*69/(n-1)), plus Auto Attack; a line
+  taught by a talent joins once that talent is learned (Warrior at 70 with all points spent:
+  13 spells). Casts use spell_new and spell_effect data: cast time, cooldown and global
+  cooldown (0x024F), cost, range, missile speed, damage/heal rolls, weapon and attack-power
+  effects, area/chain targets, auras (0x02B6/0x02B8) with periodic ticks, stuns (creature AI
+  pauses) and talent modifiers. Crits x1.5 from the hero's crit chance; no misses, resists or
+  armour [I]. Talents: the client's Talent window (0x0293 -> 0x0294), one point per level from
+  10 (field 65), tier/prerequisite rules from spell_talent; `.talents` lists them,
+  `.talentreset` refunds (the client has no reset button). Level-ups teach new ranks (0x0257).
+  Without skills.json the older three-starter prototype below is used.
+- Login grants three real rank-one class spells plus basic attack (legacy prototype, without
+  skills.json). Spell books are saved per character/class. The six primary and 36 shortcut slots can now
   carry spells/items, and native drag/drop bar edits persist.
 - `.skills` lists supported spells. Select a creature and tap a skill, or use
   `.cast <id> [creature guid]`. Basic attack currently performs one hit per native
@@ -185,14 +198,36 @@ The skills/world part is an **experimental local prototype**:
   (m_values +0x110) to the profession type (0x17 foundry, 0x18 garment, 0x19 leather), which
   BusinessSkillData::BusinessSkillLearnState @0x1001e59c8 compares with the type of the spell a
   handbook requires (handbook col 19, e.g. Bronze Boots needs 1394). Field 77 (+0x134, skill vs
-  the item's required skill) starts at 0 [I] and nothing raises it yet (no crafting); set it with
+  the item's required skill) starts at 0 [I], rises by crafting (below) and can be set with
   `.profskill <n>` (saved, re-sent on login with field 68). A handbook's required skill is items
   col 111 (Bronze Boots 200, Bronze Longsword 350); the card prints it as "Primary Foundry 20",
   apparently /10 [I]. Checked in game: at 300 the Bronze Boots card shows BUY and buying works.
   Most of Lonlken's other handbooks also need a hero level (col 103: 30..88). Learned
   profession spells are re-sent on login.
-  [I policy] one profession per hero; gathering is not modelled, so get materials with `.spawn`;
-  vendor handbooks (recipes) still need item use, which is not implemented.
+  [I policy] one profession per hero; gathering is not modelled, so get materials with `.spawn`.
+- Handbooks and crafting (`server/ocserver/crafting.py`, data in the `handbooks` and `recipes`
+  sections of quests.json). Using an item from the bag sends [C] C2S **0x031B**
+  (CGameSession::SendUseItem @0x10004b568, from Hero::UseItem @0x100113354 via
+  DlgItemInfo::SendUseItemRequest @0x100246238): `i32 slot, u64 item guid, SpellCastTarget`
+  (SpellCastTarget::Write @0x1000f9cb8: `u32 mask, u64 guid, f32 x, y, z`). A handbook (items col
+  58 use spell with Learn Spell effects, e.g. 5590 -> 1310 -> effect 1659 -> recipe 1231 "Bronze
+  boot") is used if [I] the hero knows its profession spell (col 19) with the required skill
+  (col 111) and the recipe is new: 0x009C/0x031C removes the handbook, 0x0257 teaches the recipe
+  (saved). No reply to 0x031B is known; a refusal is only logged.
+  Crafting is a spell cast [C]: DlgBusinessSkills' make button (ProductsGroup::onClicked
+  @0x1001dfb74) calls Hero::CastSpell @0x10010f0bc with the recipe spell -> C2S 0x0247. The server
+  answers 0x024A SpellStart (cast time spell_new col 16, 3 s for Bronze Boots), then takes the
+  reagents, sends the product (0x0094) and 0x024B SpellGo, which reaches
+  DlgBusinessSkills::onSpellSuccess @0x1001e551c through HandleSpellGo @0x10006a67c (success sound,
+  list and level refresh). Failures send 0x0251 (-> onSpellFailed @0x1001e547c) with [I] code
+  0x8005. Recipes are spell_creation rows [C] (BusinessSkillData::addItem @0x1001e0990 reads the
+  spell's creation record: six reagent (entry, count) pairs, cols 1..12, product col 23; col 43 is
+  the handbook, read by ProductsGroup::_updateMakeDetailText @0x1001de958). Bronze Boots 1231:
+  4 Bronze Mineral 5192 + 2 x 5426 -> 5371. [I data] col 24 product count; cols 25 (10000), 41,
+  42 are [U] and unused (crafts always succeed).
+  Skill [I policy]: +10 (one point as the card shows it) per craft while field 77 is below the
+  recipe's required skill + 200; [C] _updateMakeDetailText switches to its "no gain" text at that
+  difference ([I] that the value it compares is col 111).
   Try it: `.tele Edgar` (Sheriff Edgar 745 near the Fallen Leaf Tavern, High Forest map 1),
   accept "Wolves!" (quest 6), kill 5 Prairie Wolves (756, around (80, 8, -25)), return:
   74 XP, 240 money, Fading Scholar's Gloves and Dust-Covered Boots. Alex (732, at (24, 3, 4))

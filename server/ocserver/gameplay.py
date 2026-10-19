@@ -4,7 +4,7 @@
 cast timing from spell_new col16, nearby English-name wildlife selection
 (NPC templates excluded by data, npcs.py),
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py). No profession. Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
+Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py). Recipe casts craft (crafting.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -22,6 +22,7 @@ from .quests import Quests
 from .spellcast import SpellCaster
 from .spells import AUTO_ATTACK, SpellBook
 from .talents import Talents
+from .crafting import Crafting
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -79,6 +80,7 @@ class Gameplay:
         self.book = load_spell_book(session.server, self.spells)
         self.talents = Talents(self)
         self.caster = SpellCaster(self)
+        self.crafting = Crafting(self)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -96,6 +98,7 @@ class Gameplay:
         self.corpses.reset()
         self.quests.reset()
         self.caster.reset()
+        self.crafting.reset()
 
     def close(self):
         self.reset()
@@ -319,10 +322,12 @@ class Gameplay:
             self.talents.send_points()
 
     def cast(self, entry, target):
-        if self.book:
-            return self.caster.cast(entry, target)
         if self.combat.hero_dead:
             return False
+        if entry in self.crafting.recipes:
+            return self.crafting.cast(entry)          # recipes: crafting.py
+        if self.book:
+            return self.caster.cast(entry, target)
         if entry not in self.known or entry not in SUPPORTED:
             return self.fail(entry, 0x8005)  # [C] CanCast: unknown spell
         if self.casting or time.monotonic() < self.ready_at:

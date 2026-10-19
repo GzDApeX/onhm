@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, profession skill + handbook buy checked in game (see below).
+Last update: 2026-10-19, merged `skills-talents` (class spell kits, data-driven casting, talents).
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -18,17 +18,24 @@ Primary Foundry 20": the skill (field 77) was never sent. It is now saved (`prof
 column) and re-sent on login; nothing raises it yet (no crafting), so `.profskill <n>` sets it.
 Required skill = items col 111 (Bronze Boots 200, shown on the card as "20"). At `.profskill 300`
 XPTest bought Handbook: Bronze Boots (5590) from Lonlken for 1 silver. Other handbooks also
-need hero level 30+ (col 103). Using a bought handbook (item use -> learn recipe) is not built.
+need hero level 30+ (col 103).
+**Handbook use + crafting (merged 2026-10-19, `crafting.py`, tests in `test_crafting.py`):** using
+a handbook from the bag (C2S 0x031B) teaches its recipe (0x0257, saved) and removes it; making an
+item in DlgBusinessSkills is a recipe spell cast (0x0247 -> 0x024A, reagents out, product 0x0094,
+0x024B SpellGo) and raises field 77 by 10 [I] while below required skill + 200. Recipes come from
+the client's spell_creation table (Bronze Boots 1231: 4 Bronze Mineral 5192 + 2 x 5426 -> 5371).
+In-game check as XPTest: see the line below.
+**Class spells + talents (merged 2026-10-19, see docs/GAMEPLAY.md):** SpellInit sends the class
+kit from skills.json; casts run from spell data (cooldowns, costs, AoE, auras, talent modifiers);
+the Talent window learns talents. Tests: `test_spells.py`. Smoke-tested headless on the real data
+(all 4 classes, level 70, every talent spent, every kit spell cast: no errors). **Not yet checked
+in the real client:** the spell book/bar showing the new kit, cooldown swirls, aura icons, the
+Talent window (points, learning, the taught spell appearing). Saved bars holding the old 5000-series
+starters are remapped to same-named kit spells on login.
 Quest UI (offer, accept and turn-in dialogs) in the real client is also unchecked.
 
 ## In flight
-- Branch `skills-talents` (pushed; worktree `../woc-skills`): **unfinished WIP** (46bf247). The session
-  stopped mid-task. New modules `spell_data.py`, `spellcast.py`, `spells.py`, `talents.py`, a
-  `data/catalog/skills.json` and edits to `db.py`/`protocol/spell.py`, about 880 lines. Not wired into
-  session.py/gameplay.py and no tests yet; the existing tests pass. Brief: class spell kits from spell_new
-  (cast time/instant/projectile, damage/heal, mana, cooldowns, AoE) and talents (learn/reset,
-  points per level, sent at login), with exact-byte tests.
-  Next: read those modules, wire them in, add tests, merge, deploy, check in game, update this file.
+None.
 
 ## Next ideas (not started)
 Groups/dungeons (the groundwork for bots), creature respawns and roaming, gear stats and
