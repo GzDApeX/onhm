@@ -12,7 +12,8 @@ def build_game_data(assets):
         return parse_ftable(read_gbmp_zip_entry(root / 'tables.bin', 'tables/' + name + '.tbl'))[1]
     names = {r['id']: r['1'] for r in table('String_Creature_en')}
     appearances = {r['id']: r for r in table('creature_appearance')}
-    displays = {r['id'] for r in table('creaturedisplayinfo')}
+    displays = {r['id']: r for r in table('creaturedisplayinfo')}
+    models = {r['id']: r['2'] for r in table('creaturemodeldata')}
     spell_names = {r['id']: r['1'] for r in table('String_Spell_en')}
     visuals = {r['id'] for r in table('c_spellvisual')}
     creatures = []
@@ -26,8 +27,14 @@ def build_game_data(assets):
         if not display:
             continue
         name_id = appearance['1'] if appearance['1'] in names else 0
-        creatures.append(dict(id=row['id'], name=names.get(name_id, ''), name_id=name_id,
-                              display_id=display, raw=row))
+        creature = dict(id=row['id'], name=names.get(name_id, ''), name_id=name_id,
+                        display_id=display, raw=row)
+        # [I data] creaturedisplayinfo col 1 -> creaturemodeldata col 2 model path. 50 templates use
+        # dungeon/empty_model01 (an empty model): script helpers such as "#play sound", "lava_fog",
+        # "lighter#1" and the "Flower Watcher" triggers, never meant to be seen or fought.
+        if 'empty_model' in models.get(displays[display]['1'], ''):
+            creature['invisible'] = True
+        creatures.append(creature)
     spells = [dict(id=r['id'], name=spell_names.get(r['5'], r['3']),
                    visual_id=r['26'] if r['26'] in visuals else 0, raw=r)
               for r in table('spell_new')]

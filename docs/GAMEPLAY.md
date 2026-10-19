@@ -134,9 +134,12 @@ The skills/world part is an **experimental local prototype**:
   snowmen and event bosses). The client never reads the festival table ([C] GetTable<Festival>
   @0x100b2eba0 has no code callers), so [I policy] they spawn (wildlife and NPCs alike) only for
   festival ids listed in config `active_festivals` (default none). gameplay.active_spawns.
-- Nearby wildlife is streamed from the shipped creature_spawns data at its native
-  map positions. English creature-name matching selects wildlife for this first
-  pass; this is [I] server policy, not verified faction/quest classification.
+- Nearby creatures are streamed from the shipped creature_spawns data at their native
+  map positions. creature_proto col 6 [I data] is the reaction: 0 aggressive, 1 friendly
+  (spawned as an ambient NPC, team 0), 2 passive (attackable, only fights back once hit:
+  rabbits, Goblin Miner, Prairie Wolf). GM/test/script templates ("Elf Test",
+  "cast_born_skill_npc", "...Judgement...", "#play sound", empty-model triggers) never spawn
+  (gameplay.is_script_template). Details and evidence: docs/WORLD_AUDIT.md.
   Default visibility radius is 120, with at most 12 creatures per session.
 - `.enemies` lists spawned creatures. `.mobs <name>` searches all extracted
   creature templates; `.mob <id>` places one five units beside your current hero.
@@ -164,7 +167,8 @@ The skills/world part is an **experimental local prototype**:
   a quest [I data]. They spawn at their shipped positions with team 0 (the hero's team, so the
   client will not attack them) and their col 11 flags, nearest first, within the same radius,
   at most `gameplay_max_npcs` (64; up to 122 NPC spawns lie within 120 units of each other).
-  Wildlife names are never spawned as hostiles when the template is an NPC.
+  Friendly templates without flags (col 6 = 1: guards, monks, horses; 683 templates, 873 more
+  spawns) spawn as ambient NPCs; interactive NPCs take the slots first and evict ambient ones.
 - Talking: tap -> 0x0516 GossipHello -> 0x0517 (npc guid, col 56 String_Menu id). Options send
   0x0518 (guid, link, kind 1, current menu); [I] the next menu is current + link (true of every
   multi-option menu). Back (0x0519) re-shows the first text. Gossip scripts (teleports, kind 2)

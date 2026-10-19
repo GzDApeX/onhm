@@ -4,7 +4,10 @@ Wire layouts and client addresses are in protocol/npc.py and protocol/creature.p
 Classification [I data]: a creature template is an NPC when creature_proto col 11 (the
 interaction flag word the client reads at creature+0x630) is non-zero, col 56 (its String_Menu
 gossip text) is non-zero, or it starts/finishes a quest (creature_quest_starter/_finisher).
-NPCs are sent with team 0, the hero's team, so the client cannot attack them.
+NPCs are sent with team 0, the hero's team, so the client cannot attack them. Templates whose
+creature_proto col 6 reaction is 1 (friendly: guards, monks, horses, sailors without flags) are
+ambient NPCs: spawned the same way, but interactive NPCs (flags, gossip or quests) take the
+gameplay_max_npcs slots first [I policy]; town centres hold up to 94 NPC spawns within 120 units.
 [I policy] Gossip links: link_menu=N leads to String_Menu id (current + N), which matches every
 multi-option menu in String_Menu_en (guild Q&A 87 -> 88/89/90, travel 41 -> 42/43); "back" and
 the NPC's first hello show its col 56 text. Gossip scripts (teleports) are not implemented.
@@ -40,9 +43,14 @@ def load_npc_data(server):
     return data
 
 
-def is_npc(template, quest_npcs=frozenset()):
+def is_interactive(template, quest_npcs=frozenset()):
     raw = template.get('raw', {})
     return bool(int(raw.get('11', 0)) or int(raw.get('56', 0)) or template['id'] in quest_npcs)
+
+
+def is_npc(template, quest_npcs=frozenset()):
+    """Interactive NPCs plus friendly (col 6 == 1) ambient ones; see gameplay.reaction."""
+    return is_interactive(template, quest_npcs) or int(template.get('raw', {}).get('6', 0) or 0) == 1
 
 
 class Npcs:
@@ -55,6 +63,8 @@ class Npcs:
         self.templates = {r['id']: r for r in data['creatures']
                           if is_npc(r, self.quest_npcs)}
         self.spawns = [r for r in data['spawns'] if r['entry'] in self.templates]
+        self.interactive = frozenset(e for e, r in self.templates.items()
+                                     if is_interactive(r, self.quest_npcs))
         self.visible = {}
 
     def is_npc_template(self, template):
@@ -78,10 +88,17 @@ class Npcs:
             point = (row['x'], row['y'], row['z'])
             distance = math.dist(pos, point)
             if distance <= radius and guid not in self.visible:
-                nearest.append((distance, row['id'], guid, row['entry'], point))
-        for _, _, guid, entry, point in sorted(nearest):
+                ambient = row['entry'] not in self.interactive
+                nearest.append((ambient, distance, row['id'], guid, row['entry'], point))
+        for ambient, _, _, guid, entry, point in sorted(nearest):
             if len(self.visible) >= self.s.cfg.gameplay_max_npcs:
-                break
+                # An interactive NPC coming into range replaces the farthest ambient one.
+                far = max(((math.dist(pos, n['pos']), g) for g, n in self.visible.items()
+                           if n['entry'] not in self.interactive), default=None)
+                if ambient or far is None:
+                    break
+                self.s.send(0x009c, build_object_remove(far[1]))
+                del self.visible[far[1]]
             self.spawn(entry, point, guid)
 
     def spawn(self, entry, pos, guid):

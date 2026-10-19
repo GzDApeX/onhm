@@ -34,7 +34,18 @@ from .protocol.item import build_object_remove
 STARTERS = {1: (5233, 5235, 5238), 2: (5000, 5002, 5012), 3: (5692, 5695, 5706), 4: (5460, 5463, 5470)}
 SUPPORTED = {5, *(entry for entries in STARTERS.values() for entry in entries)}
 HEALS = {5470}
-WILDLIFE = re.compile(r'wolf|boar|bear|spider|snake|scorpion|crocodile|tiger|lion|crawler', re.I)
+# [I data] creature_proto col 6 is the creature's reaction to heroes: 0 aggressive (Black Wolf,
+# Stone Hand Bandit, Goblin Archer, Lake Crocodile), 1 friendly (every flagged NPC, guards, monks,
+# horses, sailors), 2 passive until hit (rabbits, frogs, Surly Chicken, Goblin Miner, Timber
+# Wolf, dummies). Hostile spawns used to be picked by English name (wolf|boar|...), which left
+# 10k+ shipped rows (goblins, bandits, "Weaver" spiders, undead) unspawned and spawned friendly
+# "Tamed Wolf"/"Captured Boar" as enemies. See docs/WORLD_AUDIT.md.
+AGGRESSIVE, FRIENDLY, PASSIVE = 0, 1, 2
+# [I data] GM/test/script templates: "Elf Test", "cast_born_skill_npc", "Create BOSS Judgement Jail",
+# "*Niger_triger", "#play sound"; lower-case identifiers ("lava_fog", "nianbeast") are internal
+# names that never got an English name. Dummies keep their "Dummy_Phy" names and still spawn.
+SCRIPT_NAME = re.compile(r'^[#*]|\btest\b|test_|_test|judg(e)?ment|tri?gger', re.I)
+INTERNAL_NAME = re.compile(r'^[a-z0-9_#]+$')
 # [I policy] Training dummies (13 templates, 44 shipped spawns) spawn like wildlife, and refill
 # to full HP instead of dying so they can be hit indefinitely. They stay at 0 for a moment first:
 # the target bar (DlgHUD::Update @0x10022fd74, frame from fields 7/8) only redraws per frame, so
@@ -83,9 +94,28 @@ def festival(template):
     return int((template.get('raw') or {}).get('64') or 0)
 
 
+def reaction(template):
+    """creature_proto col 6 (AGGRESSIVE / FRIENDLY / PASSIVE); missing reads as aggressive."""
+    return int((template.get('raw') or {}).get('6') or 0)
+
+
+def is_script_template(template):
+    """GM/test/trigger templates that the shipped spawn table still places (see SCRIPT_NAME), and
+    invisible (empty-model) helpers without NPC flags. Flagged invisible NPCs stay (tower
+    switches on map 23 carry interaction flags)."""
+    name = (template.get('name') or '').strip()
+    if DUMMY.search(name):
+        return False
+    if SCRIPT_NAME.search(name) or INTERNAL_NAME.match(name):
+        return True
+    return bool(template.get('invisible') and not int((template.get('raw') or {}).get('11') or 0))
+
+
 def active_spawns(data, festivals):
-    """Spawn rows minus creatures of festivals that are not running (shared by wildlife and NPCs)."""
-    off = {t['id'] for t in data['creatures'] if festival(t) and festival(t) not in festivals}
+    """Spawn rows minus creatures of festivals that are not running and script/test templates
+    (shared by wildlife and NPCs)."""
+    off = {t['id'] for t in data['creatures']
+           if (festival(t) and festival(t) not in festivals) or is_script_template(t)}
     return [r for r in data['spawns'] if r['entry'] not in off]
 
 
@@ -240,8 +270,7 @@ class Gameplay:
         now = time.monotonic()
         for row in self.spawns:
             template = self.templates.get(row['entry'])
-            if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template) or not (
-                    WILDLIFE.search(template['name']) or DUMMY.search(template['name'])):
+            if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template):
                 continue
             guid = (0x40a << 32) | row['id']
             point = (row['x'], row['y'], row['z'])
@@ -327,7 +356,7 @@ class Gameplay:
         self.creatures[guid] = dict(entry=entry, name=template['name'], pos=pos, hp=hp, max_hp=hp, level=level,
                                     home=pos, wander=wander_radius(spawn),
                                     respawn=respawn_seconds(template) if spawn else 0.0,
-                                    spawned=spawn is not None)
+                                    spawned=spawn is not None, passive=reaction(template) == PASSIVE)
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)

@@ -10,7 +10,7 @@ import unittest
 from ocserver.config import Config
 from ocserver.db import Database
 from ocserver.gameserver import WorldServer
-from ocserver.npcs import is_npc
+from ocserver.npcs import is_interactive, is_npc
 from ocserver.protocol import character, npc
 from ocserver.protocol.creature import build_creature_create
 from ocserver.protocol.framing import C2SEncoder
@@ -21,6 +21,7 @@ from test_protocol import sample_logon
 DATA = Path(__file__).resolve().parents[1] / 'data/catalog'
 NPC = 0x40a00000063
 GUARD, MERCHANT, WOLF = 727, 1272, 7
+HORSE, BANDIT = 976, 861   # ambient friendly (col 6 = 1), aggressive without a wildlife name
 
 
 def fixture():
@@ -30,7 +31,9 @@ def fixture():
                 creatures=[creature(GUARD, 'Guard', **{'11': 1, '56': 87}),
                            creature(MERCHANT, 'Merchant1-10', **{'11': 0x14}),
                            creature(WOLF, 'Wolf'),
-                           creature(800, 'Old Huge Mountain Bear')],   # quest NPC, wildlife name
+                           creature(800, 'Old Huge Mountain Bear'),    # quest NPC, wildlife name
+                           creature(HORSE, 'Horse', **{'6': 1}),
+                           creature(BANDIT, 'Stone Hand Bandit', **{'6': 0})],
                 spawns=[], class_skillsets={})
 
 
@@ -81,6 +84,9 @@ class BuilderTests(unittest.TestCase):
         self.assertFalse(is_npc(creatures[WOLF]))
         self.assertFalse(is_npc(creatures[800]))
         self.assertTrue(is_npc(creatures[800], {800}))
+        self.assertTrue(is_npc(creatures[HORSE]))
+        self.assertFalse(is_interactive(creatures[HORSE]))
+        self.assertFalse(is_npc(creatures[BANDIT]))
 
 
 @unittest.skipUnless((DATA / 'npcs.json').exists(), 'extracted data absent')
@@ -91,8 +97,12 @@ class ShippedDataTests(unittest.TestCase):
         quest = set(extra['quest_npcs'])
         creatures = {r['id']: r for r in data['creatures']}
         npcs = {k for k, r in creatures.items() if is_npc(r, quest)}
-        self.assertEqual(len(npcs), 1414)
-        self.assertEqual(sum(1 for s in data['spawns'] if s['entry'] in npcs), 1836)
+        talk = {k for k, r in creatures.items() if is_interactive(r, quest)}
+        self.assertEqual((len(talk), len(npcs)), (1414, 2097))   # + 683 friendly ambient templates
+        self.assertEqual(sum(1 for s in data['spawns'] if s['entry'] in talk), 1836)
+        self.assertEqual(sum(1 for s in data['spawns'] if s['entry'] in npcs), 2709)
+        # [I data] col 6 = 1: town guards, horses and monks are friendly, "Tamed Wolf" too.
+        self.assertTrue(all(is_npc(creatures[e], quest) for e in (844, 976, 835, 1322, 872)))
         self.assertEqual(creatures[GUARD]['raw']['11'], 1)
         self.assertIn(creatures[GUARD]['raw']['56'], extra['gossip_menus'])
         self.assertTrue(creatures[MERCHANT]['raw']['11'] & npc.FLAG_VENDOR)
@@ -183,6 +193,36 @@ class NpcFlowTests(unittest.IsolatedAsyncioTestCase):
         self.game.refresh()
         await self.expect(0x94)
         self.assertEqual(set(self.game.npcs.visible), {guard})   # nearest first, within the limit
+
+    async def test_ambient_npcs_and_unnamed_hostiles(self):
+        x, y, z = self.session.hero_pos
+        m = self.session.map_id
+        horse, guard, bandit = ((0x40a << 32) | i for i in (0x70, 0x71, 0x72))
+        spawns = [dict(id=0x70, entry=HORSE, map=m, x=x + 1, y=y, z=z, facing=0),
+                  dict(id=0x71, entry=GUARD, map=m, x=x + 9, y=y, z=z, facing=0),
+                  dict(id=0x72, entry=BANDIT, map=m, x=x - 9, y=y, z=z, facing=0)]
+        self.game.spawns = spawns
+        self.game.npcs.spawns = [s for s in spawns if s['entry'] in self.game.npcs.templates]
+        self.game.refresh()
+        created = {}
+        for _ in range(3):
+            body = await self.expect(0x94)
+            created[struct.unpack_from('<Q', body)[0]] = body
+        team = lambda body: struct.unpack_from('<I', body, len(body) - 48)[0]
+        self.assertEqual({g: team(b) for g, b in created.items()}, {horse: 0, guard: 0, bandit: 1})
+        self.assertIn(bandit, self.game.creatures)         # spawned by reaction, not by name
+        self.assertEqual(set(self.game.npcs.visible), {horse, guard})
+        # At the NPC limit an interactive NPC takes an ambient one's slot, never the reverse.
+        self.session.cfg.gameplay_max_npcs = 1
+        self.game.npcs.reset()
+        self.game.npcs.visible[horse] = dict(entry=HORSE, pos=(x + 1, y, z), flags=0, menu=0)
+        self.game.npcs.refresh()
+        self.assertEqual(struct.unpack('<Q', await self.expect(0x9c))[0], horse)
+        await self.expect(0x94)
+        self.assertEqual(set(self.game.npcs.visible), {guard})
+        self.game.npcs.refresh()
+        self.send(0x15, struct.pack('<I', 9))
+        await self.expect(0x16)                              # the horse does not push back in
 
     async def test_gossip_hello_links_back_and_unknown(self):
         await self.spawn_all()

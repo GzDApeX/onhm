@@ -118,6 +118,14 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([op for op, _ in ops][:2], [0x13a, 0x142])
         self.assertEqual(ops[0][1], struct.pack('<QQ', wolf, self.hero))
 
+    async def test_passive_creatures_only_fight_back(self):
+        guid = await self.asyncSetUpGame(2)
+        self.game.creatures[guid]['passive'] = True       # creature_proto col 6 == 2
+        self.ai.tick()
+        self.assertIsNone(self.game.creatures[guid].get('ai'))
+        self.game.hit(5233, guid, 5)
+        self.assertEqual(self.game.creatures[guid].get('ai'), 'chase')
+
     async def test_leash_returns_home_and_refills(self):
         guid = await self.asyncSetUpGame(4)
         self.ai.tick()

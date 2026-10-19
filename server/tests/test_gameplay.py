@@ -469,10 +469,34 @@ class FestivalSpawnTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in active_spawns(data, set())], [1])
         self.assertEqual([r['id'] for r in active_spawns(data, {7})], [1, 3])
 
+    def test_script_and_test_templates_never_spawn(self):
+        from ocserver.gameplay import active_spawns, is_script_template
+        names = ['Prairie Wolf', 'Elf Test', 'cast_born_skill_npc', 'Create BOSS Judgement Jail',
+                 '*Niger_triger', '#play sound', 'Dummy_Phy', 'Flower Watcher', 'Ghost ']
+        creatures = [dict(id=i, name=n, raw={}) for i, n in enumerate(names, 1)]
+        creatures[7]['invisible'] = True                    # empty model, no flags
+        creatures[8].update(invisible=True, raw={'11': 0x800000})   # flagged: stays
+        data = dict(creatures=creatures, spawns=[dict(id=i, entry=i) for i in range(1, 10)])
+        self.assertEqual([r['id'] for r in active_spawns(data, set())], [1, 7, 9])
+
     def test_committed_data_marks_festival_creatures(self):
         from ocserver.gameplay import active_spawns, festival
         data = json.loads((Path(__file__).resolve().parents[1] / 'data/catalog/gameplay.json').read_text())
         templates = {t['id']: t for t in data['creatures']}
         self.assertEqual((festival(templates[4381]), festival(templates[756])), (1, 0))  # Winter Solstice / Prairie Wolf
         kept = active_spawns(data, set())
-        self.assertEqual(len(data['spawns']) - len(kept), 1587)
+        # 1587 festival rows + 251 script/test rows, 54 of them both (docs/WORLD_AUDIT.md).
+        self.assertEqual(len(data['spawns']) - len(kept), 1784)
+
+    def test_committed_data_reactions_and_script_templates(self):
+        from ocserver.gameplay import AGGRESSIVE, FRIENDLY, PASSIVE, is_script_template, reaction
+        data = json.loads((Path(__file__).resolve().parents[1] / 'data/catalog/gameplay.json').read_text())
+        t = {c['id']: c for c in data['creatures']}
+        # High Forest around the start town: Black Wolf, Stone Hand Bandit, Goblin Archer attack;
+        # rabbits, Goblin Miner and Prairie Wolf wait to be hit; guards and horses are friendly.
+        self.assertEqual({reaction(t[e]) for e in (2006, 861, 2009, 807)}, {AGGRESSIVE})
+        self.assertEqual({reaction(t[e]) for e in (788, 768, 756, 1585)}, {PASSIVE})
+        self.assertEqual({reaction(t[e]) for e in (844, 976, 727)}, {FRIENDLY})
+        scripted = {e for e, c in t.items() if is_script_template(c)}
+        self.assertTrue({951, 3644, 4341, 4708, 4919, 3199} <= scripted)
+        self.assertFalse({784, 1226, 2885, 2887, 756, 4566, 3957} & scripted)   # dummies, towers

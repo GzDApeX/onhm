@@ -157,7 +157,8 @@ class CreatureAI:
                 continue
             state = mob.get('ai')
             if state is None:
-                if (not self.hero_dead and now >= self.grace_until
+                # Passive creatures (creature_proto col 6 == 2) only fight back once hit.
+                if (not self.hero_dead and now >= self.grace_until and not mob.get('passive')
                         and math.dist(hero_pos, mob['pos']) <= AGGRO_RADIUS):
                     self.aggro(guid)
                     state = mob.get('ai')
