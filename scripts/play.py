@@ -22,6 +22,12 @@ Actions (run in order; after each, frames are printed until the server goes quie
   mails             list the mailbox; read:ID opens a letter, take:ID takes its money and every
                     attachment (what the client's buttons send), delmail:ID, return:ID.
                     ID may be 'last' (newest letter in the last list shown)
+  ah                tap an auctioneer (0x0806; the server answers 0x0811 when one is in range)
+  ahsell:ENTRY:START[:BUYOUT[:HOURS[:COUNT]]]  list the first bag stack of ENTRY (prices in
+                    copper, HOURS 12/24/48, COUNT 0 = whole stack)
+  ahbrowse[:PAGE]   browse everything; ahmine / ahbids list your auctions / your bids
+  ahbid:ID[:AMOUNT] bid (default: the minimum the client would offer); ahbuy:ID buys out;
+                    ahcancel:ID. ID may be 'last' (first row of the last list shown)
 Two players: run two play.py at once with different --account and character names, e.g. one
 with wait:20 while the other whispers.
 Output: one line per S2C frame (opcode, name, size) with a short decode for chat, item, spell
@@ -37,7 +43,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
-from ocserver.protocol import mail as mp, messages as msg  # noqa: E402
+from ocserver.protocol import auction as ap, mail as mp, messages as msg  # noqa: E402
 from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder  # noqa: E402
 from ocserver.protocol.opcodes import s2c_name  # noqa: E402
 from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
@@ -58,6 +64,7 @@ class Client:
         self.show_hex = show_hex
         self.bag = {}            # item guid -> (entry, slot, count)
         self.mails, self.letter = [], None   # last mail list ids, last letter read
+        self.auctions = []       # rows of the last auction list
         self.hero = 0
         self.last_unit = 0
         self.create = 0
@@ -166,6 +173,16 @@ class Client:
                 note = r.str16() + ' added you as a friend'
             elif op == 0x50f:
                 note = self.show_mail(body)
+            elif op == ap.S_LIST:
+                total, self.auctions = ap.parse_list(body)
+                note = f'{total} auctions: ' + '; '.join(
+                    f'#{a.id} {a.entry}x{a.count} by {a.seller} price {a.price} buyout {a.buyout}'
+                    f'{" bid by " + a.bidder if a.bidder_guid else ""} {a.seconds_left // 60} min'
+                    for a in self.auctions)
+            elif op in (ap.S_ADD, ap.S_CANCEL, ap.S_BID, ap.S_BUYOUT):
+                note = f'result {r.i32()}'
+            elif op == ap.S_SYSTEM_MSG:
+                note = 'kind %#x name %d prefix %d count %d' % struct.unpack('<4I', body[:16])
             elif op == 0x94 and len(body) == 96 and body[4:6] == b'\x04\x00':
                 entry, slot, count = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0))
                 note = f'item {entry} x{count} slot {slot}'
@@ -305,6 +322,33 @@ class Client:
                 self.send(0x50E, mp.build_simple_request(mp.TAKE_MONEY, low, mid))
             for entry, count in items:
                 self.send(0x50E, mp.build_take_item_request(low, mid, 0, entry, count))
+        elif kind == 'ah':
+            self.send(ap.C_HELLO)
+        elif kind == 'ahsell':
+            entry, start, buyout, hours, count = (arg.split(':') + ['0', '24', '0'])[:5]
+            hit = min(((s, g) for g, (e, s, _) in self.bag.items() if e == int(entry) and s >= 21),
+                      default=None)
+            if hit is None:
+                print(f'   no item {entry} in the bag')
+                return
+            self.send(ap.C_ADD, ap.build_add(hit[1], int(count), int(start), int(buyout or 0),
+                                             int(hours) * 3600))
+        elif kind in ('ahbrowse', 'ahmine', 'ahbids'):
+            low = self.hero & 0xFFFFFFFF
+            conds = {'ahbrowse': [(ap.C_MIN_LEVEL, 0)], 'ahmine': [(ap.C_SELLER, low)],
+                     'ahbids': [(ap.C_BIDDER, low)]}[kind]
+            page = int(arg or 1) if kind == 'ahbrowse' else 1
+            self.send(ap.C_QUERY, ap.build_query(conds, offset=(page - 1) * ap.PAGE))
+        elif kind in ('ahbid', 'ahbuy', 'ahcancel'):
+            ident, _, amount = arg.partition(':')
+            row = next((a for a in self.auctions if ident == 'last' or a.id == int(ident)), None)
+            aid = row.id if row else int(ident) if ident != 'last' else 0
+            if kind == 'ahbid':
+                amount = int(amount) if amount else ap.min_bid(row.price, bool(row.bidder_guid),
+                                                                row.buyout) if row else 0
+                self.send(ap.C_BID, ap.build_bid(aid, amount))
+            else:
+                self.send(ap.C_BUYOUT if kind == 'ahbuy' else ap.C_CANCEL_REQ, ap.build_id(aid))
         elif kind == 'raw':
             op, _, data = arg.partition(':')
             self.send(int(op, 16), bytes.fromhex(data))

@@ -351,6 +351,34 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   'mail:Bob:Ore:4 bronze:120:5192x4'`, then as Bob `mails read:last take:last` (`return:last`,
   `delmail:last`). Not checked in the real client yet. Unknown: list entry +0x3c, content words
   0x18/0x1a/0x1b/0x27..0x30 (sent as 0), the 0x050E list flag, system letters (types 1..10).
+- Auction house (`server/ocserver/auction.py`, wire in `protocol/auction.py` with every address,
+  tests `test_auction.py`): auctions saved in `auctions` (schema v10). Tapping an auctioneer
+  (creature flag bit 21: templates 2298, 2306, 2451, 2467, 2468; map 1 has 2298 at
+  -2162 26 56) sends C2S 0x0806 and the server opens DlgAuction with S2C 0x0811 when one is in
+  range [C]. Tabs: Bid (browse), Auction (sell), Bid list (your bids), Auction list (your
+  auctions). Everything is one query, C2S 0x0800: six (code, value) filter pairs (2/3 level
+  range, 4 quality, 11/12 category/subcategory, 7 seller, 8 bidder, 10 auction id), sort key,
+  offset, count 25, ascending [C]; the answer 0x080C is total + rows (id, price, buyout, seconds
+  left, bidder, names, then the item's ObjectCreate body) [C, some row words I]. Selling
+  (0x0801: item guid, count, start, buyout, 12/24/48 h, category) takes the stack out of the
+  bag; there is no deposit (the client has no field for one) [C]. Bid (0x0803) must be at least
+  the client's own minimum (start, else max(bid*1.1, bid+100), capped at the buyout) [C]; the
+  previous bidder gets their money back by mail and a "bid failed" line (0x080B 0x1f9).
+  Buyout (0x0804) or a bid reaching the buyout sells at once. Cancel (0x0802) only while
+  nobody has bid ("Someone has bid on this item; auction cannot be canceled.") [C]. Expired
+  auctions go to the highest bidder, else back to the seller; checked at server start, every
+  30 s and before each query [I]. All payouts go by mail from "Auction House" with the client's
+  own letter subjects (BID WON!, BID LOST!, AUCTION SOLD!, AUCTION TIMEOUT!, AUCTION CANCELED!,
+  PURCHASE SUCCESSFUL!) as normal letters with Return off; the seller gets the price minus a
+  5% commission ([C data] String_Mail 516) and an "auctioned successfully" line (0x1fa) if
+  online. Result codes (0x080D..0x0810): 1 ok, 0 "Auction data has been updated.", bid -1
+  "You have already bid on this item." [C]. Headless: `play.py Seller 'say:.spawn 5192 6'
+  'ahsell:5192:150:900:12:4' ahmine`, then `play.py Buyer 'say:.money 5000' ahbrowse
+  ahbid:last ahbuy:last mails take:last`; `ah` taps an auctioneer (stand next to one).
+  [I]: which column each browse sort key (1, 2, 4, 5, 7) orders by; quality/level filters
+  against item columns 5/16; row words 1..4, 7 and the two names. [U]: row words 8, 11, 12 and
+  the trailing u32; the system-letter parameter format (types 1..10), so auction letters are
+  plain text.
 
 ## Configuration / extracted data
 

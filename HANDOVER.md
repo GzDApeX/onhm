@@ -2,10 +2,20 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, mail merged (schema v9, checked headless with two clients, not yet in the real
-client); before that creature swings roll against the hero's defence (8ab9fc3), the phone build fix and social.
+Last update: 2026-10-19, auction house merged (schema v10, checked headless on a local server with two
+clients, not yet in the real client); before that the restart handover, mail (schema v9) and defence rolls.
 
 ## Where things stand
+**Auction house (merged 2026-10-19, `auction.py`, `protocol/auction.py`, tests `test_auction.py`,
+docs/GAMEPLAY.md "Auction house"):** tap an auctioneer (flag bit 21; on map 1 template 2298 stands
+at -2162 26 56) -> 0x0806 -> 0x0811 opens DlgAuction. Browse with filters/sort/pages (0x0800 ->
+0x080C), sell from the bag (12/24/48 h, start + optional buyout, no deposit: the client has no
+field), bid (client's own minimum), buyout, cancel while unbid, "my auctions"/"my bids". Payouts,
+refunds and returns are letters from "Auction House" (5% commission, from the client's String_Mail
+516); expiry at server start, every 30 s and before queries. Checked headless on a local server
+(play.py `ah`, `ahsell:`, `ahbrowse`, `ahmine`, `ahbids`, `ahbid:`, `ahbuy:`, `ahcancel:`).
+**Not yet checked in the real client:** the DlgAuction pages showing the rows (icon, price, time
+left), the sell page, the result lines. Sort-key -> column mapping and some row words are [I].
 **Phone build (fixed 2026-10-19):** `testing_v0.1.ipa` and `testing-192.168.0.26-adhoc.ipa` stopped
 on the iPhone at startup with "缺少完整资源…" (`base_resources_required`, the resource installer
 FUN_100bfb470) but ran in PlayCover. Cause: they were zipped without the ZIP UTF-8 flag (Info-ZIP/
@@ -127,7 +137,7 @@ has no item durability (owner, 2026-10-19), so gear is done with this.
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), guilds, the auction house, a nightly DB
+Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), guilds, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)
