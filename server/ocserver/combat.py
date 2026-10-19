@@ -10,12 +10,19 @@ leg is one 0x0096 move packet (position, destination, speed): MoveBase::Update @
 walks the unit straight to the destination at field19 * (1 + field20) and puts it in the idle
 state within 0.02 of it, so no further packet is needed; the server advances its own copy of
 the position by the same speed each tick.
+
+Pathing (navmesh.py): where the map has navmesh data, chase, evade and roam legs follow a path
+around walls and buildings, sent as one 0x0096 with the corner points (the client walks them in
+turn), and the server keeps its copy of the position on the mesh's ground. Without data (or
+while it loads, or when either end is off the mesh) they keep the straight line.
 """
 import logging
 import math
 import random
 import time
+from pathlib import Path
 
+from . import navmesh
 from .protocol import character as ch, combat as wire, spell, world
 
 TICK_SECONDS = 0.5
@@ -30,6 +37,8 @@ REVIVE_GRACE_SECONDS = 5.0  # no proximity aggro right after a revive (attacking
 WANDER_SPEED = 2.5          # half the chase speed: a walk
 WANDER_PAUSE = (4.0, 12.0)  # seconds idle between roam legs
 WANDER_MIN_STEP = 1.0       # skip roam targets closer than this
+WANDER_DETOUR = 3.0         # [I] skip a roam leg whose path is longer than this x its radius
+REPATH_DISTANCE = 0.5       # keep the current path while its goal moved less than this
 log = logging.getLogger(__name__)
 
 
@@ -60,14 +69,6 @@ def defend(damage, attributes, rng):
         if damage == 0:
             return spell.DAMAGE_BLOCK, 0
     return spell.DAMAGE_HIT, damage
-
-
-def _toward(src, dst, distance):
-    gap = math.dist(src, dst)
-    if gap <= distance or gap == 0:
-        return dst
-    t = distance / gap
-    return tuple(a + (b - a) * t for a, b in zip(src, dst))
 
 
 class CreatureAI:
@@ -134,11 +135,43 @@ class CreatureAI:
         self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, 0))
         self.s.send(wire.COMBAT_OFF, wire.build_unit_only(guid))
 
-    def _move(self, guid, mob, dest, speed, dt):
-        mob['pos'] = _toward(mob['pos'], dest, speed * dt)
-        self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, mob['pos'], dest, speed))
+    def nav(self):
+        """This map's navmesh (navmesh.py), or None: the data lives in data/navmesh beside the
+        catalog that gameplay.json is in."""
+        root = Path(self.s.cfg.gameplay_data_path).parent.parent / 'navmesh'
+        return navmesh.for_map(root, self.s.map_id)
+
+    def _path(self, mob, dest, nav=None):
+        """[pos, ..., dest] around obstacles where there is navmesh data, else the straight line."""
+        nav = nav or self.nav()
+        path = nav.find_path(mob['pos'], dest) if nav else None
+        return path if path and len(path) >= 2 else [mob['pos'], dest]
+
+    def _send_path(self, guid, path, speed):
+        path = path[:wire.MAX_PATH_POINTS]
+        self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, path[0], path[-1], speed, path))
+
+    def _move(self, guid, mob, dest, speed, dt, short=0.0):
+        """One tick toward dest (stopping `short` units before it along the path). True once
+        the end of the path is reached."""
+        nav = self.nav()
+        cached = mob.get('path')
+        if cached and math.dist(cached[0], dest) < REPATH_DISTANCE:
+            path = cached[1]
+        else:
+            path = self._path(mob, dest, nav)
+            if short:
+                path = navmesh.trim_end(path, short)
+        pos, rest = navmesh.walk(path, speed * dt)
+        if nav and len(rest) > 1:
+            pos = rest[0] = nav.ground(pos)
+        mob['pos'] = pos
+        mob['path'] = (dest, rest) if len(rest) > 1 else None
+        self._send_path(guid, rest if len(rest) > 1 else [pos, pos], speed)
+        return len(rest) == 1
 
     def _stop(self, guid, mob):
+        mob['path'] = None
         self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, mob['pos'], mob['pos'], 0.))
 
     # -- tick ---------------------------------------------------------------
@@ -169,14 +202,15 @@ class CreatureAI:
                 self._chase(guid, mob, hero_pos, now, dt)
             elif state == 'evade':
                 home = mob['home']
-                if math.dist(mob['pos'], home) < 0.05:
+                # Home itself may be off the mesh: the end of the path home counts too.
+                if math.dist(mob['pos'], home) < 0.05 or mob.pop('evaded', False):
                     mob['ai'] = None
                     mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
                     self._stop(guid, mob)
                     mob['hp'] = mob['max_hp']
                     self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
                 else:
-                    self._move(guid, mob, home, EVADE_SPEED, dt)
+                    mob['evaded'] = self._move(guid, mob, home, EVADE_SPEED, dt)
         chasing = any(m.get('ai') == 'chase' for m in self.g.creatures.values())
         if chasing != self.hero_in_combat and not self.hero_dead:
             self.hero_in_combat = chasing
@@ -188,9 +222,13 @@ class CreatureAI:
             return
         dest = mob.get('roam_to')
         if dest is not None:
-            mob['pos'] = _toward(mob['pos'], dest, WANDER_SPEED * dt)
-            if mob['pos'] == dest:              # arrived: the client idles on its own
-                mob['roam_to'] = None
+            path = mob.get('roam_path') or [mob['pos'], dest]
+            mob['pos'], mob['roam_path'] = navmesh.walk(path, WANDER_SPEED * dt)
+            nav = self.nav()
+            if nav and len(mob['roam_path']) > 1:
+                mob['pos'] = mob['roam_path'][0] = nav.ground(mob['pos'])
+            if len(mob['roam_path']) == 1:      # arrived: the client idles on its own
+                mob['roam_to'] = mob['roam_path'] = None
                 mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
             return
         if 'roam_at' not in mob:                # first idle tick: stagger the herd
@@ -201,11 +239,13 @@ class CreatureAI:
         angle = self.rng.uniform(0, 2 * math.pi)
         reach = radius * math.sqrt(self.rng.random())   # uniform over the disc
         dest = (home[0] + reach * math.cos(angle), home[1], home[2] + reach * math.sin(angle))
-        if math.dist(mob['pos'], dest) < WANDER_MIN_STEP:
+        path = self._path(mob, dest)[:wire.MAX_PATH_POINTS]
+        if (math.dist(mob['pos'], path[-1]) < WANDER_MIN_STEP
+                or navmesh.path_length(path) > radius * WANDER_DETOUR):
             mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
             return
-        mob['roam_to'] = dest
-        self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, mob['pos'], dest, WANDER_SPEED))
+        mob['roam_to'], mob['roam_path'] = path[-1], path
+        self._send_path(guid, path, WANDER_SPEED)
 
     def _chase(self, guid, mob, hero_pos, now, dt):
         if (self.hero_dead or math.dist(mob['pos'], mob['home']) > LEASH_RADIUS
@@ -214,9 +254,7 @@ class CreatureAI:
             return
         if math.dist(mob['pos'], hero_pos) > MELEE_RANGE:
             # Aim a little inside melee range so the next tick finds it in reach.
-            gap = math.dist(mob['pos'], hero_pos)
-            dest = _toward(mob['pos'], hero_pos, gap - MELEE_RANGE * 0.8)
-            self._move(guid, mob, dest, CHASE_SPEED, dt)
+            self._move(guid, mob, hero_pos, CHASE_SPEED, dt, short=MELEE_RANGE * 0.8)
             mob['moving'] = True
             return
         if mob.get('moving'):

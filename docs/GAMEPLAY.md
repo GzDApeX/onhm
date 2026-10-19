@@ -311,8 +311,46 @@ The skills/world part is an **experimental local prototype**:
   arrival). Aggro interrupts a leg; a leash returns it to its spawn point, not to where it was
   pulled. Movement type 0 (guards, vendors, scripted NPCs), GM `.mob` spawns and dummies stand
   still. Pauses and speed are [I].
+- Pathing (`navmesh.py`, `navmesh_build.py`, `combat.py`, data in `server/data/navmesh`, tests
+  `test_pathing.py`): chase, evade (leash) and roam legs walk around walls, buildings and
+  cliffs instead of through them.
+  - Data [C data, I meaning]: each `world_split/<world>/effective_pc_base.bin` (a zip) ships
+    `world/<world>/navmesh/<tx>_<ty>.nav`, one Recast/Detour tile per 64 x 64 units: magic
+    'DNAV' (bytes "VAND"), version 4, a 96-byte header `<4s13i10f` (x, y, poly/vert/link/detail
+    counts, walkableHeight 1.8, radius 0.1, climb 0.9, bmin, bmax, quant), then verts, 32-byte
+    polys (6 verts, 6 neighbours: 0 wall, 0x8000 tile border, else index + 1), links, 8-byte
+    detail meshes, detail verts/tris, BV tree. Every tile of every world parses to its exact
+    file size. The client never reads them (no navmesh code or strings in ONHMClient; it walks
+    on CPhysics/model_phy.bin and terrain heights), so they are the original server's walkable
+    data. Coordinates are the game's (x, height, z) unchanged: the High Forest start point
+    (-298.7, 8.0, 24.2) is on a polygon 8.0-8.8 high, and 95-100% of creature_spawns rows on
+    land1, middle_land, west_land, city, eternal_frostlund and pirate_island lie on a polygon
+    with the ground 0.3 (median) below the spawn height. Every polygon has flags 1 / area 0;
+    no tile has off-mesh connections.
+  - Regenerate: `python3 -I scripts/extract_navmesh.py` (about 75 s) rewrites
+    `server/data/navmesh/<world>.onav` for every map_info world with creature spawns, plus
+    `maps.json` (map_info id -> world; swamp_eye serves maps 15 and 16). `<world>.onav` is our
+    format (xz-compressed; layout in navmesh.py): tiles merged, border edges joined the way
+    Detour's connectExtLinks does, coordinates in 1/16 units, detail meshes kept (without them
+    the ground is off by 1.7 units at p90). 26 worlds, 31 MB, land1 6.3 MB.
+  - Runtime [I]: a map's mesh loads in a background thread the first time a creature moves on
+    it (land1: 0.7 s, under 160 MB peak); until then, and on maps without data, legs stay straight.
+    A* over polygons (4096-node cap; an unreachable goal gives the path to the nearest reachable
+    polygon), then Detour's funnel for the corner points. Positions off the mesh snap to the
+    nearest polygon within 4 units (else: straight line). The server keeps each creature's
+    copy on the ground (detail-mesh height) as it advances.
+  - Wire [C, U in game]: one 0x0096 per leg carries the path: n points (current position first,
+    at most 32), the points, path index 1, destination = the last point. MoveBase::Update
+    @0x1001253b8 walks point[index], moves the index on within 0.02 (x/z) and stops at the
+    destination after the last point; SetOwnerMoveToPos @0x1001257f8 snaps each step to
+    CPhysics::GetHeight probed from max(current Y, target Y) + 0.5, so the client does its own
+    ground clamp. A two-point (straight) leg is still sent with n = 0 as before.
+  - Chase: re-pathed each 0.5 s tick unless the hero moved less than 0.5, stopping 2.4 units
+    short along the path. Roam: the random point snaps onto the mesh; a leg whose path is longer
+    than 3 x the wander radius is skipped (pause, try again). Evade ends at the end of the path
+    home even when home is off the mesh. Hero movement is not checked against the mesh.
 
-**Not implemented:** pathing (creatures chase and roam in straight lines, through walls), collision-aware placement,
+**Not implemented:** collision-aware placement (spawns and `.mob` use their raw position), creature avoidance of each other,
 spell-specific damage formulas, resources, full cooldown rules, auras/DoTs/AoEs,
 cast cancellation, sustained auto attack, creature spells, corpse runs, quest items or
 quest objectives other than kills.
@@ -337,7 +375,50 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   friend. Add back?" box (0x0A77). An ignored player's chat and whispers don't reach you.
   Headless: `play.py --account aa Annie friend:Bobby 'whisper:Bobby:hi' 'chat:6:hello'` with a
   second play.py as Bobby (`wait:15`). Not done: the chat name-tap info (0x0425/0x0426),
-  guilds, teams.
+  guilds. Team chat (type 4) reaches the sender's group (see Groups).
+- Groups (`server/ocserver/groups.py`, wire in `protocol/team.py`, tests `test_groups.py`):
+  the client calls parties teams. Invite by name or guid (C2S 0x0406) -> the target gets 0x0407
+  ("%s invites you to join a team.") and the inviter 0x0413 ("Invite was successfully sent.");
+  yes/no is 0x0408. Accepting sends 0x0410 TeamCreate (leader, loot method/quality, every member
+  including yourself) to both; later joiners get 0x0410 and the others 0x040C ("%s joined this
+  team."). Leave 0x040A, kick 0x040D, pass the lead 0x040E, loot method 0x0404 / quality 0x0405
+  are answered with 0x040B TeamMemberQuit (u8 1 = kicked), 0x0412 TeamDisband (u8 1 = "You have
+  been kicked off the team", 0 = "Team has been disbanded.") and 0x0411 TeamUpdate (mask: leader,
+  loot method, loot quality, member states). The party frames (DlgTeam) read each mate's HP/power
+  percent from the member state while the mate's unit is not visible (players don't see each
+  other's models yet), so every 2 s the members whose level/HP/power/map/position changed go out
+  in one 0x0411. Rules [I]: four members (three mate frames), only the leader invites, kicks and
+  changes settings, errors in chat with the client's own strings ("Team is full", "Player already
+  has a team", "Not the team leader", ...). Logging out leaves you in the group shown offline;
+  logging back in re-sends it; a group with nobody online or one member left disbands.
+  Member record fields that are [U]/[I]: race and gender bytes, two u32 after them, the level byte
+  and one u32 before the position (see the module docstring). Shared kills [I]: members on the
+  same map and instance within 60 m of the killer share the XP (`progression.group_kill_xp`: each
+  gets their own kill_xp x (1 + 0.1 x (n - 1)) / n, 55% each for a pair), and their copy of the
+  creature (natural spawns have the same guid for everyone) dies with it and shows the same
+  corpse, whose money and items go to whoever takes them first (free for all; the loot method is
+  stored and broadcast but not applied yet). Headless: `play.py ... Bob wait:3 accept wait:5`
+  beside `play.py ... Ann invite:Bob` (also `leave`, `kick:GUID`, `leader:GUID`; 0x0410/0x0411 are
+  decoded). **Not yet checked in the real client**: the invite box, the party frames, the
+  leader crown, the minimap dots and the team settings window (DlgTeamSetting).
+- Dungeon instances (`server/ocserver/instances.py`, tests `test_groups.py`): a map change is
+  0x0050 CharacterLeaveMapResp (client deletes every object) then 0x004D CharacterLoadMap; the
+  client answers 0x004E and the session re-enters as at login (hero, bag, spells, creatures of
+  the new map). The hero ObjectCreate carries the instance id (the u64 after the map,
+  LocatableObject +0x108), as does each team member state. Dungeons come from map_info (type 2,
+  4 players: col 4 min level, col 5-7 inside, col 8-10 outside on parent map col 11) snapped to
+  the teleport_spot landing points (`DUNGEONS`). The client has no portal/area-trigger data or
+  packet, so entrances are server policy [I]: walking within 4 m of a dungeon's outside point
+  enters it (level-gated), walking back to the arrival point inside leaves it; a portal fires
+  only after you have been 8 m away from it. A group shares one instance per dungeon (alone,
+  you get your own); inside, every non-NPC spawn of the map appears (minus script helpers, the
+  12-creature limit still applies) and kills stay dead for the whole instance; it resets 60 s
+  after the last player leaves (or at once with the team window's reset, 0x0689 -> 0x068A).
+  Leaving or logging out inside puts you at the entrance. GM: `.dungeon` lists, `.dungeon <id or
+  name>` enters your (group's) instance, `.dungeon leave`, `.dungeon entrance <id>` stands you at
+  its entrance. **Not yet checked in the real client**: that the client loads a dungeon map from
+  0x0050 + 0x004D mid-game and comes back to the world; whether the entrance points match the
+  visible portals; dungeon creatures (scripted bosses have no AI here).
 - Mail (`server/ocserver/mail.py`, wire in `protocol/mail.py`, tests `test_mail.py`): letters
   between characters, online or offline, saved in `character_mail` (schema v9). All requests are
   C2S 0x050E and all replies S2C 0x050F with a sub-op first (MailSystem::HandleMailPacket
@@ -355,6 +436,34 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   'mail:Bob:Ore:4 bronze:120:5192x4'`, then as Bob `mails read:last take:last` (`return:last`,
   `delmail:last`). Not checked in the real client yet. Unknown: list entry +0x3c, content words
   0x18/0x1a/0x1b/0x27..0x30 (sent as 0), the 0x050E list flag, system letters (types 1..10).
+- Auction house (`server/ocserver/auction.py`, wire in `protocol/auction.py` with every address,
+  tests `test_auction.py`): auctions saved in `auctions` (schema v10). Tapping an auctioneer
+  (creature flag bit 21: templates 2298, 2306, 2451, 2467, 2468; map 1 has 2298 at
+  -2162 26 56) sends C2S 0x0806 and the server opens DlgAuction with S2C 0x0811 when one is in
+  range [C]. Tabs: Bid (browse), Auction (sell), Bid list (your bids), Auction list (your
+  auctions). Everything is one query, C2S 0x0800: six (code, value) filter pairs (2/3 level
+  range, 4 quality, 11/12 category/subcategory, 7 seller, 8 bidder, 10 auction id), sort key,
+  offset, count 25, ascending [C]; the answer 0x080C is total + rows (id, price, buyout, seconds
+  left, bidder, names, then the item's ObjectCreate body) [C, some row words I]. Selling
+  (0x0801: item guid, count, start, buyout, 12/24/48 h, category) takes the stack out of the
+  bag; there is no deposit (the client has no field for one) [C]. Bid (0x0803) must be at least
+  the client's own minimum (start, else max(bid*1.1, bid+100), capped at the buyout) [C]; the
+  previous bidder gets their money back by mail and a "bid failed" line (0x080B 0x1f9).
+  Buyout (0x0804) or a bid reaching the buyout sells at once. Cancel (0x0802) only while
+  nobody has bid ("Someone has bid on this item; auction cannot be canceled.") [C]. Expired
+  auctions go to the highest bidder, else back to the seller; checked at server start, every
+  30 s and before each query [I]. All payouts go by mail from "Auction House" with the client's
+  own letter subjects (BID WON!, BID LOST!, AUCTION SOLD!, AUCTION TIMEOUT!, AUCTION CANCELED!,
+  PURCHASE SUCCESSFUL!) as normal letters with Return off; the seller gets the price minus a
+  5% commission ([C data] String_Mail 516) and an "auctioned successfully" line (0x1fa) if
+  online. Result codes (0x080D..0x0810): 1 ok, 0 "Auction data has been updated.", bid -1
+  "You have already bid on this item." [C]. Headless: `play.py Seller 'say:.spawn 5192 6'
+  'ahsell:5192:150:900:12:4' ahmine`, then `play.py Buyer 'say:.money 5000' ahbrowse
+  ahbid:last ahbuy:last mails take:last`; `ah` taps an auctioneer (stand next to one).
+  [I]: which column each browse sort key (1, 2, 4, 5, 7) orders by; quality/level filters
+  against item columns 5/16; row words 1..4, 7 and the two names. [U]: row words 8, 11, 12 and
+  the trailing u32; the system-letter parameter format (types 1..10), so auction letters are
+  plain text.
 
 ## Configuration / extracted data
 

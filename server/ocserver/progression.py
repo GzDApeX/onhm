@@ -56,3 +56,16 @@ def clamp_xp(level: int, xp: int, cap: int = DEFAULT_LEVEL_CAP) -> int:
     the editor/GM can lower the requirement under the saved XP)."""
     need = required_xp(level, cap)
     return 0 if need == 0 else max(0, min(xp, need - 1))
+
+
+GROUP_BONUS = 0.1   # [I] +10% total XP per member beyond the first
+
+
+def group_kill_xp(creature_level: int, levels) -> list[int]:
+    """[I] A group kill: each member gets kill_xp for their own level, times
+    (1 + GROUP_BONUS x (n - 1)) / n, so a pair earns 55% each and a full group of four 32.5%.
+    Members for whom the creature is grey get 0."""
+    n = len(levels)
+    factor = (1 + GROUP_BONUS * (n - 1)) / n if n else 0
+    return [round(kill_xp(creature_level, level) * factor) if kill_xp(creature_level, level) else 0
+            for level in levels]

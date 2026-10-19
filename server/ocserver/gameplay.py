@@ -51,6 +51,9 @@ INTERNAL_NAME = re.compile(r'^[a-z0-9_#]+$')
 # the target bar (DlgHUD::Update @0x10022fd74, frame from fields 7/8) only redraws per frame, so
 # an instant refill hid every hit that emptied the bar.
 DUMMY = re.compile(r'dummy', re.I)
+# [I policy] Dungeon instances also leave out these script helpers (on top of is_script_template)
+# (invisible judges, energy balls, sleeping survivors) named like these.
+SCRIPTED = re.compile(r'judgment|energy (ball|core)|summon_|deep sleep|crystal$', re.I)
 DUMMY_REFILL_SECONDS = 3.0
 # [C data] creature_proto col 7 HP reaches 500000 (dummy 4275); keep a sanity cap above that.
 MAX_CREATURE_HP = 10_000_000
@@ -268,11 +271,15 @@ class Gameplay:
                 del self.creatures[guid]
         nearest = []
         now = time.monotonic()
+        instance = getattr(self.s, 'instance', None)
         for row in self.spawns:
             template = self.templates.get(row['entry'])
-            if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template):
+            if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template) or (
+                    instance is not None and SCRIPTED.search(template['name'])):
                 continue
             guid = (0x40a << 32) | row['id']
+            if instance is not None and guid in instance.dead:
+                continue
             point = (row['x'], row['y'], row['z'])
             distance = math.dist(pos, point)
             # A killed creature returns once its respawn time passed and its corpse is gone.
@@ -375,7 +382,10 @@ class Gameplay:
         Persists level+XP, then 0x9E fields 3/57/58 before 0xA1 so HandleGetExp
         @0x100025e74 sees the new level when it plays the level-up effect."""
         level = self.s.hero_fields.get(ch.F_LEVEL, 1)
-        amount = progression.kill_xp(mob['level'], level) if level < self.s.level_cap else 0
+        party = getattr(self.s, 'party', None)
+        shared = party.kill_xp(mob) if party is not None else None   # group split (groups.py)
+        amount = shared if shared is not None else progression.kill_xp(mob['level'], level)
+        amount = amount if level < self.s.level_cap else 0
         return self.grant_xp(amount, f"killed {mob['name']} (level {mob['level']})")
 
     def grant_xp(self, amount, reason):
@@ -512,9 +522,15 @@ class Gameplay:
             # (refresh also waits for the corpse to go).
             del self.creatures[target]
             delay = mob.get('respawn', 0)
-            self.corpses.on_kill(target, mob, lifetime=delay or None)
+            corpse = self.corpses.on_kill(target, mob, lifetime=delay or None)
             if delay:
                 self.dead_until[target] = time.monotonic() + delay
+            instance = getattr(self.s, 'instance', None)
+            if instance is not None:
+                instance.dead.add(target)           # stays dead in this instance (instances.py)
+            party = getattr(self.s, 'party', None)
+            if party is not None:
+                party.share_kill(target, corpse)    # group members' copies die too (groups.py)
             self.award_kill(mob)
             self.quests.on_kill(mob)
         else:

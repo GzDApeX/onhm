@@ -22,6 +22,15 @@ Actions (run in order; after each, frames are printed until the server goes quie
   mails             list the mailbox; read:ID opens a letter, take:ID takes its money and every
                     attachment (what the client's buttons send), delmail:ID, return:ID.
                     ID may be 'last' (newest letter in the last list shown)
+  invite:NAME       invite to a team (0x0406); accept / decline answers an invite (0x0408);
+                    leave (0x040A), kick:GUID (0x040D), leader:GUID (0x040E), GUID hex
+  A map change (0x004D, e.g. after 'say:.dungeon 14') is answered with 0x004E automatically.
+  ah                tap an auctioneer (0x0806; the server answers 0x0811 when one is in range)
+  ahsell:ENTRY:START[:BUYOUT[:HOURS[:COUNT]]]  list the first bag stack of ENTRY (prices in
+                    copper, HOURS 12/24/48, COUNT 0 = whole stack)
+  ahbrowse[:PAGE]   browse everything; ahmine / ahbids list your auctions / your bids
+  ahbid:ID[:AMOUNT] bid (default: the minimum the client would offer); ahbuy:ID buys out;
+                    ahcancel:ID. ID may be 'last' (first row of the last list shown)
 Two players: run two play.py at once with different --account and character names, e.g. one
 with wait:20 while the other whispers.
 Output: one line per S2C frame (opcode, name, size) with a short decode for chat, item, spell
@@ -37,7 +46,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
-from ocserver.protocol import mail as mp, messages as msg  # noqa: E402
+from ocserver.protocol import auction as ap, mail as mp, messages as msg  # noqa: E402
 from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder  # noqa: E402
 from ocserver.protocol.opcodes import s2c_name  # noqa: E402
 from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
@@ -58,6 +67,7 @@ class Client:
         self.show_hex = show_hex
         self.bag = {}            # item guid -> (entry, slot, count)
         self.mails, self.letter = [], None   # last mail list ids, last letter read
+        self.auctions = []       # rows of the last auction list
         self.hero = 0
         self.last_unit = 0
         self.create = 0
@@ -115,6 +125,8 @@ class Client:
         return seen
 
     def track(self, op, body):
+        if op == 0x4D and getattr(self, 'in_world', False):    # map change: load "done" at once
+            self.send(0x4E)
         if op == 0x94 and len(body) == 96 and body[7] == 0 and body[4:6] == b'\x04\x00':
             guid = struct.unpack_from('<Q', body)[0]
             slot, _, _, entry = struct.unpack_from('<4I', body, 8)
@@ -161,11 +173,58 @@ class Client:
                     if online:
                         r.u32(); r.str16(); r.raw(13)
                 note = f'friends: {", ".join(names) or "-"}; ignored: {r.u32()}'
+            elif op in (0x410, 0x40c):          # protocol/team.py layouts
+                if op == 0x410:
+                    leader = r.u64(); r.u32(); r.u32(); r.str16()
+                    n = r.u32()
+                    note = f'leader {leader:#x}: '
+                else:
+                    n = 1
+                names = []
+                for _ in range(n):
+                    guid, name = r.u64(), r.str16()
+                    r.raw(11)
+                    m, inst, lvl, hp, pw, on = r.u16(), r.u64(), r.u8(), r.u8(), r.u8(), r.u8()
+                    r.raw(16)
+                    names.append(f'{name}({guid:#x} map {m} inst {inst} lv{lvl} hp{hp}%{"" if on else " offline"})')
+                note += ', '.join(names)
+            elif op == 0x411:
+                mask = r.u32()
+                note = f'mask {mask}'
+                if mask & 1:
+                    note += f' leader {r.u64():#x}'
+                if mask & 2:
+                    note += f' loot method {r.u32()}'
+                if mask & 4:
+                    note += f' loot quality {r.u32()}'
+                if mask & 8:
+                    for _ in range(r.u32()):
+                        guid, name = r.u64(), r.str16()
+                        m, inst, lvl, hp, pw, on = r.u16(), r.u64(), r.u8(), r.u8(), r.u8(), r.u8()
+                        r.raw(16)
+                        note += f' {name} map {m} inst {inst} hp{hp}%{"" if on else " offline"}'
+            elif op == 0x407:
+                note = f'{r.u64():#x} {r.str16()} invites you'
+            elif op in (0x40b, 0x412):
+                note = (f'{r.u64():#x} ' if op == 0x40b else '') + ('kicked' if r.u8() else 'left/disbanded')
+            elif op == 0x4d:
+                r.u64()
+                note = f'map {r.u16()} at ({r.f32():.1f}, {r.f32():.1f}, {r.f32():.1f})'
             elif op == 0xa77:
                 r.u32()
                 note = r.str16() + ' added you as a friend'
             elif op == 0x50f:
                 note = self.show_mail(body)
+            elif op == ap.S_LIST:
+                total, self.auctions = ap.parse_list(body)
+                note = f'{total} auctions: ' + '; '.join(
+                    f'#{a.id} {a.entry}x{a.count} by {a.seller} price {a.price} buyout {a.buyout}'
+                    f'{" bid by " + a.bidder if a.bidder_guid else ""} {a.seconds_left // 60} min'
+                    for a in self.auctions)
+            elif op in (ap.S_ADD, ap.S_CANCEL, ap.S_BID, ap.S_BUYOUT):
+                note = f'result {r.i32()}'
+            elif op == ap.S_SYSTEM_MSG:
+                note = 'kind %#x name %d prefix %d count %d' % struct.unpack('<4I', body[:16])
             elif op == 0x94 and len(body) == 96 and body[4:6] == b'\x04\x00':
                 entry, slot, count = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0))
                 note = f'item {entry} x{count} slot {slot}'
@@ -243,6 +302,7 @@ class Client:
         self.send(0x4E)
         self.until(0x56, timeout=15)            # PlayerFirstPushToWorld
         seen = self.settle(show=self.verbose)
+        self.in_world = True
         counts = {op: seen.count(op) for op in dict.fromkeys(seen)}
         print('# world entry: ' + ', '.join(f'0x{op:04X} x{n}' for op, n in counts.items()))
         print(f'# in world as {name} ({self.hero:#x}); bag: '
@@ -272,6 +332,14 @@ class Client:
             self.send(0x420, PacketWriter().u32(t).u64(0).str16(text).str16(name).bytes())
         elif kind in ('friend', 'ignore'):
             self.send(0x51F, PacketWriter().u32(2).str16(arg).u8(kind == 'friend').bytes())
+        elif kind == 'invite':
+            self.send(0x406, PacketWriter().u32(2).str16(arg).bytes())
+        elif kind in ('accept', 'decline'):
+            self.send(0x408, bytes([kind == 'accept']))
+        elif kind == 'leave':
+            self.send(0x40A)
+        elif kind in ('kick', 'leader'):
+            self.send(0x40D if kind == 'kick' else 0x40E, struct.pack('<Q', int(arg, 16)))
         elif kind == 'unfriend':
             self.send(0x520, PacketWriter().u64(int(arg, 16)).u8(1).bytes())
         elif kind == 'mail':
@@ -305,6 +373,33 @@ class Client:
                 self.send(0x50E, mp.build_simple_request(mp.TAKE_MONEY, low, mid))
             for entry, count in items:
                 self.send(0x50E, mp.build_take_item_request(low, mid, 0, entry, count))
+        elif kind == 'ah':
+            self.send(ap.C_HELLO)
+        elif kind == 'ahsell':
+            entry, start, buyout, hours, count = (arg.split(':') + ['0', '24', '0'])[:5]
+            hit = min(((s, g) for g, (e, s, _) in self.bag.items() if e == int(entry) and s >= 21),
+                      default=None)
+            if hit is None:
+                print(f'   no item {entry} in the bag')
+                return
+            self.send(ap.C_ADD, ap.build_add(hit[1], int(count), int(start), int(buyout or 0),
+                                             int(hours) * 3600))
+        elif kind in ('ahbrowse', 'ahmine', 'ahbids'):
+            low = self.hero & 0xFFFFFFFF
+            conds = {'ahbrowse': [(ap.C_MIN_LEVEL, 0)], 'ahmine': [(ap.C_SELLER, low)],
+                     'ahbids': [(ap.C_BIDDER, low)]}[kind]
+            page = int(arg or 1) if kind == 'ahbrowse' else 1
+            self.send(ap.C_QUERY, ap.build_query(conds, offset=(page - 1) * ap.PAGE))
+        elif kind in ('ahbid', 'ahbuy', 'ahcancel'):
+            ident, _, amount = arg.partition(':')
+            row = next((a for a in self.auctions if ident == 'last' or a.id == int(ident)), None)
+            aid = row.id if row else int(ident) if ident != 'last' else 0
+            if kind == 'ahbid':
+                amount = int(amount) if amount else ap.min_bid(row.price, bool(row.bidder_guid),
+                                                                row.buyout) if row else 0
+                self.send(ap.C_BID, ap.build_bid(aid, amount))
+            else:
+                self.send(ap.C_BUYOUT if kind == 'ahbuy' else ap.C_CANCEL_REQ, ap.build_id(aid))
         elif kind == 'raw':
             op, _, data = arg.partition(':')
             self.send(int(op, 16), bytes.fromhex(data))

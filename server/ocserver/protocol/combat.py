@@ -15,6 +15,11 @@ MoveBase::LoadMoveInfoFromPack @0x100125ad4:
   u8  -> +0x19c (1 = only settle on the ground; MoveBase::Update @0x1001253b8)  0
   f32 x, y, z  destination -> +0x1a0. With n == 0, MoveBase::Update walks straight to it
       and switches to idle within 0.02 of it, so destination == position is a stop.
+      With n >= 2 it walks to path[index], moves the index on within 0.02 (x/z) of each point
+      and stops at the destination after the last one (Y from the path points feeds
+      Unit::CalcYSpeed; SetOwnerMoveToPos snaps every step to CPhysics::GetHeight probed from
+      the higher of the current and target Y + 0.5, so path Y must not sit under the ground).
+      build_creature_move(path=[pos, ..., dest]) sends index 1. [U] in game.
   i32 -> reader returns when < 0 (the >= 0 tail is a 0x40a-only target record)  -1
 
 HandleObjectCombat @0x100024ab8 (one handler; every opcode starts with u64 unit, which must
@@ -63,9 +68,23 @@ def _vec(w, values):
     return w
 
 
-def build_creature_move(guid, pos, dest, speed):
+MAX_PATH_POINTS = 32
+
+
+def build_creature_move(guid, pos, dest, speed, path=None):
+    """path: [pos, corner, ..., dest] (at most 32 points) to walk around obstacles."""
     w = PacketWriter().u64(guid).u8(0).u8(0).i32(0).f32(speed).f32(0.)
-    _vec(w, pos).u32(0).u8(0)
+    _vec(w, pos)
+    if path and len(path) > 2:
+        if len(path) > MAX_PATH_POINTS:
+            raise ValueError('path too long')
+        w.u32(len(path))
+        for point in path:
+            _vec(w, point)
+        w.u32(1)
+    else:
+        w.u32(0)
+    w.u8(0)
     return _vec(w, dest).i32(-1).bytes()
 
 

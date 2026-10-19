@@ -79,6 +79,7 @@ class GMCommands:
             self.reply('Training: .dummies places every dummy around you.', t)
             self.reply('Gathering: .node [ore|herb] places a gather node beside you.', t)
             self.reply('Travel: .tele <x> <y> <z> | .tele <npc or creature name> | .tele home', t)
+            self.reply("Dungeons: .dungeon lists them; .dungeon <id or name> enters your or your group's instance; .dungeon leave.", t)
         elif page == 'items':
             self.reply('Bag: .bag lists slots; .delete <slot> [count] removes items, saved across relog.', t)
             self.reply("Items: .items <name> to search; .spawn <item id> [count] to give yourself an item.", t)
@@ -442,4 +443,30 @@ class GMCommands:
     def cmd_gps(self, args, t):
         """.gps"""
         x, y, z = self.s.hero_pos
-        self.reply(f"map {self.s.map_id}  x {x:.1f}  y {y:.1f}  z {z:.1f}", t)
+        inst = f"  instance {self.s.instance.id}" if getattr(self.s, "instance", None) else ""
+        self.reply(f"map {self.s.map_id}{inst}  x {x:.1f}  y {y:.1f}  z {z:.1f}", t)
+
+    def cmd_dungeon(self, args, t):
+        """.dungeon | .dungeon <map id or name> | .dungeon leave | .dungeon entrance <id> - instances"""
+        from .instances import DUNGEONS, Instances, find_dungeon
+        instances = Instances.of(self.s.server)
+        if not args:
+            for d in sorted(DUNGEONS.values(), key=lambda d: d.min_level):
+                self.reply(f"{d.map_id}: {d.name} (level {d.min_level}, entrance on map {d.parent})", t)
+            return
+        word = args[0].lower()
+        if word == 'leave':
+            if not instances.leave(self.s):
+                raise ValueError('you are not in a dungeon')
+            return
+        if word == 'entrance':
+            d = find_dungeon(' '.join(args[1:]))
+            if d is None:
+                raise ValueError('no such dungeon; .dungeon lists them')
+            instances.transfer(self.s, d.parent, d.outside)
+            return
+        d = find_dungeon(' '.join(args))
+        if d is None:
+            raise ValueError('no such dungeon; .dungeon lists them')
+        inst = instances.enter(self.s, d)
+        log.info('%s GM dungeon %s instance %d', self.s.peer, d.name, inst.id)

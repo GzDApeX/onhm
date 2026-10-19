@@ -2,10 +2,68 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, mail merged (schema v9, checked headless with two clients, not yet in the real
-client); before that creature swings roll against the hero's defence (8ab9fc3), the phone build fix and social.
+Last update: 2026-10-19, world audit merged (creatures spawn by creature_proto col 6 reaction, not
+by name; docs/WORLD_AUDIT.md); before that creature pathing merged (creatures walk around walls; checked headless on
+the real map data, not yet in the real client); before that groups and dungeon instances, the auction
+house (schema v10), the restart handover and mail. Then a493c1c: DB writes roll back on error (a
+failed INSERT in the old server held the write lock, so the v10 migration hit "database is locked"
+during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**World audit (merged 2026-10-19, docs/WORLD_AUDIT.md, tests in test_gameplay/test_npcs/test_combat):**
+hostile spawns were picked by an English name regex (wolf|boar|...), so 10k+ shipped rows never
+spawned (in High Forest: goblins, Stone Hand bandits, "Small Poisonous Weaver" spiders) and
+Tamed Wolf / Captured Boar spawned as enemies. Now creature_proto col 6 [I data] decides: 0
+aggressive, 2 passive (rabbits, Goblin Miner, Prairie Wolf: no proximity aggro, fight back when
+hit), 1 friendly -> NPC; flagless friendlies (Elite/Storage/Port Guards, monks, horses: 873 rows)
+spawn as ambient NPCs behind interactive ones under the 64 cap. GM/test/script templates ("Elf
+Test" was in High Forest, cast_born_skill_npc, Judgement/trigger helpers, empty-model
+invisibles) never spawn. Checked headless on a local server (start point: spiders, rabbits,
+Lonely Smasher; Arcadian town: 46 interactive + 16 ambient NPCs). **Not yet checked in the real
+client**, and the world is much busier: watch for creatures in odd places. Open items (level/HP
+ranges col 4/5 and 7/8, facing not sent) are listed in the doc.
+**Creature pathing (merged 2026-10-19, `navmesh.py`, `navmesh_build.py`, `scripts/extract_navmesh.py`,
+data `server/data/navmesh`, tests `test_pathing.py`, docs/GAMEPLAY.md "Pathing"):** the walkable
+data exists: every world_split pack ships Recast/Detour v4 navmesh tiles (`world/<w>/navmesh/*.nav`,
+64x64 units each) that the client never reads, i.e. the original server's. They are extracted
+into one `.onav` per world (26 worlds with spawns, 31 MB; regenerate with
+`python3 -I scripts/extract_navmesh.py`, ~75 s). Chase, leash and roam legs now A* over the mesh
+and send the corner points in one 0x0096 (the client's MoveBase walks a path of up to 32 points);
+creatures stay on the ground. No data or off-mesh -> the old straight line. Checked headless on a
+local server with land1: a Goblin 4 units away behind the wall east of the start walked a
+10-point path around it (24 units) and swung. **Not yet checked in the real client** (that the
+client walks the multi-point path rather than cutting through). Test site for that:
+`.tele -282.5 7.1 29`, `.mob 975` (spawns at -277.5), `.tele -273.3 6.6 28.9`. Same module
+serves future dungeon bots (dungeon worlds are included).
+**Groups + dungeon instances (merged 2026-10-19, `groups.py`, `instances.py`, `protocol/team.py`,
+tests `test_groups.py`, docs/GAMEPLAY.md "Groups" and "Dungeon instances"):** team packets reversed
+(invite 0x0406/0x0407, accept 0x0408, leave/kick/leader 0x040A/0x040D/0x040E, create/update/add/
+quit/disband 0x0410/0x0411/0x040C/0x040B/0x0412) and run for players on the server: invites by
+name, four members, offline members stay, team chat, party frames updated every 2 s. Members near
+a kill share XP ([I] `progression.group_kill_xp`) and the corpse (free-for-all loot). `groups.Member`
+is the seam for future server-run bots. Dungeons: map change = 0x0050 + 0x004D (client re-sends
+0x004E and the session re-enters); 14 dungeons from map_info/teleport_spot; a group shares one
+instance (own creature set, kills stay dead, resets 60 s after empty or via 0x0689); walking onto a
+dungeon's entrance point enters it [I: the client has no portal/trigger data], walking back to the
+arrival point leaves; logout inside saves the entrance. GM: `.dungeon`, `.dungeon <id|name>`,
+`.dungeon leave`, `.dungeon entrance <id>`. Headless: `play.py` actions `invite:`, `accept`,
+`decline`, `leave`, `kick:`, `leader:`, and map changes are followed automatically.
+**Checked in game (2026-10-19, Mac client):** `.dungeon 14` loaded Knahswahs Jail with its prisoners (LoadMapFinish 1.4 s after 0x004D); later runs entered maps 15, 32, 33, 34 and 100 and `.dungeon leave` returned to the parent map each time; empty instances reset after 60 s (server log). Gather nodes also spawn inside dungeons (harmless).
+**[U]/unchecked:**
+the invite box, party frames, minimap dots, DlgTeamSetting; whether the entrance points sit on the
+visible portals; some member-record bytes (race/gender/level positions, three u32s are [U]).
+Players still don't see each other's models (no player-to-player ObjectCreate), and creatures are
+per-player copies: group members only share kill/death state of the same spawn guid.
+**Auction house (merged 2026-10-19, `auction.py`, `protocol/auction.py`, tests `test_auction.py`,
+docs/GAMEPLAY.md "Auction house"):** tap an auctioneer (flag bit 21; on map 1 template 2298 stands
+at -2162 26 56) -> 0x0806 -> 0x0811 opens DlgAuction. Browse with filters/sort/pages (0x0800 ->
+0x080C), sell from the bag (12/24/48 h, start + optional buyout, no deposit: the client has no
+field), bid (client's own minimum), buyout, cancel while unbid, "my auctions"/"my bids". Payouts,
+refunds and returns are letters from "Auction House" (5% commission, from the client's String_Mail
+516); expiry at server start, every 30 s and before queries. Checked headless on a local server
+(play.py `ah`, `ahsell:`, `ahbrowse`, `ahmine`, `ahbids`, `ahbid:`, `ahbuy:`, `ahcancel:`).
+**Not yet checked in the real client:** the DlgAuction pages showing the rows (icon, price, time
+left), the sell page, the result lines. Sort-key -> column mapping and some row words are [I].
 **Phone build (fixed 2026-10-19):** `testing_v0.1.ipa` and `testing-192.168.0.26-adhoc.ipa` stopped
 on the iPhone at startup with "缺少完整资源…" (`base_resources_required`, the resource installer
 FUN_100bfb470) but ran in PlayCover. Cause: they were zipped without the ZIP UTF-8 flag (Info-ZIP/
@@ -122,12 +180,12 @@ has no item durability (owner, 2026-10-19), so gear is done with this.
 ## Back burner (owner's call: only after everything else is sorted)
 - **Offline bots for dungeons.** Server-run party members, reusing the design of WoW playerbots
   (tank/healer/DPS roles, assist the leader's target, heal the lowest, follow/stay/attack), not
-  their code. Needs, in order: groups/parties, then a follow-and-fight bot in the open world, then
-  dungeon instances plus pathing (walkable data from the map files: the biggest unknown), then bots
+  their code. Needs, in order: groups/parties (done: a bot implements groups.Member), then a follow-and-fight bot in the open world, then
+  dungeon instances (done, instances.py) plus pathing (done, navmesh.py: find_path/ground), then bots
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), guilds, the auction house, a nightly DB
+Showing other players' models to each other (needed for groups to look right), guilds, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)

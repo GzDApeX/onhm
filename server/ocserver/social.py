@@ -2,8 +2,8 @@
 
 Wire formats: protocol/chat.py (0x0420/0x0421) and protocol/social.py (0x051x/0x052x, 0x0A77).
 Policy here is [I] unless noted: Speak, Yell, Local and expressions reach players on the same
-map (no distance check yet), Global, Trade and Custom reach every player in the world, Team and
-Guild need groups/guilds the server doesn't have yet. A player on someone's ignore list reaches
+map (no distance check yet), Global, Trade and Custom reach every player in the world, Team
+reaches the sender's group (groups.py) and Guild needs guilds the server doesn't have yet. A player on someone's ignore list reaches
 neither their chat nor their whispers. Errors come back as a line from "System" in the
 sender's chat, worded like the client's own strings (0x351/0x353 in string.bin en.bar).
 """
@@ -76,6 +76,8 @@ class Social:
         for r in self.s.db.list_social(self.guid):
             (friends if r["kind"] == FRIEND else ignored).append(self.entry(r["other_guid"], r["name"]))
         self.s.send(0x0522, sp.build_social_update(GS_ID, GS_NAME, friends, ignored))
+        if self.announced == self.guid:      # a map change (instances.py), not a login
+            return
         self.announced = self.guid
         self._announce(sp.Entry(self.wire(), self.name, self.extend()))
 
@@ -103,6 +105,11 @@ class Social:
                 if (m.type in WORLD_CHANNELS or o.map_id == self.s.map_id) \
                         and not o.social.ignores(self.guid):
                     o.send(0x0421, body)
+            return
+        if m.type == chat.TEAM and self.s.party.group() is not None:
+            body = chat.build_chat_message(self.wire(), self.name, m.type, m.text)
+            for member in self.s.party.group().members.values():
+                member.send(0x0421, body)            # groups.py; offline members drop it
             return
         self.system({chat.TEAM: "You are not in a team.",
                      chat.GUILD: "You are not in a guild."}.get(m.type, "That channel is not available."))

@@ -177,12 +177,12 @@ class GatherFlowTests(tq.QuestFlowTests):
         rng = mock.Mock(randint=lambda a, b: a, random=lambda: 0.0, choice=lambda seq: seq[0])
         self.game.corpses.rng = rng
         await self.kill_wolf()
-        self.assertNotIn(FUR, next(iter(self.game.corpses.corpses.values()))['items'])
+        self.assertNotIn(FUR, next(iter(self.game.corpses.corpses.values()))['loot']['items'])
         self.game.corpses.reset()
         self.db.learn_spell(self.guid & 0xffffffff, 1393)
         self.game.combat.hero_dead = False
         await self.kill_wolf()
-        self.assertEqual(next(iter(self.game.corpses.corpses.values()))['items'], [FUR])
+        self.assertEqual(next(iter(self.game.corpses.corpses.values()))['loot']['items'], [FUR])
 
 
 if __name__ == '__main__':
