@@ -6,11 +6,15 @@ time when shorter; the respawned creature reuses the guid, gameplay.py), and car
 rolled loot. The client ships no loot tables (creature loot is server data in this game), so the
 contents are local [I] policy: money scaled by creature level, sometimes one level-appropriate
 common item from the client's item catalog.
+Group members near the killer share the corpse (groups.py): their copy of the creature dies too
+and every copy points at the same `loot` dict, so whoever takes an item or the money first gets
+it [I, free for all].
 """
 import logging
 import math
 import random
 import re
+import time
 
 from .protocol import character as ch
 from .protocol import combat as wire
@@ -68,8 +72,22 @@ class Corpses:
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
         seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
         timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
-        self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), money=money,
-                                  items=list(items), timer=timer)
+        self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), timer=timer,
+                                  lifetime=seconds, loot=dict(money=money, items=list(items)))
+        return self.corpses[guid]
+
+    def share(self, guid, corpse):
+        """A group member killed this creature: our copy dies and shows their corpse's loot."""
+        mob = self.g.creatures.pop(guid, None)
+        if mob is None or guid in self.corpses or self.g.closed or not self.s.world_ready:
+            return
+        if self.g.target == guid:
+            self.g.target = 0
+        self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
+        timer = self.s.server.loop.call_later(corpse['lifetime'], self.despawn, guid)
+        self.corpses[guid] = dict(corpse, pos=mob['pos'], timer=timer)
+        if mob.get('respawn'):
+            self.g.dead_until[guid] = time.monotonic() + mob['respawn']
 
     def despawn(self, guid):
         corpse = self.corpses.pop(guid, None)
@@ -92,7 +110,7 @@ class Corpses:
     def contents(self, corpse):
         catalog = getattr(self.s.server, 'item_catalog', {})
         return [(entry, (catalog.get(entry) or {}).get('raw') or {}, 1)
-                for entry in corpse['items'] if entry is not None]
+                for entry in corpse['loot']['items'] if entry is not None]
 
     def open(self, guid, opening=True):
         corpse = self._near(guid)
@@ -100,8 +118,9 @@ class Corpses:
             return
         # Taken items leave gaps while a window is open (the client removes by slot); a fresh
         # open renumbers what is left.
-        corpse['items'] = [e for e in corpse['items'] if e is not None]
-        self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, corpse['money'], self.contents(corpse)))
+        loot = corpse['loot']
+        loot['items'] = [e for e in loot['items'] if e is not None]
+        self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, loot['money'], self.contents(corpse)))
 
     def pickup(self, guid, slot):
         """Slot proto.MONEY_SLOT (-1, DlgLoot::PickMoney) takes the money [C]; other slots outside
@@ -110,8 +129,9 @@ class Corpses:
         if corpse is None:
             return
         npcs = self.g.npcs
-        if 0 <= slot < len(corpse['items']):
-            entry = corpse['items'][slot]
+        loot = corpse['loot']
+        if 0 <= slot < len(loot['items']) and loot['items'][slot] is not None:
+            entry = loot['items'][slot]
             raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
             try:
                 item = self.s.db.add_item(self.s.selected_guid, entry, 1)
@@ -122,13 +142,15 @@ class Corpses:
                 self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.s.selected_guid)))
                 self.s.inventory_initialized = True
             self.s.send(0x0094, build_item_object_create(item['guid'], entry, 1, item['slot'], raw=raw))
-            corpse['items'][slot] = None
+            loot['items'][slot] = None
             self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot, self._looter()))
             log.info('%s looted entry %d from %#x', self.s.peer, entry, guid)
-        elif corpse['money']:
-            npcs.set_money(npcs.money() + corpse['money'])
-            log.info('%s looted %d money from %#x', self.s.peer, corpse['money'], guid)
-            corpse['money'] = 0
+        elif 0 <= slot < len(loot['items']):
+            return                                  # a group member took it first
+        elif loot['money']:
+            npcs.set_money(npcs.money() + loot['money'])
+            log.info('%s looted %d money from %#x', self.s.peer, loot['money'], guid)
+            loot['money'] = 0
             self.s.send(proto.LOOT_ITEM_REMOVE,
                         proto.build_loot_item_remove(guid, proto.MONEY_SLOT, self._looter()))
 

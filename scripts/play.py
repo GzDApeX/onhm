@@ -22,6 +22,9 @@ Actions (run in order; after each, frames are printed until the server goes quie
   mails             list the mailbox; read:ID opens a letter, take:ID takes its money and every
                     attachment (what the client's buttons send), delmail:ID, return:ID.
                     ID may be 'last' (newest letter in the last list shown)
+  invite:NAME       invite to a team (0x0406); accept / decline answers an invite (0x0408);
+                    leave (0x040A), kick:GUID (0x040D), leader:GUID (0x040E), GUID hex
+  A map change (0x004D, e.g. after 'say:.dungeon 14') is answered with 0x004E automatically.
 Two players: run two play.py at once with different --account and character names, e.g. one
 with wait:20 while the other whispers.
 Output: one line per S2C frame (opcode, name, size) with a short decode for chat, item, spell
@@ -115,6 +118,8 @@ class Client:
         return seen
 
     def track(self, op, body):
+        if op == 0x4D and getattr(self, 'in_world', False):    # map change: load "done" at once
+            self.send(0x4E)
         if op == 0x94 and len(body) == 96 and body[7] == 0 and body[4:6] == b'\x04\x00':
             guid = struct.unpack_from('<Q', body)[0]
             slot, _, _, entry = struct.unpack_from('<4I', body, 8)
@@ -161,6 +166,43 @@ class Client:
                     if online:
                         r.u32(); r.str16(); r.raw(13)
                 note = f'friends: {", ".join(names) or "-"}; ignored: {r.u32()}'
+            elif op in (0x410, 0x40c):          # protocol/team.py layouts
+                if op == 0x410:
+                    leader = r.u64(); r.u32(); r.u32(); r.str16()
+                    n = r.u32()
+                    note = f'leader {leader:#x}: '
+                else:
+                    n = 1
+                names = []
+                for _ in range(n):
+                    guid, name = r.u64(), r.str16()
+                    r.raw(11)
+                    m, inst, lvl, hp, pw, on = r.u16(), r.u64(), r.u8(), r.u8(), r.u8(), r.u8()
+                    r.raw(16)
+                    names.append(f'{name}({guid:#x} map {m} inst {inst} lv{lvl} hp{hp}%{"" if on else " offline"})')
+                note += ', '.join(names)
+            elif op == 0x411:
+                mask = r.u32()
+                note = f'mask {mask}'
+                if mask & 1:
+                    note += f' leader {r.u64():#x}'
+                if mask & 2:
+                    note += f' loot method {r.u32()}'
+                if mask & 4:
+                    note += f' loot quality {r.u32()}'
+                if mask & 8:
+                    for _ in range(r.u32()):
+                        guid, name = r.u64(), r.str16()
+                        m, inst, lvl, hp, pw, on = r.u16(), r.u64(), r.u8(), r.u8(), r.u8(), r.u8()
+                        r.raw(16)
+                        note += f' {name} map {m} inst {inst} hp{hp}%{"" if on else " offline"}'
+            elif op == 0x407:
+                note = f'{r.u64():#x} {r.str16()} invites you'
+            elif op in (0x40b, 0x412):
+                note = (f'{r.u64():#x} ' if op == 0x40b else '') + ('kicked' if r.u8() else 'left/disbanded')
+            elif op == 0x4d:
+                r.u64()
+                note = f'map {r.u16()} at ({r.f32():.1f}, {r.f32():.1f}, {r.f32():.1f})'
             elif op == 0xa77:
                 r.u32()
                 note = r.str16() + ' added you as a friend'
@@ -243,6 +285,7 @@ class Client:
         self.send(0x4E)
         self.until(0x56, timeout=15)            # PlayerFirstPushToWorld
         seen = self.settle(show=self.verbose)
+        self.in_world = True
         counts = {op: seen.count(op) for op in dict.fromkeys(seen)}
         print('# world entry: ' + ', '.join(f'0x{op:04X} x{n}' for op, n in counts.items()))
         print(f'# in world as {name} ({self.hero:#x}); bag: '
@@ -272,6 +315,14 @@ class Client:
             self.send(0x420, PacketWriter().u32(t).u64(0).str16(text).str16(name).bytes())
         elif kind in ('friend', 'ignore'):
             self.send(0x51F, PacketWriter().u32(2).str16(arg).u8(kind == 'friend').bytes())
+        elif kind == 'invite':
+            self.send(0x406, PacketWriter().u32(2).str16(arg).bytes())
+        elif kind in ('accept', 'decline'):
+            self.send(0x408, bytes([kind == 'accept']))
+        elif kind == 'leave':
+            self.send(0x40A)
+        elif kind in ('kick', 'leader'):
+            self.send(0x40D if kind == 'kick' else 0x40E, struct.pack('<Q', int(arg, 16)))
         elif kind == 'unfriend':
             self.send(0x520, PacketWriter().u64(int(arg, 16)).u8(1).bytes())
         elif kind == 'mail':

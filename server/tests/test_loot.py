@@ -73,7 +73,7 @@ class CorpseFlowTests(unittest.IsolatedAsyncioTestCase):
         game, guid = await self.kill()
         self.assertNotIn(guid, game.creatures)
         corpse = game.corpses.corpses[guid]
-        self.assertEqual((corpse['money'], corpse['items']), (3, [3]))
+        self.assertEqual((corpse['loot']['money'], corpse['loot']['items']), (3, [3]))
         self.send(0x300, struct.pack('<QB', guid, 1))
         op, body = await flow.read_frame(self.reader)
         self.assertEqual((op, struct.unpack_from('<QIB', body)), (0x304, (guid, 3, 1)))

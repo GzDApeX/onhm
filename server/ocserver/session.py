@@ -5,7 +5,8 @@ import math
 import time
 from pathlib import Path
 
-from . import gm, hero_stats, loot, mail, menu_replies, npcs, progression, quests, social, talents
+from . import (gm, groups, hero_stats, instances, loot, mail, menu_replies, npcs, progression, quests,
+               social, talents)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -62,6 +63,9 @@ class WorldSession:
         self.level_cap = progression.level_cap(getattr(server, 'gameplay_data', None))
         self.gm = gm.GMCommands(self)
         self.social = social.Social(self)
+        self.party = groups.Party(self)
+        self.instance = None                       # instances.Instance while in a dungeon
+        self.portal_armed = True
         self.gameplay = None
         if self.cfg.gameplay_enabled and getattr(server, 'gameplay_data', None):
             from .gameplay import Gameplay
@@ -107,6 +111,8 @@ class WorldSession:
         self.handlers.update(talents.handlers(self))
         self.handlers.update(social.handlers(self))
         self.handlers.update(mail.handlers(self))
+        self.handlers.update(groups.handlers(self))
+        self.handlers.update(instances.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -131,7 +137,9 @@ class WorldSession:
 
     def close(self):
         self.social.leave()
+        self._leave_party()
         self.save_character()
+        instances.Instances.of(self.server).logout(self)
         if self.gameplay:
             self.gameplay.close()
         self.capture.close()
@@ -141,16 +149,25 @@ class WorldSession:
         """Persist the selected hero's map + latest MoveInfo position."""
         if self.selected_guid is None or self.map_id not in world.MAP_IDS:
             return
-        if not all(math.isfinite(v) for v in self.hero_pos):
+        # Inside a dungeon instance the hero is saved at its entrance (instances.py).
+        map_id, pos = ((self.instance.dungeon.parent, self.instance.dungeon.outside)
+                       if self.instance is not None else (self.map_id, self.hero_pos))
+        if not all(math.isfinite(v) for v in pos):
             return
-        self.db.save_character_position(self.selected_guid, self.map_id, *self.hero_pos)
+        self.db.save_character_position(self.selected_guid, map_id, *pos)
         log.info("%s saved guid=%d map=%d pos=(%.1f, %.1f, %.1f)", self.peer,
-                 self.selected_guid, self.map_id, *self.hero_pos)
+                 self.selected_guid, map_id, *pos)
+
+    def _leave_party(self):
+        if self.selected_guid is not None and getattr(self.server, "groups", None) is not None:
+            self.server.groups.left(self)
 
     def leave_world(self):
         """Save, then drop the per-character world state so another character can be selected."""
         self.social.leave()
+        self._leave_party()
         self.save_character()
+        instances.Instances.of(self.server).logout(self)
         if self.gameplay:
             self.gameplay.reset()
         self.selected_guid = self.selected_row = self.map_id = None
@@ -240,6 +257,7 @@ class WorldSession:
         self.leave_world()       # a select while in the world saves the previous hero first
         self.selected_guid = guid
         self.selected_row = row
+        self.portal_armed = False       # may log in standing on a dungeon entrance
         # New characters are stored with map_id 0, which is not a map_info.tbl row; use the
         # configured spawn (a graveyard point read from tables/map_graveyard.tbl).
         saved = (row["x"], row["y"], row["z"])
@@ -305,7 +323,8 @@ class WorldSession:
             self.send(0x0094, world.build_hero_object_create(
                 g, self.map_id, *pos, name=r["name"], fields=fields,
                 equip=self._equip_block(), attributes=hero_stats.pack_attributes(stats["attributes"]),
-                quests=self.gameplay.quests.log_records() if self.gameplay else ()))
+                quests=self.gameplay.quests.log_records() if self.gameplay else (),
+                instance=self.instance.id if self.instance is not None else 0))
             # Spell book + tutorials-complete + skill bar; without it the HUD stays hidden.
             self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
         if self.cfg.send_hero_object:
@@ -321,6 +340,7 @@ class WorldSession:
             self.world_ready = True
         if self.world_ready:
             self.social.enter()     # 0x0522 friends list after the hero exists (needs Hero)
+            groups.Groups.of(self.server).entered(self)     # party frames (0x0410)
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)
@@ -382,6 +402,8 @@ class WorldSession:
         pos = (r.f32(), r.f32(), r.f32())
         if self.selected_guid is not None and guid == character.wire_guid(self.selected_guid) and all(math.isfinite(v) for v in pos):
             self.hero_pos = pos
+            if self.world_ready:
+                instances.Instances.of(self.server).check_portal(self)
 
     # -- hero stats ---------------------------------------------------------
     def _hero_stats(self, level: int | None = None) -> dict:

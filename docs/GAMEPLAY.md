@@ -333,7 +333,50 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   friend. Add back?" box (0x0A77). An ignored player's chat and whispers don't reach you.
   Headless: `play.py --account aa Annie friend:Bobby 'whisper:Bobby:hi' 'chat:6:hello'` with a
   second play.py as Bobby (`wait:15`). Not done: the chat name-tap info (0x0425/0x0426),
-  guilds, teams.
+  guilds. Team chat (type 4) reaches the sender's group (see Groups).
+- Groups (`server/ocserver/groups.py`, wire in `protocol/team.py`, tests `test_groups.py`):
+  the client calls parties teams. Invite by name or guid (C2S 0x0406) -> the target gets 0x0407
+  ("%s invites you to join a team.") and the inviter 0x0413 ("Invite was successfully sent.");
+  yes/no is 0x0408. Accepting sends 0x0410 TeamCreate (leader, loot method/quality, every member
+  including yourself) to both; later joiners get 0x0410 and the others 0x040C ("%s joined this
+  team."). Leave 0x040A, kick 0x040D, pass the lead 0x040E, loot method 0x0404 / quality 0x0405
+  are answered with 0x040B TeamMemberQuit (u8 1 = kicked), 0x0412 TeamDisband (u8 1 = "You have
+  been kicked off the team", 0 = "Team has been disbanded.") and 0x0411 TeamUpdate (mask: leader,
+  loot method, loot quality, member states). The party frames (DlgTeam) read each mate's HP/power
+  percent from the member state while the mate's unit is not visible (players don't see each
+  other's models yet), so every 2 s the members whose level/HP/power/map/position changed go out
+  in one 0x0411. Rules [I]: four members (three mate frames), only the leader invites, kicks and
+  changes settings, errors in chat with the client's own strings ("Team is full", "Player already
+  has a team", "Not the team leader", ...). Logging out leaves you in the group shown offline;
+  logging back in re-sends it; a group with nobody online or one member left disbands.
+  Member record fields that are [U]/[I]: race and gender bytes, two u32 after them, the level byte
+  and one u32 before the position (see the module docstring). Shared kills [I]: members on the
+  same map and instance within 60 m of the killer share the XP (`progression.group_kill_xp`: each
+  gets their own kill_xp x (1 + 0.1 x (n - 1)) / n, 55% each for a pair), and their copy of the
+  creature (natural spawns have the same guid for everyone) dies with it and shows the same
+  corpse, whose money and items go to whoever takes them first (free for all; the loot method is
+  stored and broadcast but not applied yet). Headless: `play.py ... Bob wait:3 accept wait:5`
+  beside `play.py ... Ann invite:Bob` (also `leave`, `kick:GUID`, `leader:GUID`; 0x0410/0x0411 are
+  decoded). **Not yet checked in the real client**: the invite box, the party frames, the
+  leader crown, the minimap dots and the team settings window (DlgTeamSetting).
+- Dungeon instances (`server/ocserver/instances.py`, tests `test_groups.py`): a map change is
+  0x0050 CharacterLeaveMapResp (client deletes every object) then 0x004D CharacterLoadMap; the
+  client answers 0x004E and the session re-enters as at login (hero, bag, spells, creatures of
+  the new map). The hero ObjectCreate carries the instance id (the u64 after the map,
+  LocatableObject +0x108), as does each team member state. Dungeons come from map_info (type 2,
+  4 players: col 4 min level, col 5-7 inside, col 8-10 outside on parent map col 11) snapped to
+  the teleport_spot landing points (`DUNGEONS`). The client has no portal/area-trigger data or
+  packet, so entrances are server policy [I]: walking within 4 m of a dungeon's outside point
+  enters it (level-gated), walking back to the arrival point inside leaves it; a portal fires
+  only after you have been 8 m away from it. A group shares one instance per dungeon (alone,
+  you get your own); inside, every non-NPC spawn of the map appears (minus script helpers, the
+  12-creature limit still applies) and kills stay dead for the whole instance; it resets 60 s
+  after the last player leaves (or at once with the team window's reset, 0x0689 -> 0x068A).
+  Leaving or logging out inside puts you at the entrance. GM: `.dungeon` lists, `.dungeon <id or
+  name>` enters your (group's) instance, `.dungeon leave`, `.dungeon entrance <id>` stands you at
+  its entrance. **Not yet checked in the real client**: that the client loads a dungeon map from
+  0x0050 + 0x004D mid-game and comes back to the world; whether the entrance points match the
+  visible portals; dungeon creatures (scripted bosses have no AI here).
 - Mail (`server/ocserver/mail.py`, wire in `protocol/mail.py`, tests `test_mail.py`): letters
   between characters, online or offline, saved in `character_mail` (schema v9). All requests are
   C2S 0x050E and all replies S2C 0x050F with a sub-op first (MailSystem::HandleMailPacket

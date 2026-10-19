@@ -59,13 +59,14 @@ HERO_FLAGS_U8 = 8                   # Hero::LoadFromCreatePacket tail @0x10010b0
 
 def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: float,
                              name: str, fields: dict[int, int], equip: list[int] | None = None,
-                             attributes: bytes | None = None, quests=()) -> bytes:
+                             attributes: bytes | None = None, quests=(), instance: int = 0) -> bytes:
     """0x0094 ObjectCreate for the hero.
 
     HandleObjectCreate @0x100024140 -> ObjectServer::SpawnUnit @0x10012f848: a guid with high
     word 0x20a that equals Game::EnterGame's guid reuses the Hero built by 0x44 and calls its
     LoadFromCreatePacket, then ObjectMgr::AddUnit + LandOnGround. Body = the chained readers:
-      LocatableObject @0x100122cc4 : u32 map, u64, f32 x,y,z, f32 facing dx,dy,dz, u32
+      LocatableObject @0x100122cc4 : u32 map, u64 instance id (+0x108, instances.py), f32 x,y,z,
+                                     f32 facing dx,dy,dz, u32
       Unit            @0x10014fc68 : u32 fields[1..31], u8, u8 dead, u8, u32, u32 aura count
       Player          @0x100132990 : str16 name, str16, u32, VIP u32x6, u32 fields[0x20..0x50],
                                      equip u32x23 (vt+0x350 [I]), u32 stand state, u32 native
@@ -79,7 +80,7 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
     """
     w = PacketWriter().u64(guid)
     # LocatableObject
-    w.u32(map_id).u64(0).f32(x).f32(y).f32(z).f32(0.0).f32(0.0).f32(1.0).u32(0)
+    w.u32(map_id).u64(instance).f32(x).f32(y).f32(z).f32(0.0).f32(0.0).f32(1.0).u32(0)
     # Unit
     for i in UNIT_FIELDS:
         w.u32(fields.get(i, 0))
