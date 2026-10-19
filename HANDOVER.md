@@ -205,8 +205,10 @@ has no item durability (owner, 2026-10-19), so gear is done with this.
 **Login screen (2026-10-19, `re/tools/patch_login_buttons.py`):** `../ipas/testing_v0.2.ipa` (already
 UTF-8 fixed for the phone, ad-hoc signed) hides the QQ/Discord/KOOK buttons and the "节点"
 server-node button on the login screen. It repoints three dead hide-by-name blocks in DlgLogin::Init
-and makes ShowServerButton pass false. Built from `build/v0.1` + the patch, display name testing_v0.2.
-Not yet checked on screen (the SSD dropped mid-install; reinstalling).
+and makes ShowServerButton pass false. v0.2 still showed "节点" because DlgLogin::Show also calls
+IsUnifiedCTotalTarget; `../ipas/testing_v0.3.ipa` patches that call too. **v0.3 checked on screen
+2026-10-20: the social buttons and the node button are gone.** It's installed in PlayCover now. Only the
+main session installs builds there.
 **Android APK 2.5.1 (2026-10-19):** see `docs/APK_2.5.1.md`. Its server-side tables are now used
 (see "APK server tables" above); zone_creature, zone_object, item_prefix, spell_group are not yet.
 
