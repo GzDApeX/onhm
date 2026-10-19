@@ -2,9 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, deploy restarts hand over to the new server (no more client crash at 0x258); phone build fixed (`testing_v0.1-utf8.ipa`, see below); social merged: whispers, chat channels between players, friends/ignore
-list (schema v8); checked headless with two clients, not yet in the real client.
-creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
+Last update: 2026-10-19, creature swings now roll against the hero's defence (8ab9fc3); before that the phone build fix and social.
 
 ## Where things stand
 **Phone build (fixed 2026-10-19):** `testing_v0.1.ipa` and `testing-192.168.0.26-adhoc.ipa` stopped
@@ -103,8 +101,15 @@ stops the old server the old way (it can't answer). Windows port re-bind checked
 **not yet checked in game:** that the client then reconnects into the world (or at least lands
 on the login screen) instead of crashing.
 
+**Defence (2026-10-19, 8ab9fc3, `combat.defend`, tests `DefendTests` in test_combat.py):** creature
+melee was a flat `4 + 2*level` that ignored gear. Each swing now rolls 5% miss, then the hero's
+dodge/parry/block chances, then armour mitigation and block value (all from hero_stats, so
+equipped gear counts). Avoided swings send result codes 0/1/2/4, which the client shows as
+Miss/Dodge/Parry/Block (words [I] from string order). **Not yet checked in game.** Still
+missing for "gear that matters": durability loss and repair at vendors (no RE done yet).
+
 ## In flight
-None.
+- Sessions "Stop the client crashing when the server restarts" and "ONHM mail" (other folders/branches; see their notes when they merge).
 
 ## Back burner (owner's call: only after everything else is sorted)
 - **Offline bots for dungeons.** Server-run party members, reusing the design of WoW playerbots
