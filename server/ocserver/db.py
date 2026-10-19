@@ -100,6 +100,8 @@ SCHEMA = [
     );
     CREATE INDEX character_mail_owner ON character_mail(owner_guid);
     """,
+    # v10: auction house (auction.py owns the SQL and the table text).
+    "AUCTIONS",
 ]
 
 # Learned talent ranks per character (talents.py), replayed in SpellInit's _LoadTalent block.
@@ -129,6 +131,8 @@ class Database:
         with self._lock:
             version = self.conn.execute("PRAGMA user_version").fetchone()[0]
             for i, script in enumerate(SCHEMA[version:], start=version + 1):
+                if script == "AUCTIONS":
+                    from .auction import SCHEMA as script
                 self.conn.executescript(script)
                 self.conn.execute(f"PRAGMA user_version = {i}")
             self.conn.commit()
