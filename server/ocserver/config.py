@@ -56,6 +56,10 @@ class Config:
     # stock is local configuration: {"<creature entry>": [program id, ...]} (one tab each,
     # programs from creature_machant_sell_program). Unlisted vendors open with an empty list.
     gameplay_vendor_programs: dict = field(default_factory=dict)
+    # [I policy] Festival ids (tables/festival: 1 Winter Solstice, 2 Anniversary, 509 Halloween, ...)
+    # whose creatures spawn. creature_proto col 64 names a creature's festival (176 templates,
+    # 1587 spawn rows: snowmen, event bosses, merchants); empty = no event is running.
+    active_festivals: list = field(default_factory=list)
     # Hostile creatures aggro, chase, swing at the hero and leash home (combat.py, [I] policy).
     creature_ai_enabled: bool = True
 

@@ -2,9 +2,13 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, gathering (ore/herb nodes, beast fur) merged; creature respawns + idle roaming before it.
+Last update: 2026-10-19, event (festival) creatures no longer spawn unless config `active_festivals` lists them;
+creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
 ## Where things stand
+Audit 2026-10-19: festival creatures (creature_proto col 64) were spawning everywhere; now off by
+default (`active_festivals: [1]` in the config turns Winter Solstice on). Class spell visuals checked
+headless for all 4 classes: SpellStart/SpellGo carry each spell's own visual (spell_new col 26).
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
 combat, creature AI and death/revive, XP/levels, NPC gossip, vendors (open, buy and sell),
 corpse loot (money and items, several corpses in a row), and GM commands (`.mob`, `.tele`, `.hp`, ...).
@@ -45,7 +49,14 @@ after 30 s while its 60 s corpse still existed (same guid), so it looked like it
 Under the 12-creature limit a kill's free slot went to the next-nearest spawn and the killed one
 never came back (seen in game); refresh now keeps the nearest spawns (the respawn evicts the
 farthest idle spawn).
-In-game check (XPTest): pending.
+**Checked on the live PC (2026-10-19):** headless (`play.py --account roamtest`) Prairie Wolf
+0x40a00000c93 died 11:40:20 and was re-created at its spawn point 11:41:52 (90 s + the 3 s refresh),
+and 51 roam legs (0x0096) arrived in 60 s. In the Mac client as XPTest the idle wolves visibly
+walk around, and a killed wolf's corpse vanished and Prairie Wolf 0x40a00000c4a stood again at its
+spawn point (respawned 11:48:30). Kills that give 0 XP (grey mobs) log nothing; watch for the
+`spawned creature` refill or `respawned` lines. The client crashed once when the server restarted
+under it (WebSession::HandleConsumedInfo -> ReturnToLogin, null +0x258): a client-side race, not
+from these packets.
 **Gathering (merged 2026-10-19, `gathering.py`, `protocol/staticobject.py`, tests in
 `test_gathering.py`, docs/GAMEPLAY.md "Gathering"):** gather nodes are static objects (0x0094,
 guid high 0x12). A hero with Primary Foundry 1394 gets two "Bronze Metal" ore nodes (proto 132,
@@ -55,10 +66,19 @@ then sends SpellGo + 0x0304 LootPrizes (2-4 Bronze Mineral 5192, 60% 1-2 Flux 54
 to the bag, an empty node turns "opened" (0x009F) and leaves after 3 s; a new one comes after
 120 s. +10 profession skill per gather [I]. Poor Fur 5199 drops from beasts for leatherworkers
 (1393). `.node [ore|herb]` places one 3 m away. Checked headless on the real data (local server).
-In-game check (XPTest, Primary Foundry): see below.
+**Checked in game (2026-10-19, XPTest):** `.node ore` showed the crystal ore rock; tapping it
+(sometimes twice: the first tap can miss the model) cast Gather Mine, the Loot window listed Bronze
+Mineral x3 + Flux x2, Pick All put both in the bag and the node vanished.
 
 ## In flight
 None.
+
+## Back burner (owner's call: only after everything else is sorted)
+- **Offline bots for dungeons.** Server-run party members, reusing the design of WoW playerbots
+  (tank/healer/DPS roles, assist the leader's target, heal the lowest, follow/stay/attack), not
+  their code. Needs, in order: groups/parties, then a follow-and-fight bot in the open world, then
+  dungeon instances plus pathing (walkable data from the map files: the biggest unknown), then bots
+  in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
 Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), gear stats and

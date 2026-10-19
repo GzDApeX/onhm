@@ -76,9 +76,23 @@ def load_spell_book(server, raw_spells):
     return book
 
 
+def festival(template):
+    """[I data] creature_proto col 64: the festival (tables/festival id) a creature belongs to, 0 for
+    none. The client never reads the festival table ([C] DatabaseMgr::GetTable<Festival> @0x100b2eba0
+    has no callers in code), so which events run is server policy (cfg.active_festivals)."""
+    return int((template.get('raw') or {}).get('64') or 0)
+
+
+def active_spawns(data, festivals):
+    """Spawn rows minus creatures of festivals that are not running (shared by wildlife and NPCs)."""
+    off = {t['id'] for t in data['creatures'] if festival(t) and festival(t) not in festivals}
+    return [r for r in data['spawns'] if r['entry'] not in off]
+
+
 class Gameplay:
     def __init__(self, session, data):
         self.s = session
+        data = dict(data, spawns=active_spawns(data, set(session.cfg.active_festivals)))
         self.spells = {r['id']: r for r in data['spells']}
         self.templates = {r['id']: r for r in data['creatures']}
         self.spawns = data['spawns']

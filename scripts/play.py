@@ -9,7 +9,7 @@ real client is still needed to see that the client *accepts* the packets (dialog
 Actions (run in order; after each, frames are printed until the server goes quiet):
   say:TEXT          chat line (GM commands start with ".")
   use:ENTRY         use the first bag item with this entry (C2S 0x031B)
-  cast:SPELL[:GUID] cast a spell at GUID (hex) or no target (C2S 0x0247)
+  cast:SPELL[:GUID] cast a spell at GUID (hex), 'last' (last creature shown) or no target (0x0247)
   target:GUID       select a target (C2S 0x0138)
   raw:OPCODE:HEX    any C2S packet, e.g. raw:0x0443:6300000000a00400
   wait:SECONDS      just listen (cast times, timers)
@@ -40,12 +40,20 @@ from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
 
 class Client:
     def __init__(self, host, port, show_hex):
-        self.sock = socket.create_connection((host, port), timeout=10)
+        for attempt in range(30):          # a just-started server needs a few seconds to load data
+            try:
+                self.sock = socket.create_connection((host, port), timeout=10)
+                break
+            except ConnectionRefusedError:
+                if attempt == 29:
+                    raise
+                time.sleep(1)
         self.enc = C2SEncoder()
         self.buf = b''
         self.show_hex = show_hex
         self.bag = {}            # item guid -> (entry, slot, count)
         self.hero = 0
+        self.last_unit = 0
         self.create = 0
         self.verbose = False
 
@@ -106,6 +114,8 @@ class Client:
             slot, _, _, entry = struct.unpack_from('<4I', body, 8)
             count = struct.unpack_from('<I', body, 8 + 8 * 4)[0]
             self.bag[guid] = (entry, slot, count)
+        elif op == 0x94 and len(body) >= 8 and body[4:8] == b'\x0a\x04\x00\x00':
+            self.last_unit = struct.unpack_from('<Q', body)[0]      # creature guid high word 0x40a
         elif op == 0x9c and len(body) == 8:
             self.bag.pop(struct.unpack('<Q', body)[0], None)
         elif op == 0x31c and len(body) == 16:
@@ -159,8 +169,12 @@ class Client:
                 note = f'spell {r.u32()}'
             elif op == 0x251:
                 note = 'caster %#x spell %d error %#x' % struct.unpack('<QII', body[:16])
-            elif op in (0x24a, 0x24b):
-                note = f'caster {r.u64():#x} spell {r.u32()}' + (f' {r.u32()} ms' if op == 0x24a else '')
+            elif op == 0x24a:
+                note = f'caster {r.u64():#x} spell {r.u32()} {r.u32()} ms visual {r.u32()}'
+            elif op == 0x24b:
+                note = f'caster {r.u64():#x} spell {r.u32()} visual {r.u32()}'
+            elif op == 0x94 and body[4:8] == b'\x0a\x04\x00\x00':
+                note = f'creature {struct.unpack_from("<Q", body)[0]:#x}'
             elif op == 0x9e:
                 guid, bits = r.u64(), r.u32()
                 words = [r.u32() for _ in range((bits + 31) // 32)]
@@ -216,7 +230,8 @@ class Client:
             self.send(0x31B, struct.pack('<iQIQfff', slot, guid, 1, self.hero, 0, 0, 0))
         elif kind == 'cast':
             spell, _, target = arg.partition(':')
-            self.send(0x247, struct.pack('<IQ', int(spell), int(target, 16) if target else 0))
+            guid = self.last_unit if target == 'last' else int(target, 16) if target else 0
+            self.send(0x247, struct.pack('<IQ', int(spell), guid))
         elif kind == 'target':
             self.send(0x138, struct.pack('<Q', int(arg, 16)))
         elif kind in ('chat', 'whisper'):

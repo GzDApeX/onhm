@@ -458,3 +458,21 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         guid = self.session.gameplay.add_creature(7)
         await read_frame(self.reader)
         self.assertEqual(self.session.gameplay.creatures[guid]['pos'], (point[0] + 5, point[1], point[2]))
+
+
+class FestivalSpawnTests(unittest.TestCase):
+    def test_event_creatures_only_spawn_while_their_festival_runs(self):
+        from ocserver.gameplay import active_spawns
+        data = dict(creatures=[dict(id=756, raw={'64': 0}), dict(id=4381, raw={'64': 1}),
+                               dict(id=4703, raw={'64': 7})],
+                    spawns=[dict(id=1, entry=756), dict(id=2, entry=4381), dict(id=3, entry=4703)])
+        self.assertEqual([r['id'] for r in active_spawns(data, set())], [1])
+        self.assertEqual([r['id'] for r in active_spawns(data, {7})], [1, 3])
+
+    def test_committed_data_marks_festival_creatures(self):
+        from ocserver.gameplay import active_spawns, festival
+        data = json.loads((Path(__file__).resolve().parents[1] / 'data/catalog/gameplay.json').read_text())
+        templates = {t['id']: t for t in data['creatures']}
+        self.assertEqual((festival(templates[4381]), festival(templates[756])), (1, 0))  # Winter Solstice / Prairie Wolf
+        kept = active_spawns(data, set())
+        self.assertEqual(len(data['spawns']) - len(kept), 1587)
