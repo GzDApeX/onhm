@@ -72,6 +72,8 @@ SCHEMA = [
         PRIMARY KEY(character_guid, quest_id)
     );
     """,
+    # v7: profession skill (field 77, see quests.F_PROFESSION_SKILL); no crafting raises it yet.
+    "ALTER TABLE characters ADD COLUMN profession_skill INTEGER NOT NULL DEFAULT 0;",
 ]
 
 
@@ -151,7 +153,7 @@ class Database:
 
     def update_character(self, guid, changes):
         """Apply already validated editor fields in one transaction."""
-        allowed = {'level', 'race', 'class', 'gender', 'appearance', 'money'}
+        allowed = {'level', 'race', 'class', 'gender', 'appearance', 'money', 'profession_skill'}
         if not changes or not set(changes) <= allowed:
             raise ValueError('unsupported character changes')
         columns = list(changes)

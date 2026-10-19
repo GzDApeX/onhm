@@ -224,7 +224,8 @@ class Quests:
         for spell in spells:
             self.s.send(0x0257, proto.build_spell_learn(spell))
         if spells:
-            self.s.gm.set_fields({F_PROFESSION: self.professions[spells[0]]})
+            self.s.gm.set_fields({F_PROFESSION: self.professions[spells[0]],
+                                  F_PROFESSION_SKILL: self.s.selected_row['profession_skill']})
 
     def teach(self, spells):
         for spell in spells:

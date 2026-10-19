@@ -276,6 +276,22 @@ class GMCommands:
         self.s.selected_row = self.s.db.get_character(self.s.selected_guid)
         self.reply(f"Money saved: {value} base units.", t)
 
+    def cmd_profskill(self, args, t):
+        """.profskill [0-65535] - saved profession skill (recipes need e.g. Primary Foundry 20)"""
+        from .quests import F_PROFESSION_SKILL
+        if len(args) > 1:
+            raise ValueError
+        if not args:
+            self.reply(f"Profession skill: {self.s.db.get_character(self.s.selected_guid)['profession_skill']}", t)
+            return
+        value = int(args[0])
+        if not 0 <= value <= 0xffff:      # [I] cap; the client's own maximum is [U]
+            raise ValueError
+        self.s.db.update_character(self.s.selected_guid, {'profession_skill': value})
+        self.set_fields({F_PROFESSION_SKILL: value})
+        self.s.selected_row = self.s.db.get_character(self.s.selected_guid)
+        self.reply(f"Profession skill saved: {value}.", t)
+
     def cmd_gear(self, args, t):
         """.gear - list equipped items"""
         if args:

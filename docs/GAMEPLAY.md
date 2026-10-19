@@ -185,7 +185,9 @@ The skills/world part is an **experimental local prototype**:
   (m_values +0x110) to the profession type (0x17 foundry, 0x18 garment, 0x19 leather), which
   BusinessSkillData::BusinessSkillLearnState @0x1001e59c8 compares with the type of the spell a
   handbook requires (handbook col 19, e.g. Bronze Boots needs 1394). Field 77 (+0x134, skill vs
-  the item's required skill) stays 0 [I]. Learned profession spells are re-sent on login.
+  the item's required skill) starts at 0 [I] and nothing raises it yet (no crafting); set it with
+  `.profskill <n>` (saved, re-sent on login with field 68). Lonlken's handbooks need e.g.
+  "Primary Foundry 20". Learned profession spells are re-sent on login.
   [I policy] one profession per hero; gathering is not modelled, so get materials with `.spawn`;
   vendor handbooks (recipes) still need item use, which is not implemented.
   Try it: `.tele Edgar` (Sheriff Edgar 745 near the Fallen Leaf Tavern, High Forest map 1),

@@ -12,6 +12,7 @@ from ocserver.db import Database
 from ocserver.gameserver import WorldServer
 from ocserver.protocol import quest, world
 from ocserver.protocol.framing import C2SEncoder
+from ocserver.protocol.packet import PacketWriter
 from ocserver.protocol.npc import build_merchandise_item
 from ocserver.protocol.packet import PacketReader, PacketWriter
 from test_gameplay import read_frame
@@ -441,7 +442,13 @@ class CraftingChainTests(QuestFlowTests):
         self.send(0x447, struct.pack('<QIi', wakye, 684, 0))
         self.assertNotIn(0x458, [op for op, _ in await self.frames()])
 
-        # Relog: the profession spells and field come back.
+        # .profskill sets the skill recipes check (field 77) and saves it.
+        self.send(0x420, PacketWriter().u32(3).u64(0).str16('.profskill 20').str16('').bytes())
+        await self.frames()
+        self.assertEqual(self.session.hero_fields[77], 20)
+        self.assertEqual(self.db.get_character(hero)['profession_skill'], 20)
+
+        # Relog: the profession spells and fields come back.
         self.send(0x45, struct.pack('<Q', self.guid))
         while (await read_frame(self.reader))[0] != 0x46:
             pass
@@ -450,6 +457,7 @@ class CraftingChainTests(QuestFlowTests):
         self.assertEqual([b for op, b in frames if op == 0x257],
                          [quest.build_spell_learn(1230), quest.build_spell_learn(1394)])
         self.assertEqual(self.session.hero_fields[68], 23)
+        self.assertEqual(self.session.hero_fields[77], 20)
 
 
 if __name__ == '__main__':
