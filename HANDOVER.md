@@ -161,6 +161,15 @@ equipped gear counts). Avoided swings send result codes 0/1/2/4, which the clien
 Miss/Dodge/Parry/Block (words [I] from string order). **Not yet checked in game.** The game
 has no item durability (owner, 2026-10-19), so gear is done with this.
 
+**Login screen (2026-10-19, `re/tools/patch_login_buttons.py`):** `../ipas/testing_v0.2.ipa` (already
+UTF-8 fixed for the phone, ad-hoc signed) hides the QQ/Discord/KOOK buttons and the "节点"
+server-node button on the login screen. It repoints three dead hide-by-name blocks in DlgLogin::Init
+and makes ShowServerButton pass false. Built from `build/v0.1` + the patch, display name testing_v0.2.
+Not yet checked on screen (the SSD dropped mid-install; reinstalling).
+**Android APK 2.5.1 (2026-10-19):** see `docs/APK_2.5.1.md`. It ships server-side tables iOS lacks
+(loot tables, playercreateinfo, way_points, creature_visibleifquest, ...), so our inferred loot,
+start data and roaming can be replaced with real data.
+
 ## In flight
 - Session "Stop the client crashing when the server restarts" (other folder/branch; see its notes when it merges).
 
