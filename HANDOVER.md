@@ -2,11 +2,21 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, social merged: whispers, chat channels between players, friends/ignore
+Last update: 2026-10-19, phone build fixed (`testing_v0.1-utf8.ipa`, see below); social merged: whispers, chat channels between players, friends/ignore
 list (schema v8); checked headless with two clients, not yet in the real client.
 creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
 ## Where things stand
+**Phone build (fixed 2026-10-19):** `testing_v0.1.ipa` and `testing-192.168.0.26-adhoc.ipa` stopped
+on the iPhone at startup with "缺少完整资源…" (`base_resources_required`, the resource installer
+FUN_100bfb470) but ran in PlayCover. Cause: they were zipped without the ZIP UTF-8 flag (Info-ZIP/
+Finder), so the iPhone's installer reads `world_split/pirate_island - 副本/...` as CP437 and the
+file is "missing"; PlayCover decodes the name anyway. Same bug `scripts/repackage_utf8.py` fixed
+before; this time the IPA was re-zipped after signing. Fix: `python3 -I scripts/fix_ipa_utf8.py
+in.ipa out.ipa` (rewrites names only; contents and signature unchanged). `../ipas/testing_v0.1-utf8.ipa`
+installed with iloader works on the phone (confirmed by the owner). Always check a new IPA with it.
+Away from home the phone needs Tailscale on (subnet route to 192.168.0.26) or it hangs at the
+update check.
 **Social (merged 2026-10-19, `social.py`, tests `test_social.py`, docs/GAMEPLAY.md "Social"):**
 Speak/Yell/Local reach the same map, Global/Trade everyone, whispers by name or guid with
 "does not exist"/"is offline" errors; friends and ignore list saved (`character_social`, schema
@@ -103,6 +113,8 @@ backup on the PC (needs the owner's OK: it adds a scheduled task), and an Androi
   `sh scripts/deploy.sh` pushes main and triggers the PC's "OAC Server AutoUpdate" task, which
   tests and restarts (it won't run on battery). Log: `C:\OAC_SERVER\repo\windows\logs_server.out`.
   Admin: http://192.168.0.26:8090/admin/items.
+- iPhone: `../ipas/testing_v0.1-utf8.ipa`, installed by the owner with iloader (not testing_v0.1.ipa,
+  see "Phone build").
 - Mac test client: PlayCover with `../ipas/testing_v0.1.ipa` (ad-hoc signed, points at the PC).
   Install with `open -a PlayCover <ipa>`, launch with
   `open "/Volumes/Krys SSD/GameDev/ONHM/playcover-apps/org.onhm.client.publicb.mobile.app"`.
