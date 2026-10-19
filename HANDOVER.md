@@ -55,7 +55,9 @@ then sends SpellGo + 0x0304 LootPrizes (2-4 Bronze Mineral 5192, 60% 1-2 Flux 54
 to the bag, an empty node turns "opened" (0x009F) and leaves after 3 s; a new one comes after
 120 s. +10 profession skill per gather [I]. Poor Fur 5199 drops from beasts for leatherworkers
 (1393). `.node [ore|herb]` places one 3 m away. Checked headless on the real data (local server).
-In-game check (XPTest, Primary Foundry): see below.
+**Checked in game (2026-10-19, XPTest):** `.node ore` showed the crystal ore rock; tapping it
+(sometimes twice: the first tap can miss the model) cast Gather Mine, the Loot window listed Bronze
+Mineral x3 + Flux x2, Pick All put both in the bag and the node vanished.
 
 ## In flight
 None.
