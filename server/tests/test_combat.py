@@ -1,6 +1,7 @@
 """Creature aggro / chase / melee / leash and hero death + release (combat.py)."""
 import math
 import struct
+import random
 import unittest
 
 from ocserver import combat
@@ -8,6 +9,12 @@ from ocserver.protocol import character, combat as wire, spell
 from ocserver.protocol.packet import PacketReader
 import test_gameplay as tg
 from test_gameplay import read_frame
+
+
+class AlwaysHit(random.Random):
+    """random() above every avoidance chance; uniform() etc. still work from it."""
+    def random(self):
+        return 0.99
 
 
 class CombatWireTests(unittest.TestCase):
@@ -51,6 +58,7 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUpGame(self, offset, name='Wolf'):
         self.game = self.session.gameplay
         self.ai = self.game.combat
+        self.ai.rng = AlwaysHit()                 # swings land: no miss/dodge/parry/block roll
         self.ai.reset()                       # drive ticks by hand
         self.hero = character.wire_guid(self.session.selected_guid)
         if name != 'Wolf':
@@ -222,3 +230,33 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DefendTests(unittest.TestCase):
+    """[I] creature swings against the hero's defence (combat.defend)."""
+
+    class Roll:
+        def __init__(self, value):
+            self.value = value
+
+        def random(self):
+            return self.value
+
+    def attrs(self, dodge=0.0, parry=0.0, block=0.0, block_value=0, mitigation=0.0):
+        from ocserver import hero_stats as hs
+        a = [0] * hs.ATTR_U32
+        a[hs.DODGE_CHANCE], a[hs.PARRY_CHANCE], a[hs.BLOCK_CHANCE] = dodge, parry, block
+        a[hs.BLOCK_VALUE], a[hs.MITIGATION] = block_value, mitigation
+        return a
+
+    def test_avoidance_order_and_mitigation(self):
+        from ocserver.combat import MISS_CHANCE, defend
+        from ocserver.protocol import spell as sp
+        a = self.attrs(dodge=0.1, parry=0.1, block=0.1, block_value=5, mitigation=0.5)
+        self.assertEqual(defend(20, a, self.Roll(0.0)), (sp.DAMAGE_MISS, 0))
+        self.assertEqual(defend(20, a, self.Roll(MISS_CHANCE + 0.05)), (sp.DAMAGE_DODGE, 0))
+        self.assertEqual(defend(20, a, self.Roll(MISS_CHANCE + 0.15)), (sp.DAMAGE_PARRY, 0))
+        self.assertEqual(defend(20, a, self.Roll(MISS_CHANCE + 0.25)), (sp.DAMAGE_HIT, 5))   # 20*0.5-5
+        self.assertEqual(defend(20, a, self.Roll(0.99)), (sp.DAMAGE_HIT, 10))
+        self.assertEqual(defend(8, a, self.Roll(MISS_CHANCE + 0.25)), (sp.DAMAGE_BLOCK, 0))  # 4-5 -> 0
+        self.assertEqual(defend(1, self.attrs(mitigation=0.75), self.Roll(0.99)), (sp.DAMAGE_HIT, 1))

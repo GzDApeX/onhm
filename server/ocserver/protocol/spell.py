@@ -114,6 +114,10 @@ def build_spell_failed(caster, spell_id, error):
 # heal shown as "+N", anything else = plain number. HandleSpellDamageLog plays the victim's
 # hurt sound for 0x14, so 0x14 is the ordinary hit.
 DAMAGE_HIT, DAMAGE_CRIT, DAMAGE_HEAL = 0x14, 0x05, 0x0E
+# [C] the word codes show CStringManager strings 11/12/13/14/15; [I] those are Miss, Dodge,
+# Parry, Block, Resist (the five words stand in that order in string.bin strings/en.bar).
+# Code 4 with a negative amount prints the number instead of the word.
+DAMAGE_MISS, DAMAGE_DODGE, DAMAGE_PARRY, DAMAGE_BLOCK, DAMAGE_RESIST = 0x00, 0x01, 0x02, 0x04, 0x0B
 
 
 def build_spell_damage_log(attacker, victim, spell_id, result, amount, source):

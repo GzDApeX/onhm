@@ -38,6 +38,30 @@ def melee_damage(level):
     return 4 + 2 * max(1, level)
 
 
+MISS_CHANCE = 0.05          # [I] a creature swing misses the hero this often
+
+
+def defend(damage, attributes, rng):
+    """[I] Resolve a creature swing against the hero's defence (hero_stats attributes):
+    miss, then dodge, parry and block chances in turn, then armour mitigation. A block takes
+    off the hero's block value. Returns (result code, damage taken)."""
+    from . import hero_stats as hs
+    roll = rng.random()
+    for code, chance in ((spell.DAMAGE_MISS, MISS_CHANCE),
+                         (spell.DAMAGE_DODGE, attributes[hs.DODGE_CHANCE]),
+                         (spell.DAMAGE_PARRY, attributes[hs.PARRY_CHANCE])):
+        if roll < chance:
+            return code, 0
+        roll -= chance
+    blocked = roll < attributes[hs.BLOCK_CHANCE]
+    damage = max(1, round(damage * (1 - attributes[hs.MITIGATION])))
+    if blocked:
+        damage = max(0, damage - max(1, attributes[hs.BLOCK_VALUE]))
+        if damage == 0:
+            return spell.DAMAGE_BLOCK, 0
+    return spell.DAMAGE_HIT, damage
+
+
 def _toward(src, dst, distance):
     gap = math.dist(src, dst)
     if gap <= distance or gap == 0:
@@ -205,8 +229,11 @@ class CreatureAI:
         hero = self.hero()
         fields = self.s.hero_fields
         before = fields.get(ch.F_HP, fields.get(ch.F_MAX_HP, 100))
-        amount = min(before, melee_damage(mob['level']))
-        self.s.send(wire.MELEE_RESULT, wire.build_melee_result(guid, hero, spell.DAMAGE_HIT, amount))
+        result, amount = defend(melee_damage(mob['level']), self.s._hero_stats()['attributes'], self.rng)
+        amount = min(before, amount)
+        self.s.send(wire.MELEE_RESULT, wire.build_melee_result(guid, hero, result, amount))
+        if amount == 0:
+            return
         self.s.gm.set_fields({ch.F_HP: before - amount})
         if before - amount <= 0:
             self.hero_died(guid)

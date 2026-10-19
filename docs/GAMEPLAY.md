@@ -286,6 +286,11 @@ The skills/world part is an **experimental local prototype**:
   A wildlife creature aggroes when you damage it or come within 6 units, chases at speed 5
   (the hero moves at 7, so you can escape), stops at 3 units and swings every 2 s for
   `4 + 2*creature_level` damage, shown as a swing plus a floating number over the hero.
+  [I] Each swing rolls against the hero's defence (`combat.defend`, values from hero_stats, so
+  gear counts): 5% miss, then dodge, parry and block chance, then armour mitigation
+  (`armor / (armor + 400 + 85*level)`, max 75%); a block takes off the block value. Avoided
+  swings show the word (result codes 0 Miss, 1 Dodge, 2 Parry, 4 Block: [C] they map to
+  strings 11..14; the words are [I] from the order in string.bin) and do no damage.
   It leashes home (and refills HP) past 40 units from its spawn or from you. Training dummies
   never aggro or move. At 0 HP the hero dies; after the death animation the client's revive
   box offers release, which revives you at full HP at the map spawn point (`spawn_x/y/z` on
