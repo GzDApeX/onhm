@@ -7,9 +7,10 @@ LGM.login_panel.bkgRemember), so they do nothing on this client. They are repoin
 existing name strings LGM.login_panel.btnQQ / btnDiscord / btnKook, which nothing else hides
 (the buttons are visible by default; DlgLogin::onClicked @0x1002579c0 only opens their links).
 
-[C] DlgLogin::ShowServerButton @0x100257214 sets the node button (this+0x380) visible from
-WebSession::IsUnifiedCTotalTarget() @0x10007c614, which always returns 1. The call is replaced
-with `mov w0, #0`.
+[C] DlgLogin::ShowServerButton @0x100257214 and DlgLogin::Show @0x10025725c both set the node
+button (this+0x380) visible from WebSession::IsUnifiedCTotalTarget() @0x10007c614, which always
+returns 1. Both calls are replaced with `mov w0, #0`. (Patching only ShowServerButton left the
+button showing: checked in PlayCover, 2026-10-20.)
 
 File offset = vaddr - 0x100000000. Each patch checks the original instruction bytes first.
 Usage: python3 -I re/tools/patch_login_buttons.py <binary>   (patches in place; use a copy)
@@ -35,8 +36,10 @@ REPOINT = [
     (0x10025363c, b'LGM.dlgLanguage_kr', 0x100c9b892),      # -> LGM.login_panel.btnDiscord
     (0x100253ab8, b'LGM.login_panel.bkgRemember', 0x100c9b8cb),  # -> LGM.login_panel.btnKook
 ]
-NODE_CALL = 0x100257244            # bl WebSession::IsUnifiedCTotalTarget
-NODE_ORIG, MOV_W0_0 = 0x97f894f4, 0x52800000
+# bl WebSession::IsUnifiedCTotalTarget -> mov w0, #0
+NODE_CALLS = [(0x100257244, 0x97f894f4),   # in ShowServerButton
+              (0x100257678, 0x97f893e7)]   # in Show
+MOV_W0_0 = 0x52800000
 
 
 def u32(d, va):
@@ -73,12 +76,13 @@ def main(path):
         put(d, va + 4, add_imm(new & 0xfff))
         assert decode_target(d, va) == new
         print(f'{va:#x}: {old.decode()} -> {cstr(d, new).decode()}')
-    word = u32(d, NODE_CALL)
-    if word == NODE_ORIG:
-        put(d, NODE_CALL, MOV_W0_0)
-        print(f'{NODE_CALL:#x}: node button hidden')
-    elif word != MOV_W0_0:
-        sys.exit(f'{NODE_CALL:#x}: unexpected instruction {word:#010x}')
+    for va, orig in NODE_CALLS:
+        word = u32(d, va)
+        if word == orig:
+            put(d, va, MOV_W0_0)
+            print(f'{va:#x}: node button hidden')
+        elif word != MOV_W0_0:
+            sys.exit(f'{va:#x}: unexpected instruction {word:#010x}')
     open(path, 'wb').write(d)
 
 
