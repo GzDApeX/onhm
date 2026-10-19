@@ -257,7 +257,8 @@ The skills/world part is an **experimental local prototype**:
   seconds [I data] (180 s for most creatures, 90 s for Prairie Wolf, 10 h+ for bosses; clamped to
   10 s..24 h, 180 s when missing), and only once its corpse is gone: the corpse stays lootable for
   60 s or the respawn time when that is shorter. The countdown is per session (logging out
-  resets it). An idle spawn whose creature_spawns col 7 is 1 [I data: wildlife rows] roams: after
+  resets it). The `gameplay_max_creatures` limit keeps the nearest spawns: when a kill frees a
+  slot a farther spawn may fill it, and the respawn then evicts that farther idle spawn [I]. An idle spawn whose creature_spawns col 7 is 1 [I data: wildlife rows] roams: after
   a 4-12 s pause it walks at speed 2.5 to a random point within col 27 units [I data, usually 4]
   of its spawn point, one 0x0096 move packet per leg (the client walks it there and idles on
   arrival). Aggro interrupts a leg; a leash returns it to its spawn point, not to where it was

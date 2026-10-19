@@ -163,6 +163,30 @@ class RoamAndRespawnTests(tc.CreatureCombatTests):
         self.assertEqual(self.game.creatures[guid]['hp'], 30)
         self.assertNotIn(guid, self.game.dead_until)
 
+    async def test_respawn_takes_back_its_slot_from_a_farther_spawn(self):
+        # Limit 1: the kill frees the slot, a farther spawn fills it, and when the respawn time is
+        # up the nearer killed spawn replaces it (nearest spawns stay populated).
+        guid = await self.spawn(offset=20)
+        self.cfg.gameplay_max_creatures = 1
+        x, y, z = self.session.hero_pos
+        far_row = dict(self.row, id=13, x=x + 60)
+        self.game.spawns = [self.row, far_row]
+        far = (0x40a << 32) | 13
+        self.game.creatures[guid]['hp'] = 1
+        self.game.hit(5233, guid, 5)
+        self.game.corpses.despawn(guid)
+        await self.frames()
+        self.game.refresh()
+        self.game.refresh_timer.cancel()
+        ops = await self.frames()
+        self.assertEqual([struct.unpack_from('<Q', b)[0] for op, b in ops if op == 0x94], [far])
+        self.game.dead_until[guid] = 0
+        self.game.refresh()
+        self.game.refresh_timer.cancel()
+        ops = [(op, struct.unpack_from('<Q', b)[0]) for op, b in await self.frames() if op in (0x9c, 0x94)]
+        self.assertEqual(ops, [(0x9c, far), (0x94, guid)])
+        self.assertEqual(list(self.game.creatures), [guid])
+
     async def test_gm_spawned_creature_never_respawns_and_keeps_full_corpse_time(self):
         self.game = self.session.gameplay
         self.ai = self.game.combat

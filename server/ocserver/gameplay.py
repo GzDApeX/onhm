@@ -233,9 +233,20 @@ class Gameplay:
             if (distance <= radius and guid not in self.creatures and guid not in self.corpses.corpses
                     and self.dead_until.get(guid, 0) <= now):
                 nearest.append((distance, row['id'], guid, template, point, row))
-        for _, _, guid, template, point, row in sorted(nearest):
+        for distance, _, guid, template, point, row in sorted(nearest):
             if len(self.creatures) >= self.s.cfg.gameplay_max_creatures:
-                break
+                # [I policy] Keep the nearest spawns: a closer one (a respawn next to the hero after
+                # a farther spawn took the slot its death freed) replaces the farthest idle natural
+                # spawn, compared by spawn point so roaming cannot make them swap back and forth.
+                idle = [(math.dist(pos, m['home']), g) for g, m in self.creatures.items()
+                        if m.get('spawned') and m.get('ai') is None]
+                far, evict = max(idle, default=(0, None))
+                if evict is None or far <= distance:
+                    break
+                self.s.send(0x009c, build_object_remove(evict))
+                del self.creatures[evict]
+                if self.target == evict:
+                    self.target = 0
             self.add_creature(template['id'], point, guid, spawn=row)
             if self.dead_until.pop(guid, None) is not None:
                 log.info('%s respawned %s (%#x) at %s', self.s.peer, template['name'], guid, point)
@@ -297,7 +308,8 @@ class Gameplay:
             guid = (0x40a << 32) | self.manual_serial
         self.creatures[guid] = dict(entry=entry, name=template['name'], pos=pos, hp=hp, max_hp=hp, level=level,
                                     home=pos, wander=wander_radius(spawn),
-                                    respawn=respawn_seconds(template) if spawn else 0.0)
+                                    respawn=respawn_seconds(template) if spawn else 0.0,
+                                    spawned=spawn is not None)
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)
