@@ -11,7 +11,7 @@ import math
 import logging
 import struct
 
-from . import progression
+from . import progression, server_tables
 from .protocol import character, chat, world
 
 log = logging.getLogger("ocserver.gm")
@@ -263,7 +263,8 @@ class GMCommands:
             return
         row = self.s.db.get_character(self.s.selected_guid)
         audit = character_stats_audit(row, self.s, self.s.db.list_items(self.s.selected_guid),
-                                      getattr(self.s.server, 'item_catalog', {}))
+                                      getattr(self.s.server, 'item_catalog', {}),
+                                      start=server_tables.start_stats(self.s.server, row['race'], row['class']))
         hp = audit['health']
         res, attrs = audit['resource'], audit['attributes']
         self.reply(f"{row['name']}: level {row['level']}; HP {hp['current']}/{hp['maximum']}, "
@@ -272,7 +273,7 @@ class GMCommands:
             p = attrs['primary_values']
             self.reply(f"Str {p['strength']}, Agi {p['agility']}, Sta {p['stamina']}, Wis {p['wisdom']}, "
                        f"armour {attrs['armor']}.", t)
-        self.reply('Base stats are [I] class/level formulas; gear stat bonuses are read from item data. '
+        self.reply('Level-1 base stats are playercreateinfo data (APK) where present, growth per level is [I]; gear stat bonuses are read from item data. '
                    'Combat uses prototype damage, not original formulas.', t)
 
     def cmd_money(self, args, t):

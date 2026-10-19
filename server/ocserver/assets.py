@@ -43,7 +43,8 @@ def parse_ftable(blob):
     types = blob[ta:ta + cols].decode('ascii')
     if len(types) != cols or any(t not in 'ufksich' for t in types):
         raise ValueError('unsupported types')
-    if sum({'s': 6, 'c': 1, 'h': 2}.get(t, 4) for t in types) != stride:
+    # Empty tables (the APK's way_tracks, map_hook_script) are written with stride 0.
+    if count and sum({'s': 6, 'c': 1, 'h': 2}.get(t, 4) for t in types) != stride:
         raise ValueError('stride mismatch')
     if ids + count * 4 > len(blob) or data + count * stride > len(blob) or pool > len(blob):
         raise ValueError('truncated table')

@@ -29,8 +29,9 @@ def equipment_stats_audit(row, items, catalog):
                 scope='Class mask and required level only; item stat bonuses are added to the attributes regardless, sets, enchants and other restrictions are not calculated.')
 
 
-def character_stats_audit(row, session=None, items=None, catalog=None):
-    """items/catalog (db item rows, entry -> catalog row) add equipped gear bonuses; read-only."""
+def character_stats_audit(row, session=None, items=None, catalog=None, start=None):
+    """items/catalog (db item rows, entry -> catalog row) add equipped gear bonuses; start: the
+    race/class's level-1 primary stats (server_tables.start_stats); read-only."""
     from . import hero_stats
     live = session is not None and session.world_ready
     fields = session.hero_fields if live else {}
@@ -42,7 +43,7 @@ def character_stats_audit(row, session=None, items=None, catalog=None):
     level = fields.get(ch.F_LEVEL, row['level'])
     equipped = {i['slot']: (catalog or {}).get(i['entry_id'], {}).get('raw') or {}
                 for i in items or () if 0 <= i['slot'] < 20}
-    computed = hero_stats.compute(row['class'], level, equipped)
+    computed = hero_stats.compute(row['class'], level, equipped, start=start)
     attrs = computed['attributes']
     return dict(
         original_stats_verified=False,

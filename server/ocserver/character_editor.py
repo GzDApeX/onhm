@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import struct
 
+from . import server_tables
 from .gm import GMCommands, MAX_LEVEL
 from .protocol import character as ch
 from .catalog import CLASSES
@@ -63,7 +64,8 @@ class CharacterEditor:
             live = dict(hp=fields.get(ch.F_HP), max_hp=fields.get(ch.F_MAX_HP),
                         walk_speed=speed(ch.F_WALK_SPEED), run_speed=speed(ch.F_RUN_SPEED),
                         level=fields.get(ch.F_LEVEL), money=fields.get(ch.F_MONEY)) if session else None
-            audit = character_stats_audit(row, session, self.db.list_items(guid), self.admin.world.item_catalog)
+            audit = character_stats_audit(row, session, self.db.list_items(guid), self.admin.world.item_catalog,
+                                          start=server_tables.start_stats(self.admin.world, row['race'], row['class']))
             audit['equipment'] = equipment_stats_audit(row, self.db.list_items(guid), self.admin.world.item_catalog)
             return 200, dict(character=self.serialize(row), hero_fields=fields, live=live,
                              stats_audit=audit, options=self.options)

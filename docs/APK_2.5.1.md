@@ -26,6 +26,13 @@ ones are the server's own data, which we have been inferring ([I]) until now:
 `conf.bin` (15 MB) is a zip of 315 .tbl files plus `game_w.conf`; it looks like another copy of the
 table set and needs a closer look.
 
+**In use since 2026-10-20** (`server_tables.json`, `server/ocserver/server_tables.py`; column
+meanings in docs/GAMEPLAY.md "Server tables from the APK"): loot, playercreateinfo (start kit and
+level-1 stats), way_points (creature patrols; `way_tracks` and `map_hook_script` are simply empty),
+creature_visibleifquest (quest phasing) and creature_subname (reference only). Ids were checked:
+creature_proto rows are identical, item names and quest titles match (one renamed item).
+Not used yet: zone_creature, zone_object, scripts, item_prefix, spell_group, c_skills.
+
 ## Otherwise iOS data is the bigger set
 For shared tables iOS 2.2.2 has slightly more rows (items 8098 vs 8007, spells 8274 vs 8160,
 quests 1356 vs 1353, creature_spawns 17422 vs 17409), and iOS also has EventCalendar and Title

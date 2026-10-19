@@ -86,6 +86,8 @@ class Quests:
         self.item_starts = {int(k): v for k, v in data.get('item_starts', {}).items()}
         self.learn = {int(k): list(v) for k, v in data.get('learn', {}).items()}
         self.professions = {int(k): v for k, v in data.get('professions', {}).items()}
+        # Items some quest asks the hero to collect: they drop only while a quest needs them.
+        self.quest_items = frozenset(pair[0] for q in self.quests.values() for pair in q.get('collect', ()) if pair)
         self.active = {}        # quest id -> dict(slot, kills, items)
         self.done = set()
         self.loaded_for = None
@@ -291,6 +293,19 @@ class Quests:
     def kill_goals(self, qid):
         return [(i, goal) for i, goal in enumerate(goals(self.quests[qid]))
                 if goal and goal[0] == proto.GOAL_KILL]
+
+    def wants_item(self, entry):
+        """Loot filter: ordinary items always drop; a quest item only while an active quest still
+        needs more of it (counts as of the last bag sync)."""
+        if entry not in self.quest_items:
+            return True
+        self.load()
+        return any(goal and goal[0] == proto.GOAL_COLLECT and goal[1] == entry and state['items'][i] < goal[2]
+                   for qid, state in self.active.items() for i, goal in enumerate(goals(self.quests[qid]) or ()))
+
+    def done_quests(self):
+        self.load()
+        return self.done
 
     def wanted(self, creature, skip=None):
         """Is any unfinished kill objective (other than quest `skip`) still after this creature?"""

@@ -85,9 +85,13 @@ def resource_name(klass: int) -> str:
     return RESOURCE_NAMES.get(klass, 'MP')
 
 
-def base_primary(klass: int, level: int) -> list[int]:
-    """[I] Str, Agi, Sta, Wis for a class at a level."""
+def base_primary(klass: int, level: int, start=None) -> list[int]:
+    """Str, Agi, Sta, Wis for a class at a level. `start`: the race/class's level-1 values from
+    playercreateinfo col 11..14 ([C data], server_tables.py); without it the [I] CLASS_PROFILES
+    bases. The per-level gains are [I] either way."""
     profile = CLASS_PROFILES.get(klass, CLASS_PROFILES[1])
+    if start and len(start) == 4:
+        profile = [(base, gain) for base, (_, gain) in zip(start, profile)]
     level = max(1, level)
     return [int(base + gain * (level - 1)) for base, gain in profile]
 
@@ -132,14 +136,14 @@ def _weapon(raw):
     return int(raw.get(COL_DMG_MIN, 0)), int(raw.get(COL_DMG_MAX, 0)), int(raw.get(COL_SPEED, 0))
 
 
-def compute(klass: int, level: int, equipped: dict[int, dict] | None = None) -> dict:
+def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, start=None) -> dict:
     """equipped: equipment slot -> raw item prototype. Returns max_hp, max_resource, resource
     name and the 72 attribute values (ints, or floats for FLOAT_SLOTS)."""
     equipped = equipped or {}
     bonus = item_bonuses(equipped.values())
     b = lambda stat: bonus.get(stat, 0)
     strength, agility, stamina, wisdom = (
-        v + b(t) for v, t in zip(base_primary(klass, level), (IT_STR, IT_AGI, IT_STA, IT_WIS)))
+        v + b(t) for v, t in zip(base_primary(klass, level, start), (IT_STR, IT_AGI, IT_STA, IT_WIS)))
     max_hp = base_max_hp(stamina, level) + b(IT_HEALTH)
     max_resource = base_max_resource(klass, wisdom, level)
     if klass not in RESOURCE_NAMES:

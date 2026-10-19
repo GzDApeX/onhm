@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from . import (auction, gm, groups, hero_stats, instances, loot, mail, menu_replies, npcs, progression,
-               quests, social, talents)
+               quests, server_tables, social, talents)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -229,11 +229,47 @@ class WorldSession:
                                            req["klass"], gender=req["gender"], appearance=appearance)
             log.info("%s created character %r (guid=%d race=%d class=%d gender=%d)", self.peer,
                      req["name"], row["guid"], req["race"], req["klass"], req["gender"])
+            self._apply_start_kit(row)
             self.send(0x0048, msg.PacketWriter().u32(msg.GERR_OK).bytes())  # [U] create-ok code
         except Exception as exc:  # e.g. UNIQUE name collision
             log.info("%s create failed for %r: %s", self.peer, req["name"], exc)
             self.send(0x0048, msg.PacketWriter().u32(msg.GERR_TOKEN_EXPIRED).bytes())  # [U] placeholder error
         self._send_character_list()
+
+    def _apply_start_kit(self, row):
+        """New characters only: playercreateinfo's start map and position, starting gear (worn
+        where the client's own slot rule puts it, the rest in the bag), spells and action bars
+        (server_tables.py). Existing characters keep what they have. Without a row for the
+        race/class the configured start point applies on first entry, as before."""
+        kit = server_tables.player_create(server_tables.load_server_tables(self.server),
+                                          row["race"], row["class"]) if self.cfg.gameplay_enabled else None
+        if kit is None:
+            return
+        from .protocol import item as it
+        guid = row["guid"]
+        if kit["map"] in world.MAP_IDS and all(math.isfinite(v) for v in kit["pos"]):
+            self.db.save_character_position(guid, kit["map"], *kit["pos"])
+        catalog = getattr(self.server, "item_catalog", {}) or {}
+        occupied = set()
+        for entry, count in kit["items"]:
+            if catalog and entry not in catalog:
+                continue
+            raw = (catalog.get(entry) or {}).get("raw") or {}
+            try:
+                item = self.db.add_item(guid, entry, count)
+            except (OverflowError, ValueError) as exc:
+                log.info("%s start item %d skipped: %s", self.peer, entry, exc)
+                continue
+            slot = it.equip_slot_for(raw, occupied) if count == 1 and it.can_equip(raw) else None
+            if slot is not None and slot not in occupied:   # [I] a second same-slot item stays in the bag
+                self.db.move_item(guid, item["guid"], slot)
+                occupied.add(slot)
+        for spell_id in kit["spells"]:
+            self.db.learn_spell(guid, spell_id, row["class"])
+        for slot, spell_id in kit["bars"]:
+            self.db.set_character_action(guid, slot, spell_id, 0, 0)
+        log.info("%s start kit for %r: map %d at %s, %d items, %d spells", self.peer, row["name"],
+                 kit["map"], kit["pos"], len(kit["items"]), len(kit["spells"]))
 
     def on_delete_character(self, payload: bytes):
         if self.account is None:
@@ -413,7 +449,8 @@ class WorldSession:
             level = self.hero_fields.get(character.F_LEVEL, self.selected_row["level"])
         equipped = {r["slot"]: self._raw(r["entry_id"]) for r in self.db.list_items(self.selected_guid)
                     if it.EQUIP_START <= r["slot"] < it.EQUIP_END}
-        return hero_stats.compute(self.selected_row["class"], level, equipped)
+        return hero_stats.compute(self.selected_row["class"], level, equipped, start=server_tables.start_stats(
+            self.server, self.selected_row["race"], self.selected_row["class"]))
 
     def refresh_hero_stats(self, refill: bool = False, send_attributes: bool = True) -> dict:
         """Recompute after a level or gear change: 0x9E for changed HP/resource fields, then

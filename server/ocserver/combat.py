@@ -11,6 +11,11 @@ walks the unit straight to the destination at field19 * (1 + field20) and puts i
 state within 0.02 of it, so no further packet is needed; the server advances its own copy of
 the position by the same speed each tick.
 
+Patrols: a spawn with a patrol route (creature_spawns col 26 -> the APK's way_points,
+server_tables.py) walks its points in order instead of roaming, pausing at each for the point's
+time (way_points col 9 ms), looping where the route closes and turning back where it does not
+([I] for open routes). It leashes from, and evades back to, where it was pulled, then carries on.
+
 Pathing (navmesh.py): where the map has navmesh data, chase, evade and roam legs follow a path
 around walls and buildings, sent as one 0x0096 with the corner points (the client walks them in
 turn), and the server keeps its copy of the position on the mesh's ground. Without data (or
@@ -116,6 +121,8 @@ class CreatureAI:
                 or self.g.is_dummy(mob) or mob.get('ai') == 'chase'):
             return False
         mob.setdefault('home', mob['pos'])
+        if mob.get('patrol'):
+            mob['pulled_at'] = mob['pos']       # leash and evade from here, not the spawn point
         mob['ai'] = 'chase'
         mob.pop('roam_to', None)
         mob['next_swing'] = time.monotonic() + FIRST_SWING_SECONDS
@@ -201,10 +208,11 @@ class CreatureAI:
             if state == 'chase':
                 self._chase(guid, mob, hero_pos, now, dt)
             elif state == 'evade':
-                home = mob['home']
+                home = mob.get('pulled_at') or mob['home']
                 # Home itself may be off the mesh: the end of the path home counts too.
                 if math.dist(mob['pos'], home) < 0.05 or mob.pop('evaded', False):
                     mob['ai'] = None
+                    mob.pop('pulled_at', None)
                     mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
                     self._stop(guid, mob)
                     mob['hp'] = mob['max_hp']
@@ -216,19 +224,61 @@ class CreatureAI:
             self.hero_in_combat = chasing
             self.s.send(wire.COMBAT_ON if chasing else wire.COMBAT_OFF, wire.build_unit_only(self.hero()))
 
+    def _walk_leg(self, mob, dt):
+        """Advance an idle leg (roam or patrol) by one tick; True on arrival."""
+        path = mob.get('roam_path') or [mob['pos'], mob['roam_to']]
+        mob['pos'], mob['roam_path'] = navmesh.walk(path, WANDER_SPEED * dt)
+        nav = self.nav()
+        if nav and len(mob['roam_path']) > 1:
+            mob['pos'] = mob['roam_path'][0] = nav.ground(mob['pos'])
+        if len(mob['roam_path']) == 1:          # arrived: the client idles on its own
+            mob['roam_to'] = mob['roam_path'] = None
+            return True
+        return False
+
+    def _patrol(self, guid, mob, now, dt):
+        points, loop = mob['patrol']
+        i = mob.get('patrol_i', 0)
+        if mob.get('roam_to') is not None:
+            if self._walk_leg(mob, dt):
+                mob['roam_at'] = now + points[i][3]
+                self._next_point(mob, len(points), loop)
+            return
+        if now < mob.get('roam_at', 0):
+            return
+        dest = points[i][:3]
+        path = self._path(mob, dest)[:wire.MAX_PATH_POINTS]
+        if math.dist(mob['pos'], path[-1]) < WANDER_MIN_STEP:
+            mob['roam_at'] = now + max(points[i][3], TICK_SECONDS)
+            self._next_point(mob, len(points), loop)
+            return
+        mob['roam_to'], mob['roam_path'] = path[-1], path
+        self._send_path(guid, path, WANDER_SPEED)
+
+    @staticmethod
+    def _next_point(mob, count, loop):
+        """Next point index: wrap on a loop, turn back at either end of an open route [I]."""
+        if count < 2:
+            return
+        step = mob.get('patrol_dir', 1)
+        nxt = mob.get('patrol_i', 0) + step
+        if loop:
+            nxt %= count
+        elif not 0 <= nxt < count:
+            step = -step
+            nxt = mob['patrol_i'] + step
+        mob['patrol_i'], mob['patrol_dir'] = nxt, step
+
     def _roam(self, guid, mob, now, dt):
+        if mob.get('patrol'):
+            self._patrol(guid, mob, now, dt)
+            return
         radius = mob.get('wander', 0)
         if radius <= 0:
             return
         dest = mob.get('roam_to')
         if dest is not None:
-            path = mob.get('roam_path') or [mob['pos'], dest]
-            mob['pos'], mob['roam_path'] = navmesh.walk(path, WANDER_SPEED * dt)
-            nav = self.nav()
-            if nav and len(mob['roam_path']) > 1:
-                mob['pos'] = mob['roam_path'][0] = nav.ground(mob['pos'])
-            if len(mob['roam_path']) == 1:      # arrived: the client idles on its own
-                mob['roam_to'] = mob['roam_path'] = None
+            if self._walk_leg(mob, dt):
                 mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
             return
         if 'roam_at' not in mob:                # first idle tick: stagger the herd
@@ -248,7 +298,7 @@ class CreatureAI:
         self._send_path(guid, path, WANDER_SPEED)
 
     def _chase(self, guid, mob, hero_pos, now, dt):
-        if (self.hero_dead or math.dist(mob['pos'], mob['home']) > LEASH_RADIUS
+        if (self.hero_dead or math.dist(mob['pos'], mob.get('pulled_at') or mob['home']) > LEASH_RADIUS
                 or math.dist(mob['pos'], hero_pos) > LEASH_RADIUS):
             self.evade(guid, mob)
             return

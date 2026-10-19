@@ -284,8 +284,20 @@ The skills/world part is an **experimental local prototype**:
   corpse for 60 s. Tapping it sends 0x0300 SendLootBody (u64 corpse, u8 open); the reply is 0x0304
   LootPrizes (u64 corpse, u32 money, u8 count <= 9, per item u64 + item body + u32). 0x0301
   SendPickupItem (u64 corpse, i32 slot) takes an item (0x0094 into the bag, 0x0302 removes it from
-  the window); [I] a slot outside the item list takes the money. The client has no loot tables,
-  so contents are [I]: level x 3..8 money, 35% chance of one common item within 5 levels.
+  the window); [I] a slot outside the item list takes the money. The iOS client has no loot
+  tables; the Android 2.5.1 APK ships the server's (`server_tables.py`, data
+  `server/data/catalog/server_tables.json`, see "Server tables from the APK" below). [C data rows,
+  I application] A creature's loot_feature rows apply when its level is inside the feature's
+  level range; each item rolls its own percent chance and count range (stacks, e.g. Poor Fur x1..3
+  from a level-7 bear); the feature's drop limits then top up (chance-weighted) or trim the list.
+  Quest items (any quest's collect objective) drop only while an active quest still needs them.
+  Money is creature_proto col 14..15 [I data] (Timber Wolf 2..3 copper). Creatures with no loot rows
+  (198 of 1309 spawned hostile templates: rabbits, dummies, test templates) keep the old [I] roll:
+  level x 3..8 money, 35% chance of one common item within 5 levels. Every kill logs
+  `loot [table]` or `loot [invented]` with the contents. Headless check (2026-10-20, local server):
+  a Timber Wolf 757 (level 2) dropped 2 copper + Broken Tooth Fragment 5953 (its "Beast_1" feature:
+  5953 23%, 5959 5%, at least one), both picked up; 20,000 offline rolls give 5953 83%, 5959 18%,
+  each "1~2" gear item ~0.5%, Young Lobo 0.02%.
 - Hostile creatures fight back (`server/ocserver/combat.py`, `creature_ai_enabled`, default on).
   A wildlife creature aggroes when you damage it or come within 6 units, chases at speed 5
   (the hero moves at 7, so you can escape), stops at 3 units and swings every 2 s for
@@ -311,6 +323,27 @@ The skills/world part is an **experimental local prototype**:
   arrival). Aggro interrupts a leg; a leash returns it to its spawn point, not to where it was
   pulled. Movement type 0 (guards, vendors, scripted NPCs), GM `.mob` spawns and dummies stand
   still. Pauses and speed are [I].
+- Patrols (`combat.py`, `server_tables.py`): a spawn whose creature_spawns col 26 names a patrol
+  route [I data] walks the APK's way_points for it in order instead of roaming (704 hostile spawns;
+  the 225 NPC spawns with routes stand still for now: NPCs have no movement tick). It pauses at a
+  point for its col 9 ms (0, 5 s, 60 s, ...), loops where the route closes (809 of 921 routes) and
+  turns back at the ends of an open one [I]. Pulled, it leashes from and evades back to where it was
+  pulled, then carries on. Checked headless: Wandering Rogue spawn 4644 walked route 583
+  (x 126.67 -> 117.9 -> 114.0 -> 118.29 -> 126.67) in order.
+- Quest phasing (`gameplay.shown`, `npcs.py`): creatures and NPCs in the APK's
+  creature_visibleifquest appear only once quest col 1 is turned in and until quest col 2 is
+  [I data, from the starter/finisher chains: Malin Daragon 3273 finishes 833 (until 833), 3158
+  starts 834 (after 833, until 843), 3251 (after 843)]. Re-checked on the 3 s refresh; a hidden
+  one in combat stays until it leaves combat.
+- New characters (`session._apply_start_kit`): with gameplay on, the APK's playercreateinfo row
+  for the race/class sets the start map and position (Humans and Elves on map 1 at the trainers
+  beside the Dummy, 1.8 7.0 56.75; Orcs and Undead on map 7 West Land at -2639 32 100; Mendel on
+  map 6), the starting gear (worn where the client's equip-slot rule puts it, potions and bread
+  in the bag), spells (the class's four level-1 spells, which match our kits, plus Gathering,
+  Auto Shoot, Traveler's Campfire, ...) and bars (Auto Attack, the class's first spell).
+  Existing characters keep their position, bag, spells and bars. Level-1 Str/Agi/Sta/Wis come from
+  the same rows for every character (`hero_stats.base_primary`, human warrior 20/15/20/10);
+  the growth per level stays [I].
 - Pathing (`navmesh.py`, `navmesh_build.py`, `combat.py`, data in `server/data/navmesh`, tests
   `test_pathing.py`): chase, evade (leash) and roam legs walk around walls, buildings and
   cliffs instead of through them.
@@ -470,8 +503,30 @@ spell visuals and creature models. Protocol tests do not establish rendering.
 From `server/`:
 
 ```sh
-python3 -m ocserver.game_data --assets ../build/ipa/Payload/ONHMClient.app/ONHMAssets --out data/catalog/gameplay.json
+python3 -m ocserver.game_data --assets ../build/ipa/Payload/ONHMClient.app/ONHMAssets --out data/catalog/gameplay.json \
+    --apk-tables "../../apk-2.5.1/assets/ocdata/tables.bin"
 ```
+
+### Server tables from the APK
+`--apk-tables` also writes `server_tables.json` (`game_data.build_server_tables`) from the Android
+2.5.1 APK's tables.bin: the original server's own tables, which the iOS client does not ship. Ids
+join the iOS tables (all 3890 creature_proto rows identical, 8006 of 8007 item names and all 1353
+quest titles the same); rows naming items, creatures or spells the iOS tables lack are dropped.
+Column meanings are [I data] from the rows (no client code reads these tables):
+- `loot` col1 owner entry, col2 owner kind (1 creature, 2 item container, 3 static object/chest),
+  col3 loot_feature. `loot_feature` col1 loot_display_filter label, col2/col3 creature level range
+  (0/0 any), col4/col5 money (one row), col6/col7 fewest/most items dropped (0/0 no limit).
+  `loot_feature_items` col1 feature, col2 item, col3 chance %, col4/col5 count range.
+- `playercreateinfo` col1 race, col2 faction, col3 class, col4 map, col5 zone, col6..8 position,
+  col9 facing, col11..14 Str/Agi/Sta/Wis; col10, col15..20 [U]. `_items` (id, item, slot, count),
+  `_spells` (id, spell), `_bars` (id, bar slot, spell); `_skills` (skill 1 = 1/300) unused.
+- `way_points` col2 route (= its first point's id, named by creature_spawns col 26), col3/col4
+  previous/next point, col5 map, col6..8 position, col9 pause ms, col10/col11 [U].
+  `way_tracks` and `map_hook_script` are empty in this build (row count 0, stride 0: the FTABLE
+  reader now accepts empty tables).
+- `creature_visibleifquest` row id creature entry, col1 shown after quest, col2 shown until quest.
+- `creature_subname` title id -> String_Creature id; the iOS client already has each creature's
+  title as creature_appearance col 2, so it is kept for reference only.
 
 The extractor reads 8,274 spell records and creature templates with validated display references,
 17,422 spawn rows, and character-class skillset IDs. It also writes `npcs.json` beside the output
