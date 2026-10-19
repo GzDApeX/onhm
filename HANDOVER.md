@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, merged `skills-talents` (class spell kits, data-driven casting, talents).
+Last update: 2026-10-19, handbook use + crafting checked in game (Bronze Boots); Tailscale route to the PC.
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -24,7 +24,9 @@ a handbook from the bag (C2S 0x031B) teaches its recipe (0x0257, saved) and remo
 item in DlgBusinessSkills is a recipe spell cast (0x0247 -> 0x024A, reagents out, product 0x0094,
 0x024B SpellGo) and raises field 77 by 10 [I] while below required skill + 200. Recipes come from
 the client's spell_creation table (Bronze Boots 1231: 4 Bronze Mineral 5192 + 2 x 5426 -> 5371).
-In-game check as XPTest: see the line below.
+**Checked in game (2026-10-19, XPTest at skill 300):** Use on Handbook: Bronze Boots removed it and
+Bronze Boots appeared under Spells -> Blacksmithing; Produce showed "Producing..." for 3 s, took
+4 Bronze Mineral + 2 Flux (5426), put Bronze Boots in the bag and the rank went 30 -> 31 (skill 310).
 **Class spells + talents (merged 2026-10-19, see docs/GAMEPLAY.md):** SpellInit sends the class
 kit from skills.json; casts run from spell data (cooldowns, costs, AoE, auras, talent modifiers);
 the Talent window learns talents. Tests: `test_spells.py`. Smoke-tested headless on the real data
@@ -56,6 +58,11 @@ backup on the PC (needs the owner's OK: it adds a scheduled task), and an Androi
   Window 1446x840: chat arrow (717,803), Speak (70,525), type in the text field, return, close (1397,287);
   PLAY (1342,782); loot by tapping the dead target's portrait (330,105), then Pick All (1222,748);
   open a vendor by tapping the icon above the NPC's head. Goblin = `.mob 975`.
+  Bag/Spells: tap the hero portrait (75,100); Spells -> last category icon (967,675) = Blacksmithing.
+  Don't minimize the game window: PlayCover then backgrounds the app and it disconnects.
+- Away from home: the PC (Tailscale `DESKTOP-QATP1EB`, 100.102.104.91) advertises 192.168.0.0/24
+  as a Tailscale subnet route (approved 2026-10-19) and the Mac accepts routes, so the client and
+  `ssh onhm-pc` reach 192.168.0.26 unchanged from any network.
 - Client RE: Ghidra project `re/ghidra_proj` (copy it to a scratch dir before running headless),
   binary `re/bin/ONHMClient` (`nm -C` for symbols), scripts `re/DecompileTargets.java` and
   `re/FindRefsDecompile.java`. Analyzer:
