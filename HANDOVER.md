@@ -2,9 +2,13 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
+Last update: 2026-10-19, event (festival) creatures no longer spawn unless config `active_festivals` lists them;
+creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
 ## Where things stand
+Audit 2026-10-19: festival creatures (creature_proto col 64) were spawning everywhere; now off by
+default (`active_festivals: [1]` in the config turns Winter Solstice on). Class spell visuals checked
+headless for all 4 classes: SpellStart/SpellGo carry each spell's own visual (spell_new col 26).
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
 combat, creature AI and death/revive, XP/levels, NPC gossip, vendors (open, buy and sell),
 corpse loot (money and items, several corpses in a row), and GM commands (`.mob`, `.tele`, `.hp`, ...).

@@ -129,6 +129,11 @@ The skills/world part is an **experimental local prototype**:
 - `.skills` lists supported spells. Select a creature and tap a skill, or use
   `.cast <id> [creature guid]`. Basic attack currently performs one hit per native
   start-attack request, not a complete sustained-auto-attack simulation.
+- Event creatures: creature_proto col 64 [I data] is the creature's festival (tables/festival:
+  1 Winter Solstice, 2 Anniversary, 509 Halloween, ...; 176 templates, 1587 spawn rows such as
+  snowmen and event bosses). The client never reads the festival table ([C] GetTable<Festival>
+  @0x100b2eba0 has no code callers), so [I policy] they spawn (wildlife and NPCs alike) only for
+  festival ids listed in config `active_festivals` (default none). gameplay.active_spawns.
 - Nearby wildlife is streamed from the shipped creature_spawns data at its native
   map positions. English creature-name matching selects wildlife for this first
   pass; this is [I] server policy, not verified faction/quest classification.
