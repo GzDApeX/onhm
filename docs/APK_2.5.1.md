@@ -40,3 +40,20 @@ Spot-check that before relying on them.
 - `libgame.so`: 32-bit ARM, stripped. Less useful for reverse engineering than the iOS binary,
   which has symbols. It's the basis for a possible Android client later: it would need the
   server address re-keyed in libgame.so plus dealing with the Jiagu-packed Java layer.
+
+## Second pass (2026-10-19)
+- **It's a private-server repack, and its server list is plain text.** `conf.bin` holds
+  `game_w.conf` and `game.conf` (INI). `[network]` lists servers as `host:7011` (other people's
+  servers, e.g. 43.160.235.219 and 43.142.135.93; never contact them) plus `LOCAL = localhost:7011`,
+  and `game.conf` has `UC_HOST = http://<host>:16088/iphone_subscription_player.php`. Same world
+  port and web API path as ours. So an **Android client could be pointed at our PC by editing
+  those conf files** (repack conf.bin, re-sign the APK) instead of patching libgame.so. The
+  Jiagu-protected Java layer and the UC SDK login still need checking. This is the most promising
+  route to an Android build.
+- `conf.bin` = the same 315 tables as tables.bin, plus the EventCalendar/Title string tables and the two conf files.
+- AI/event scripts: **not shipped.** `scripts` names 2172 `.graphml` files, but neither
+  tables.bin, conf.bin, init.bin, res.bin nor libgame.so contain them (server-side only).
+- `res/res.bin` = about 9,900 .tga textures plus shaders and models (not compared with iOS yet).
+- `icons.bin`: 506 icons iOS lacks (gem and "lotto" gem icons, creature avatars, VIP/gift heads,
+  achievements). `UI.bin` is packed differently (IGM.swf/LGM.swf plus store/VIP/price-off images).
+- `assets/ondev/{p,k}`: encrypted blobs (`OKDF` header), SDK or protector data. Ignored.
