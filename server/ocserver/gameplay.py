@@ -4,7 +4,9 @@
 cast timing from spell_new col16, nearby English-name wildlife selection
 (NPC templates excluded by data, npcs.py),
 level/HP from creature_proto col4/7. These are not full game simulation rules.
-Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py). Recipe casts craft (crafting.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
+Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py).
+Killed spawn-point creatures come back at their spawn point after creature_proto col 19 seconds
+(respawn_seconds); idle ones with a wander radius roam around it (combat.py). Recipe casts craft (crafting.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -40,6 +42,25 @@ DUMMY = re.compile(r'dummy', re.I)
 DUMMY_REFILL_SECONDS = 3.0
 # [C data] creature_proto col 7 HP reaches 500000 (dummy 4275); keep a sanity cap above that.
 MAX_CREATURE_HP = 10_000_000
+# [I data] creature_proto col 19 (= col 20 on all but 21 rows) as the respawn time in seconds:
+# 180 on 81% of templates, 90 for Prairie Wolf 756, 36000+ for bosses and quest spirits, 1 for
+# dummies and scripted NPCs. [I policy] clamped to RESPAWN_RANGE; missing or 0 -> the default.
+RESPAWN_DEFAULT_SECONDS = 180.0
+RESPAWN_RANGE = (10.0, 86400.0)
+MAX_WANDER_RADIUS = 20.0    # [I] sanity cap; creature_spawns col 27 tops out at 20
+
+
+def respawn_seconds(template):
+    value = float((template.get('raw') or {}).get('19') or 0) or RESPAWN_DEFAULT_SECONDS
+    return max(RESPAWN_RANGE[0], min(RESPAWN_RANGE[1], value))
+
+
+def wander_radius(spawn):
+    """creature_spawns col 27 when col 7 (movement type) is 1, else 0 (stands still)."""
+    if not spawn or spawn.get('move') != 1:
+        return 0.0
+    radius = float(spawn.get('wander') or 0)
+    return max(0.0, min(MAX_WANDER_RADIUS, radius)) if math.isfinite(radius) else 0.0
 log = logging.getLogger(__name__)
 
 
@@ -208,12 +229,16 @@ class Gameplay:
             guid = (0x40a << 32) | row['id']
             point = (row['x'], row['y'], row['z'])
             distance = math.dist(pos, point)
-            if distance <= radius and guid not in self.creatures and self.dead_until.get(guid, 0) <= now:
-                nearest.append((distance, row['id'], guid, template, point))
-        for _, _, guid, template, point in sorted(nearest):
+            # A killed creature returns once its respawn time passed and its corpse is gone.
+            if (distance <= radius and guid not in self.creatures and guid not in self.corpses.corpses
+                    and self.dead_until.get(guid, 0) <= now):
+                nearest.append((distance, row['id'], guid, template, point, row))
+        for _, _, guid, template, point, row in sorted(nearest):
             if len(self.creatures) >= self.s.cfg.gameplay_max_creatures:
                 break
-            self.add_creature(template['id'], point, guid)
+            self.add_creature(template['id'], point, guid, spawn=row)
+            if self.dead_until.pop(guid, None) is not None:
+                log.info('%s respawned %s (%#x) at %s', self.s.peer, template['name'], guid, point)
         self.npcs.refresh()
         self.quests.refresh()
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
@@ -240,7 +265,10 @@ class Gameplay:
                               ignore_limit=True)
         return entries
 
-    def add_creature(self, entry, pos=None, guid=None, *, replace_farthest=False, ignore_limit=False):
+    def add_creature(self, entry, pos=None, guid=None, *, replace_farthest=False, ignore_limit=False,
+                     spawn=None):
+        """`spawn` (a creature_spawns row) makes the creature respawn there after a kill and roam
+        around it; GM and dummy spawns have none: they never come back and stand still."""
         if entry not in self.templates:
             raise ValueError('Unknown creature template. Use .mobs <name> to find an ID.')
         limit = self.s.cfg.gameplay_max_creatures
@@ -267,7 +295,9 @@ class Gameplay:
         if guid is None:
             self.manual_serial += 1
             guid = (0x40a << 32) | self.manual_serial
-        self.creatures[guid] = dict(entry=entry, name=template['name'], pos=pos, hp=hp, max_hp=hp, level=level)
+        self.creatures[guid] = dict(entry=entry, name=template['name'], pos=pos, hp=hp, max_hp=hp, level=level,
+                                    home=pos, wander=wander_radius(spawn),
+                                    respawn=respawn_seconds(template) if spawn else 0.0)
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)
@@ -417,9 +447,13 @@ class Gameplay:
         elif mob['hp'] == 0:
             # The creature becomes a lootable corpse (loot.py); it leaves the live creature list
             # so AI and visibility refresh ignore it, and is removed after its corpse timer.
+            # Spawn-point creatures come back after their respawn time; the corpse never outlasts it
+            # (refresh also waits for the corpse to go).
             del self.creatures[target]
-            self.corpses.on_kill(target, mob)
-            self.dead_until[target] = time.monotonic() + 30
+            delay = mob.get('respawn', 0)
+            self.corpses.on_kill(target, mob, lifetime=delay or None)
+            if delay:
+                self.dead_until[target] = time.monotonic() + delay
             self.award_kill(mob)
             self.quests.on_kill(mob)
         else:

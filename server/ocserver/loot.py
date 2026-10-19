@@ -1,7 +1,8 @@
 """Creature corpses and their loot. Wire layouts and client addresses: protocol/loot.py.
 
 On a kill the creature stays as a corpse (0x0507 UnitDead marks it dead on the client, which is
-all Hero::StartInteractive needs to offer looting), is removed after CORPSE_SECONDS, and carries
+all Hero::StartInteractive needs to offer looting), is removed after CORPSE_SECONDS (or its respawn
+time when shorter; the respawned creature reuses the guid, gameplay.py), and carries
 rolled loot. The client ships no loot tables (creature loot is server data in this game), so the
 contents are local [I] policy: money scaled by creature level, sometimes one level-appropriate
 common item from the client's item catalog.
@@ -50,12 +51,14 @@ class Corpses:
                 corpse['timer'].cancel()
         self.corpses = {}
 
-    def on_kill(self, guid, mob):
-        """Keep the dead creature as a lootable corpse instead of removing it."""
+    def on_kill(self, guid, mob, lifetime=None):
+        """Keep the dead creature as a lootable corpse instead of removing it, for CORPSE_SECONDS
+        or `lifetime` (the creature's respawn time) when that is shorter."""
         catalog = getattr(self.s.server, 'item_catalog', {})
         money, items = roll_loot(mob.get('level', 1), catalog, self.rng)
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
-        timer = self.s.server.loop.call_later(CORPSE_SECONDS, self.despawn, guid)
+        seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
+        timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
         self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), money=money,
                                   items=list(items), timer=timer)
 

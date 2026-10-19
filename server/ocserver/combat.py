@@ -1,11 +1,19 @@
-"""Hostile creature AI: aggro, chase, melee, leash, hero death and release.
+"""Hostile creature AI: idle roaming, aggro, chase, melee, leash, hero death and release.
 
 Wire shapes are in protocol/combat.py. Everything numeric here is [I] local policy, not
 reversed server rules: radii, speeds, swing cooldown, damage from creature level, the HP
-refill after a leash, and the respawn point. Training dummies never aggro or move.
+refill after a leash, roam pauses and the respawn point. Training dummies never aggro or move.
+
+Roaming: an idle creature with a wander radius (creature_spawns col 27, gameplay.wander_radius)
+walks to a random point within that radius of its spawn point, waits, and picks another. Each
+leg is one 0x0096 move packet (position, destination, speed): MoveBase::Update @0x1001253b8
+walks the unit straight to the destination at field19 * (1 + field20) and puts it in the idle
+state within 0.02 of it, so no further packet is needed; the server advances its own copy of
+the position by the same speed each tick.
 """
 import logging
 import math
+import random
 import time
 
 from .protocol import character as ch, combat as wire, spell, world
@@ -19,6 +27,9 @@ EVADE_SPEED = 8.0
 SWING_SECONDS = 2.0
 FIRST_SWING_SECONDS = 0.5
 REVIVE_GRACE_SECONDS = 5.0  # no proximity aggro right after a revive (attacking still pulls)
+WANDER_SPEED = 2.5          # half the chase speed: a walk
+WANDER_PAUSE = (4.0, 12.0)  # seconds idle between roam legs
+WANDER_MIN_STEP = 1.0       # skip roam targets closer than this
 log = logging.getLogger(__name__)
 
 
@@ -36,9 +47,10 @@ def _toward(src, dst, distance):
 
 
 class CreatureAI:
-    def __init__(self, gameplay):
+    def __init__(self, gameplay, rng=random):
         self.g = gameplay
         self.s = gameplay.s
+        self.rng = rng
         self.timer = None
         self.hero_dead = False
         self.hero_in_combat = False
@@ -80,6 +92,7 @@ class CreatureAI:
             return False
         mob.setdefault('home', mob['pos'])
         mob['ai'] = 'chase'
+        mob.pop('roam_to', None)
         mob['next_swing'] = time.monotonic() + FIRST_SWING_SECONDS
         self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, self.hero()))
         self.s.send(wire.COMBAT_ON, wire.build_unit_only(guid))
@@ -114,7 +127,7 @@ class CreatureAI:
             if guid not in self.g.creatures or self.g.is_dummy(mob):
                 continue
             if mob.get('cc_until', 0) > now:       # [I] stunned / asleep (spellcast.py)
-                if mob.get('moving'):
+                if mob.get('moving') or mob.pop('roam_to', None) is not None:
                     mob['moving'] = False
                     self._stop(guid, mob)
                 continue
@@ -125,6 +138,7 @@ class CreatureAI:
                     self.aggro(guid)
                     state = mob.get('ai')
                 else:
+                    self._roam(guid, mob, now, dt)
                     continue
             if state == 'chase':
                 self._chase(guid, mob, hero_pos, now, dt)
@@ -132,6 +146,7 @@ class CreatureAI:
                 home = mob['home']
                 if math.dist(mob['pos'], home) < 0.05:
                     mob['ai'] = None
+                    mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
                     self._stop(guid, mob)
                     mob['hp'] = mob['max_hp']
                     self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
@@ -141,6 +156,31 @@ class CreatureAI:
         if chasing != self.hero_in_combat and not self.hero_dead:
             self.hero_in_combat = chasing
             self.s.send(wire.COMBAT_ON if chasing else wire.COMBAT_OFF, wire.build_unit_only(self.hero()))
+
+    def _roam(self, guid, mob, now, dt):
+        radius = mob.get('wander', 0)
+        if radius <= 0:
+            return
+        dest = mob.get('roam_to')
+        if dest is not None:
+            mob['pos'] = _toward(mob['pos'], dest, WANDER_SPEED * dt)
+            if mob['pos'] == dest:              # arrived: the client idles on its own
+                mob['roam_to'] = None
+                mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
+            return
+        if 'roam_at' not in mob:                # first idle tick: stagger the herd
+            mob['roam_at'] = now + self.rng.uniform(0, WANDER_PAUSE[1])
+        if now < mob['roam_at']:
+            return
+        home = mob['home']
+        angle = self.rng.uniform(0, 2 * math.pi)
+        reach = radius * math.sqrt(self.rng.random())   # uniform over the disc
+        dest = (home[0] + reach * math.cos(angle), home[1], home[2] + reach * math.sin(angle))
+        if math.dist(mob['pos'], dest) < WANDER_MIN_STEP:
+            mob['roam_at'] = now + self.rng.uniform(*WANDER_PAUSE)
+            return
+        mob['roam_to'] = dest
+        self.s.send(wire.UPDATE_POSITION, wire.build_creature_move(guid, mob['pos'], dest, WANDER_SPEED))
 
     def _chase(self, guid, mob, hero_pos, now, dt):
         if (self.hero_dead or math.dist(mob['pos'], mob['home']) > LEASH_RADIUS

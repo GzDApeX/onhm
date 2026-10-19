@@ -149,9 +149,9 @@ The skills/world part is an **experimental local prototype**:
 - Casts have start/go/failure replies and update target HP. Each hit/heal also sends 0x0256
   SpellDamageLog (u64 attacker, u64 victim, u32 spell, i32 result, i32 amount, u64 source):
   result 0x14 = normal hit, 0x0e = heal ("+N"), 5/0xc/0x13 = crit; the client only draws the
-  number when `source` is the hero (Unit::DisplayCombatLog @0x10014f0a4). HP reaching zero removes
-  the creature; natural spawns become eligible again after 30 seconds. Manual
-  creatures are session-only. A supported healing spell targets the hero.
+  number when `source` is the hero (Unit::DisplayCombatLog @0x10014f0a4). HP reaching zero leaves
+  a corpse (Loot below); natural spawns respawn at their spawn point (see Respawns and roaming).
+  Manual creatures are session-only and never come back. A supported healing spell targets the hero.
 
 - NPCs (`npcs.py`, wire in `protocol/npc.py`): 1,414 templates / 1,836 shipped spawns are
   non-hostile NPCs: creature_proto col 11 (the interaction flag word the client reads at
@@ -252,8 +252,19 @@ The skills/world part is an **experimental local prototype**:
   never aggro or move. At 0 HP the hero dies; after the death animation the client's revive
   box offers release, which revives you at full HP at the map spawn point (`spawn_x/y/z` on
   `spawn_map_id`, otherwise where you entered the map). Numbers are all [I] policy.
+- Respawns and roaming (`gameplay.py`, `combat.py`): a killed natural spawn comes back at its
+  creature_spawns position, with the same guid and full HP, after creature_proto col 19
+  seconds [I data] (180 s for most creatures, 90 s for Prairie Wolf, 10 h+ for bosses; clamped to
+  10 s..24 h, 180 s when missing), and only once its corpse is gone: the corpse stays lootable for
+  60 s or the respawn time when that is shorter. The countdown is per session (logging out
+  resets it). An idle spawn whose creature_spawns col 7 is 1 [I data: wildlife rows] roams: after
+  a 4-12 s pause it walks at speed 2.5 to a random point within col 27 units [I data, usually 4]
+  of its spawn point, one 0x0096 move packet per leg (the client walks it there and idles on
+  arrival). Aggro interrupts a leg; a leash returns it to its spawn point, not to where it was
+  pulled. Movement type 0 (guards, vendors, scripted NPCs), GM `.mob` spawns and dummies stand
+  still. Pauses and speed are [I].
 
-**Not implemented:** roaming/pathing AI (creatures chase in straight lines, through walls), collision-aware placement,
+**Not implemented:** pathing (creatures chase and roam in straight lines, through walls), collision-aware placement,
 spell-specific damage formulas, resources, full cooldown rules, auras/DoTs/AoEs,
 cast cancellation, sustained auto attack, creature spells, corpse runs, quest items or
 quest objectives other than kills.
@@ -280,7 +291,10 @@ starter/finisher links). Output is ignored in
 `server/data/catalog/`. The extended FTABLE decoder handles `i` (signed 32-bit),
 `c` (one byte), and `h` (two bytes); row stride is checked for every table.
 Creature spawn column semantics (entry/map/xyz/facing) are [I], cross-checked
-against template IDs, map IDs and the coordinate data. Unknown raw fields are
+against template IDs, map IDs and the coordinate data. Spawn rows also carry `move` (col 7,
+movement type: 1 on wildlife rows) and `wander` (col 27, roam radius), both [I data]; the
+client never reads creature_spawns (DatabaseMgr::GetTable<CreatureSpawn> @0x100b2e968 has no
+callers). The respawn time is read from the template's raw creature_proto col 19. Unknown raw fields are
 not silently assigned gameplay meanings.
 
 Config flags:
@@ -427,7 +441,10 @@ Full readers with addresses are in `server/ocserver/protocol/combat.py`. Summary
   MoveBase::LoadMoveInfoFromPack @0x100125ad4: u64 guid, u8, u8, i32 mode (<0 stop),
   f32 field 19, f32 field 20 (speed = f19 * (1 + f20)), f32 xyz position, u32 path count,
   [path], u8, f32 xyz destination, i32 (<0 ends). Count 0 = walk straight to the destination
-  (MoveBase::Update @0x1001253b8); destination == position stops. HandlePlayerMovement
+  (MoveBase::Update @0x1001253b8; SetOwnerMoveToPos @0x1001257f8 sets the run state 1, the
+  speed and the facing, and settles the height on the ground with CPhysics::GetHeight, so a
+  roam point keeps the spawn's y); within 0.02 of the destination it switches to idle state 5,
+  so destination == position stops and a roam leg needs only its one packet. HandlePlayerMovement
   (0x0223-0x022c) is not used for creatures: it casts the unit to Player and calls PredictMove.
 - HandleObjectCombat @0x100024ab8: 0x013a u64 unit + u64 target (set target, 0 clears),
   0x013d u64 unit (StopAttack), 0x013e u64 unit, u64 attacker, u64 victim, u64 source,
