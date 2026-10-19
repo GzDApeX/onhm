@@ -5,7 +5,7 @@ Updated on every merge into main (see CLAUDE.md). Newest state first; keep it sh
 Last update: 2026-10-20, APK 2.5.1 third pass merged (docs only: docs/APK_2.5.1.md "Third pass";
 the 2.5.1 client speaks our exact protocol, its other assets are not better than iOS); before that
 APK server tables merged (real loot tables, start kits for new
-characters, creature patrol routes, quest phasing; checked headless, not yet in the real client);
+characters, creature patrol routes, quest phasing; checked headless; APK loot also checked in the real client 2026-10-20);
 before that 2026-10-19, world audit merged (creatures spawn by creature_proto col 6 reaction, not
 by name; docs/WORLD_AUDIT.md); before that creature pathing merged (creatures walk around walls; checked headless on
 the real map data, not yet in the real client); before that groups and dungeon instances, the auction
@@ -39,7 +39,9 @@ walk their way_points patrol route (creature_spawns col 26); 225 NPC spawns with
 (col1 after quest, col2 until quest turned in). **Checked headless (local server, 2026-10-20):** a
 new warrior spawned at the pci point with Rookie gear worn; a killed Timber Wolf dropped 2 copper +
 Broken Tooth Fragment (its Beast_1 row), both picked up; Wandering Rogue spawn 4644 walked route 583
-in order. **Not yet checked in the real client:** the new start point and gear on screen, stacked
+in order. **Real client (testing_v0.3, 2026-10-20):** `.mob 975` Goblin dropped exactly its APK row
+("Random test": item 6611 Essence of Soul Signet, no money), bind prompt shown, picked up.
+**Not yet checked in the real client:** the new start point and gear on screen, stacked
 loot counts in the loot window, patrol walking, phased NPCs appearing after a turn-in.
 **World audit (merged 2026-10-19, docs/WORLD_AUDIT.md, tests in test_gameplay/test_npcs/test_combat):**
 hostile spawns were picked by an English name regex (wolf|boar|...), so 10k+ shipped rows never
