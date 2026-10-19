@@ -8,13 +8,14 @@ import socket
 import tempfile
 import unittest
 import urllib.request
+from unittest import mock
 from pathlib import Path
 
 from ocserver.authserver import AuthServer
 from ocserver.config import Config
 from ocserver.db import Database
 from ocserver.gameserver import WorldServer
-from ocserver.handover import Handover
+from ocserver.handover import Handover, open_log
 
 PING = bytes.fromhex("0a0015000a0040e20100")    # C2S 0x0015 Ping, u32 123456
 PONG = bytes.fromhex("0a0016000000" "40e20100")  # S2C 0x0016 Pong echoing it
@@ -124,6 +125,26 @@ class HandoverTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(refused(self.auth_port))
         self.assertEqual(await self.ping(), PONG)
         task.cancel()
+
+
+class OpenLogTests(unittest.TestCase):
+    def test_appends_and_falls_back_when_locked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "logs_server.out"
+            path.write_text("old\n")
+            with open_log(str(path)) as f:
+                f.write("new\n")
+            self.assertEqual(path.read_text(), "old\nnew\n")
+            real_open = open
+            def locked(p, *a, **k):
+                if Path(p) == path:
+                    raise PermissionError(13, "in use")
+                return real_open(p, *a, **k)
+            with mock.patch("builtins.open", locked), mock.patch("os.getpid", return_value=42):
+                f = open_log(str(path))
+            f.close()
+            self.assertEqual((Path(tmp) / "logs_server.42.out").read_text(),
+                             f"{path} is locked by the previous server; logging here instead\n")
 
 
 if __name__ == "__main__":

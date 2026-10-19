@@ -1,12 +1,13 @@
 import argparse
 import asyncio
 import logging
+import sys
 
 from .authserver import AuthServer
 from .config import Config
 from .db import Database
 from .gameserver import WorldServer
-from .handover import Handover
+from .handover import Handover, open_log
 
 
 def main():
@@ -17,7 +18,10 @@ def main():
     ap.add_argument("--create-account", metavar="NAME", help="create an account and exit")
     ap.add_argument("--no-auth", action="store_true", help="do not start the HTTP auth endpoint")
     ap.add_argument("--auth-port", type=int, help="override auth_port (default 8080)")
+    ap.add_argument("--log-file", help="append stdout/stderr and the log here (the Windows updater)")
     args = ap.parse_args()
+    if args.log_file:
+        sys.stdout = sys.stderr = open_log(args.log_file)
 
     cfg = Config.load(args.config)
     if args.host:

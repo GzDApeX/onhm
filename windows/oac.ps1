@@ -103,8 +103,14 @@ function Start-Server {
     & $Python "$Repo\windows\merge_config.py" 2>&1 | ForEach-Object { [void](Write-Log "$_") }
     if (-not (Test-Path "$dir\data\ocserver.sqlite3")) { Copy-Item "$dir\data\ocserver.seed.sqlite3" "$dir\data\ocserver.sqlite3" }
     New-Item -ItemType Directory -Force "$dir\logs\captures" | Out-Null
-    $cmd = "cmd.exe /c `"`"$Python`" -m ocserver --config config.json --host 0.0.0.0 >> `"$out`" 2>&1`""
-    Add-Content $out ("[{0:yyyy-MM-dd HH:mm:ss}] starting ONHM server at {1}" -f (Get-Date), (Invoke-Git rev-parse --short HEAD)) -Encoding utf8
+    # The server opens its log itself (--log-file): a `cmd /c ... >> $out` redirect locks the file,
+    # and during a handover the old server still has it open. Both append with shared access.
+    $cmd = "`"$Python`" -m ocserver --config config.json --host 0.0.0.0 --log-file `"$out`""
+    $line = "[{0:yyyy-MM-dd HH:mm:ss}] starting ONHM server at {1}" -f (Get-Date), (Invoke-Git rev-parse --short HEAD)
+    try {
+        $w = New-Object IO.StreamWriter([IO.File]::Open($out, 'Append', 'Write', 'ReadWrite'))
+        $w.WriteLine($line); $w.Close()
+    } catch { [void](Write-Log "could not write to ${out}: $($_.Exception.Message)") }
     # Win32_Process.Create detaches from the scheduled task's job, so the server outlives the task run.
     $r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $dir }
     if ($r.ReturnValue -ne 0) { [void](Write-Log "start failed: Win32_Process.Create returned $($r.ReturnValue)"); return $false }
