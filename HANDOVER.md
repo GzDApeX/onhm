@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, phone build fixed (`testing_v0.1-utf8.ipa`, see below); social merged: whispers, chat channels between players, friends/ignore
+Last update: 2026-10-19, deploy restarts hand over to the new server (no more client crash at 0x258); phone build fixed (`testing_v0.1-utf8.ipa`, see below); social merged: whispers, chat channels between players, friends/ignore
 list (schema v8); checked headless with two clients, not yet in the real client.
 creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
@@ -90,6 +90,18 @@ to the bag, an empty node turns "opened" (0x009F) and leaves after 3 s; a new on
 **Checked in game (2026-10-19, XPTest):** `.node ore` showed the crystal ore rock; tapping it
 (sometimes twice: the first tap can miss the model) cast Gather Mine, the Loot window listed Bronze
 Mineral x3 + Flux x2, Pick All put both in the bag and the node vanished.
+
+**Deploy restarts no longer crash a client in the world (2026-10-19, `handover.py`, tests in
+`test_handover.py`, cause with addresses in docs/WINDOWS_SETUP.md "Restart handover"):** the
+crash at 0x258 on every deploy was the client's instant reconnect sending getconsumedinfo
+(state 1) while port 8080 was closed; the error path calls ReturnToLogin@100255dc4, which reads
+the null Singleton<LGM> (+0x258). oac.ps1 now asks the running server to close its ports but keep
+its players (`server\logs\handover.request`), starts the new one, and kills the old one only
+once 7011 and 8080 are up. Also fixed: Start-Server's `return $false` was truthy (log lines leaked
+into the return value), so a failed start never rolled back. The first deploy of this still
+stops the old server the old way (it can't answer). Windows port re-bind checked on the PC;
+**not yet checked in game:** that the client then reconnects into the world (or at least lands
+on the login screen) instead of crashing.
 
 ## In flight
 None.

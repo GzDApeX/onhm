@@ -25,11 +25,37 @@ Mac (edit, test, git push) --> GitHub GzDApeX/onhm --> Windows PC (auto-update e
    the lock, because a parallel run once broke the task's staging checkout).
 2. The updater fetches `main`. If only files outside `server/` changed, it fast-forwards without
    a restart. Otherwise it runs every `server/tests/test_*.py` in a throwaway checkout; if they
-   pass it stops the server, fast-forwards, and starts it again. A commit whose tests fail is
-   recorded in `deploy\bad_commit.txt` and skipped until you push a fix. If the new code doesn't
-   open port 7011 within 30 s it rolls back.
+   pass it hands over to the new code (below), fast-forwards, and starts it. A commit whose tests
+   fail is recorded in `deploy\bad_commit.txt` and skipped until you push a fix. If the new code
+   doesn't open port 7011 within 30 s it rolls back.
 3. The updater is also the watchdog: a stopped server is restarted within a minute (also after a
    reboot).
+
+### Restart handover (why a deploy no longer crashes a client that is in the world)
+A plain stop dropped every player while ports 7011/8080 stayed closed for the ~5 s the new
+process takes to boot. The client reconnects at once (`CGameSession::OnDisconnect@100036b2c`
+keeps its ReconnectMgr when a hero exists) and redoes the web login, which sends
+`?action=getconsumedinfo` in state 1 (`WebSession::InitGetConsumedInfo(...,1)` from
+`CGameSession::InitSession@1000356e4` / `CGameSession::HandleGLLogin@10003cd20`). With 8080
+refused, `WebSession::HandleConsumedInfo@100073ac8` gets a non-zero
+`WebSession::GetErrorCode@10007c8cc` (40000 + event error) and, in state 1 only, calls
+`ReturnToLogin(void*)@100255dc4`. That reads `Singleton<LGM>::s_instance` (GOT 0x100f7db80)
++0x258 without a null check (`ldr x0,[x8,#0x258]` at 0x100255ddc); LGM only exists on the login
+screens, so in the world it is null: EXC_BAD_ACCESS at 0x258 (crash report
+`ONHMClient-2026-10-19-093623.ips`, the second the PC restarted for 5a0e91e). A successful
+state-1 reply goes to `CGameSession::HandleConsumedInfo@100040828` -> ReCreateLobbySession /
+SendGetLobbyInfo and never touches LGM, so the fix is to keep the ports answering:
+
+1. `oac.ps1` writes `server\logs\handover.request`. The running server
+   (`server/ocserver/handover.py`) deletes it, closes its listening sockets (world, auth, admin)
+   and keeps serving the players already connected.
+2. The new process starts and binds the same ports (Windows allows that while the old process
+   still holds accepted connections; checked on the PC 2026-10-19).
+3. Once 7011 and 8080 are up, `oac.ps1` kills the old process; the clients' reconnect finds the
+   new server. The old process also exits by itself when its last player leaves (or after 120 s).
+
+A server that doesn't answer within 10 s (code from before the handover) is stopped the old way.
+Tests: `server/tests/test_handover.py`.
 
 `scripts/deploy.sh` also installs `windows/oac.ps1` onto the PC when it changed (only if it parses;
 the previous copy is kept as `oac.ps1.bak`).

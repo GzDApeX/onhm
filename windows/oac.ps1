@@ -21,9 +21,12 @@ $Git      = 'C:\Program Files\Git\cmd\git.exe'
 $Log      = "$Deploy\update.log"
 $BadFile  = "$Deploy\bad_commit.txt"
 $Paused   = "$Deploy\paused"
+$AuthPort = 8080   # the client's web login; see Request-Handover
 $Settings = Get-Content "$Deploy\settings.json" -Raw | ConvertFrom-Json
 $Branch   = $Settings.branch
 $Sub      = $Settings.server_subdir
+# The running server watches for this file (server/ocserver/handover.py, cfg.handover_file).
+$Handover = "$Repo\$Sub\logs\handover.request"
 
 $env:Path = "C:\Program Files\Git\usr\bin;C:\Program Files\Git\cmd;C:\Program Files\Python312;$env:Path"
 $env:GIT_SSH_COMMAND = "ssh -i C:/OAC_SERVER/deploy/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=C:/OAC_SERVER/deploy/known_hosts -o BatchMode=yes"
@@ -46,17 +49,50 @@ function Invoke-Git {
     $out
 }
 
-function Test-Running {
-    [bool](Get-NetTCPConnection -LocalPort 7011 -State Listen -ErrorAction SilentlyContinue)
+function Test-Listening($port) {
+    [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
 }
 
-function Stop-Server {
-    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
-        Where-Object { $_.CommandLine -like '*ocserver --config*' } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Write-Log "stopped server pid $($_.ProcessId)" }
-    for ($i = 0; $i -lt 20 -and (Test-Running); $i++) { Start-Sleep -Milliseconds 500 }
+function Test-Running { Test-Listening 7011 }
+
+function Get-ServerPids {
+    @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.CommandLine -like '*ocserver --config*' } | ForEach-Object { $_.ProcessId })
 }
 
+# Kills the given server processes, or all of them and waits for the port to close.
+function Stop-Server($ids) {
+    $all = $null -eq $ids
+    if ($all) { $ids = Get-ServerPids }
+    foreach ($id in $ids) {
+        Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+        [void](Write-Log "stopped server pid $id")
+    }
+    if ($all) { for ($i = 0; $i -lt 20 -and (Test-Running); $i++) { Start-Sleep -Milliseconds 500 } }
+}
+
+# A restart drops every player, and the client reconnects at once: its web login
+# (getconsumedinfo on $AuthPort) must find a server, or the client crashes (null LGM in
+# ReturnToLogin@100255dc4, see server/ocserver/handover.py). So the running server is asked to
+# close its ports while keeping its players; the caller starts the new one and only then kills
+# the returned pids. A server too old to answer is stopped outright (returns nothing).
+function Request-Handover {
+    $old = @(Get-ServerPids)
+    if (-not $old.Count) { return }
+    Set-Content $Handover (Get-Date -Format s)
+    for ($i = 0; $i -lt 40 -and ((Test-Path $Handover) -or (Test-Running)); $i++) { Start-Sleep -Milliseconds 250 }
+    if ((Test-Path $Handover) -or (Test-Running)) {
+        Remove-Item $Handover -ErrorAction SilentlyContinue
+        [void](Write-Log 'server did not hand over its ports; stopping it')
+        Stop-Server
+        return
+    }
+    [void](Write-Log "server pid $($old -join ',') freed its ports; its players stay on it until the new one is up")
+    $old
+}
+
+# Returns $true/$false only: Write-Log also writes to the output stream, which would otherwise
+# become part of the return value (and make a failed start look truthy).
 function Start-Server {
     if (Test-Running) { return $true }
     $dir = "$Repo\$Sub"
@@ -64,17 +100,24 @@ function Start-Server {
     # First run seeds the per-PC files from the committed templates (same as windows\start_server.bat).
     if (-not (Test-Path "$dir\config.json")) { Copy-Item "$dir\config.windows.json" "$dir\config.json" }
     # Add settings that are new in config.windows.json; existing keys in config.json are kept.
-    & $Python "$Repo\windows\merge_config.py" 2>&1 | ForEach-Object { Write-Log "$_" }
+    & $Python "$Repo\windows\merge_config.py" 2>&1 | ForEach-Object { [void](Write-Log "$_") }
     if (-not (Test-Path "$dir\data\ocserver.sqlite3")) { Copy-Item "$dir\data\ocserver.seed.sqlite3" "$dir\data\ocserver.sqlite3" }
     New-Item -ItemType Directory -Force "$dir\logs\captures" | Out-Null
     $cmd = "cmd.exe /c `"`"$Python`" -m ocserver --config config.json --host 0.0.0.0 >> `"$out`" 2>&1`""
     Add-Content $out ("[{0:yyyy-MM-dd HH:mm:ss}] starting ONHM server at {1}" -f (Get-Date), (Invoke-Git rev-parse --short HEAD)) -Encoding utf8
     # Win32_Process.Create detaches from the scheduled task's job, so the server outlives the task run.
     $r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd; CurrentDirectory = $dir }
-    if ($r.ReturnValue -ne 0) { Write-Log "start failed: Win32_Process.Create returned $($r.ReturnValue)"; return $false }
-    for ($i = 0; $i -lt 30; $i++) { if (Test-Running) { Write-Log "server up (pid $($r.ProcessId))"; return $true }; Start-Sleep 1 }
-    Write-Log "server did not open port 7011 within 30s; see repo\windows\logs_server.out"
-    return $false
+    if ($r.ReturnValue -ne 0) { [void](Write-Log "start failed: Win32_Process.Create returned $($r.ReturnValue)"); return $false }
+    for ($i = 0; $i -lt 60 -and -not (Test-Running); $i++) { Start-Sleep -Milliseconds 500 }
+    if (-not (Test-Running)) {
+        [void](Write-Log "server did not open port 7011 within 30s; see repo\windows\logs_server.out")
+        return $false
+    }
+    # The web login port opens just after the world port; a handed-over server is only killed
+    # once both are up.
+    for ($i = 0; $i -lt 20 -and -not (Test-Listening $AuthPort); $i++) { Start-Sleep -Milliseconds 250 }
+    [void](Write-Log "server up (pid $($r.ProcessId))")
+    return $true
 }
 
 # Runs every tests\test_*.py in the given server folder; returns failing file names.
@@ -133,9 +176,10 @@ function Update-Server {
         return
     }
 
-    Stop-Server
+    $old = @(Request-Handover)
     Invoke-Git merge --ff-only --quiet $remote | Out-Null
     if (Start-Server) {
+        Stop-Server $old
         Remove-Item $BadFile -ErrorAction SilentlyContinue
         Write-Log "updated to $($remote.Substring(0,8))"
     } else {
@@ -168,7 +212,12 @@ try {
             Set-Content $Paused (Get-Date -Format s)
             if ($locked) { Stop-Server } else { Write-Output 'paused; the updater task stops the server within a minute' }
         }
-        'restart' { Remove-Item $Paused -ErrorAction SilentlyContinue; Stop-Server; [void](Start-Server) }
+        'restart' {
+            Remove-Item $Paused -ErrorAction SilentlyContinue
+            $old = @(Request-Handover)
+            [void](Start-Server)
+            Stop-Server $old
+        }
         'status'  {
             Write-Output ("running: {0}" -f (Test-Running))
             if (Test-Path $Paused) { Write-Output 'paused:  yes (stop_server.bat); start_server.bat resumes' }
