@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Headless game client: log in as a character, run a few actions, print what the server sends.
+Checks server behaviour in seconds without PlayCover, screenshots or the owner logging in. The
+real client is still needed to see that the client *accepts* the packets (dialogs, UI).
+
+  python3 scripts/play.py XPTest 'say:.spawn 5192 4' 'say:.spawn 5426 2' use:5590 cast:1231 wait:4
+  python3 scripts/play.py --host 127.0.0.1 Hero 'say:.profskill'
+
+Actions (run in order; after each, frames are printed until the server goes quiet):
+  say:TEXT          chat line (GM commands start with ".")
+  use:ENTRY         use the first bag item with this entry (C2S 0x031B)
+  cast:SPELL[:GUID] cast a spell at GUID (hex) or no target (C2S 0x0247)
+  target:GUID       select a target (C2S 0x0138)
+  raw:OPCODE:HEX    any C2S packet, e.g. raw:0x0443:6300000000a00400
+  wait:SECONDS      just listen (cast times, timers)
+Output: one line per S2C frame (opcode, name, size) with a short decode for chat, item, spell
+and field packets; --hex adds the payload. Logs in with account "test" (default) and any token:
+the PC runs with accept_any_token. Using the account the game is logged in on may kick one of
+the two sessions.
+"""
+import argparse
+import socket
+import struct
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
+from ocserver.protocol import messages as msg  # noqa: E402
+from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder  # noqa: E402
+from ocserver.protocol.opcodes import s2c_name  # noqa: E402
+from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
+
+
+class Client:
+    def __init__(self, host, port, show_hex):
+        self.sock = socket.create_connection((host, port), timeout=10)
+        self.enc = C2SEncoder()
+        self.buf = b''
+        self.show_hex = show_hex
+        self.bag = {}            # item guid -> (entry, slot, count)
+        self.hero = 0
+        self.create = 0
+        self.verbose = False
+
+    def send(self, op, payload=b''):
+        self.sock.sendall(self.enc.encode(op, payload))
+
+    def frame(self, timeout):
+        self.sock.settimeout(timeout)
+        while True:
+            if len(self.buf) >= HEADER_SIZE:
+                total, op, _ = HEADER.unpack_from(self.buf)
+                if len(self.buf) >= total:
+                    body, self.buf = self.buf[HEADER_SIZE:total], self.buf[total:]
+                    return op, body
+            try:
+                data = self.sock.recv(65536)
+            except socket.timeout:
+                return None
+            if not data:
+                sys.exit('server closed the connection')
+            self.buf += data
+
+    def until(self, wanted, timeout=10, quiet=True):
+        end = time.time() + timeout
+        while time.time() < end:
+            got = self.frame(end - time.time())
+            if got is None:
+                break
+            self.track(*got)
+            if not quiet:
+                self.show(*got)
+            if got[0] == wanted:
+                return got[1]
+        sys.exit(f'no 0x{wanted:04X} within {timeout}s')
+
+    def settle(self, seconds=None, show=True):
+        """Print frames until the server answers a ping (or for `seconds`); returns their opcodes."""
+        seen = []
+        if seconds is None:
+            self.send(0x15, struct.pack('<I', 0x77))
+        end = time.time() + (seconds or 10)
+        while time.time() < end:
+            got = self.frame(end - time.time())
+            if got is None:
+                return seen
+            op, body = got
+            if seconds is None and op == 0x16 and body == struct.pack('<I', 0x77):
+                return seen
+            self.track(op, body)
+            seen.append(op)
+            if show:
+                self.show(op, body)
+        return seen
+
+    def track(self, op, body):
+        if op == 0x94 and len(body) == 96 and body[7] == 0 and body[4:6] == b'\x04\x00':
+            guid = struct.unpack_from('<Q', body)[0]
+            slot, _, _, entry = struct.unpack_from('<4I', body, 8)
+            count = struct.unpack_from('<I', body, 8 + 8 * 4)[0]
+            self.bag[guid] = (entry, slot, count)
+        elif op == 0x9c and len(body) == 8:
+            self.bag.pop(struct.unpack('<Q', body)[0], None)
+        elif op == 0x31c and len(body) == 16:
+            slot, guid, count = struct.unpack('<IQI', body)
+            if guid in self.bag:
+                self.bag[guid] = (self.bag[guid][0], slot, count)
+
+    def show(self, op, body):
+        note = ''
+        try:
+            r = PacketReader(body)
+            if op == 0x421:
+                speaker = r.u64()
+                if ((speaker >> 32) & 0x20A) == 0x20A:
+                    r.str16()
+                r.u64(); r.u32()
+                note = repr(r.str16())
+            elif op == 0x94 and len(body) == 96 and body[4:6] == b'\x04\x00':
+                entry, slot, count = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0))
+                note = f'item {entry} x{count} slot {slot}'
+            elif op == 0x31c:
+                note = 'slot %d guid %#x count %d' % struct.unpack('<IQI', body)
+            elif op == 0x9c:
+                note = '%#x' % struct.unpack('<Q', body)
+            elif op in (0x257, 0x258):
+                note = f'spell {r.u32()}'
+            elif op == 0x251:
+                note = 'caster %#x spell %d error %#x' % struct.unpack('<QII', body[:16])
+            elif op in (0x24a, 0x24b):
+                note = f'caster {r.u64():#x} spell {r.u32()}' + (f' {r.u32()} ms' if op == 0x24a else '')
+            elif op == 0x9e:
+                guid, bits = r.u64(), r.u32()
+                words = [r.u32() for _ in range((bits + 31) // 32)]
+                idx = [i for i in range(bits) if words[i // 32] >> (i % 32) & 1]
+                note = f'{guid:#x} ' + ' '.join(f'f{i}={r.u32()}' for i in idx)
+        except (EOFError, struct.error):
+            pass
+        line = f'  <- 0x{op:04X} {s2c_name(op):<24} {len(body):5d}B {note}'
+        if self.show_hex:
+            line += ' ' + body[:96].hex()
+        print(line)
+
+    def login(self, account, name):
+        self.send(0x18)
+        self.send(0x04, msg.Logon(account, 'tok', 0x79, 'm' * 32, 'c' * 32, '', '2.2.0', 0, 0, 0, 0,
+                                  0, 0, 0, 6, 'headless', 'headless').build())
+        self.until(0x05)
+        self.send(0x4B)
+        chars = self.until(0x4C)
+        key = struct.pack('<H', len(name.encode())) + name.encode()
+        at = chars.find(key)
+        if at < 8 and self.create:
+            # [C] 0x47 SendCreateCharacter: str16 name, u8 class, u8 gender, u16 race, 5 x u8 looks.
+            self.send(0x47, PacketWriter().str16(name).u8(self.create).u8(0).u16(0).raw(bytes(5)).bytes())
+            self.until(0x48)
+            self.send(0x4B)
+            chars = self.until(0x4C)
+            at = chars.find(key)
+        if at < 8:
+            sys.exit(f'no character {name!r} on account {account!r} (--create CLASS makes one)')
+        self.hero = struct.unpack_from('<Q', chars, at - 8)[0]
+        self.send(0x43, struct.pack('<Q', self.hero))
+        self.until(0x4D)                        # CharacterLoadMap
+        self.send(0x4E)
+        self.until(0x56, timeout=15)            # PlayerFirstPushToWorld
+        seen = self.settle(show=self.verbose)
+        counts = {op: seen.count(op) for op in dict.fromkeys(seen)}
+        print('# world entry: ' + ', '.join(f'0x{op:04X} x{n}' for op, n in counts.items()))
+        print(f'# in world as {name} ({self.hero:#x}); bag: '
+              + ', '.join(f'{e}x{c}@{s}' for e, s, c in sorted(self.bag.values(), key=lambda v: v[1])))
+
+    def act(self, action):
+        kind, _, arg = action.partition(':')
+        print(f'-> {action}')
+        if kind == 'say':
+            self.send(0x420, PacketWriter().u32(3).u64(0).str16(arg).str16('').bytes())
+        elif kind == 'use':
+            hits = sorted((s, g) for g, (e, s, _) in self.bag.items() if e == int(arg) and s >= 21)
+            if not hits:
+                print(f'   no item {arg} in the bag')
+                return
+            slot, guid = hits[0]
+            self.send(0x31B, struct.pack('<iQIQfff', slot, guid, 1, self.hero, 0, 0, 0))
+        elif kind == 'cast':
+            spell, _, target = arg.partition(':')
+            self.send(0x247, struct.pack('<IQ', int(spell), int(target, 16) if target else 0))
+        elif kind == 'target':
+            self.send(0x138, struct.pack('<Q', int(arg, 16)))
+        elif kind == 'raw':
+            op, _, data = arg.partition(':')
+            self.send(int(op, 16), bytes.fromhex(data))
+        elif kind == 'wait':
+            self.settle(float(arg))
+            return
+        else:
+            sys.exit(f'unknown action {action!r}')
+        self.settle()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('character')
+    p.add_argument('actions', nargs='*')
+    p.add_argument('--host', default='192.168.0.26')
+    p.add_argument('--port', type=int, default=7011)
+    p.add_argument('--account', default='test')
+    p.add_argument('--create', type=int, default=0, metavar='CLASS',
+                   help='create the character if missing (1 warrior, 2 mage, 3 ranger, 4 monk); local servers')
+    p.add_argument('-v', '--verbose', action='store_true', help='print every world-entry frame')
+    p.add_argument('--hex', action='store_true', help='print payload bytes too')
+    a = p.parse_args()
+    c = Client(a.host, a.port, a.hex)
+    c.create = a.create
+    c.verbose = a.verbose
+    c.login(a.account, a.character)
+    for action in a.actions:
+        c.act(action)
+    c.send(0x45, struct.pack('<Q', c.hero))     # character logout, so the position is saved
+
+
+if __name__ == '__main__':
+    main()
