@@ -2,7 +2,9 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, APK server tables merged (real loot tables, start kits for new
+Last update: 2026-10-20, APK 2.5.1 third pass merged (docs only: docs/APK_2.5.1.md "Third pass";
+the 2.5.1 client speaks our exact protocol, its other assets are not better than iOS); before that
+APK server tables merged (real loot tables, start kits for new
 characters, creature patrol routes, quest phasing; checked headless, not yet in the real client);
 before that 2026-10-19, world audit merged (creatures spawn by creature_proto col 6 reaction, not
 by name; docs/WORLD_AUDIT.md); before that creature pathing merged (creatures walk around walls; checked headless on
@@ -12,6 +14,14 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**APK 2.5.1 dive (merged 2026-10-20, docs only, docs/APK_2.5.1.md "Third pass", scripts
+`apk_compare.py` and `apk_opcodes.py`):** libgame.so is the original 2014 CN UC build and its
+packet tables match `protocol/opcodes.py` (299 S2C handlers, 161 C2S senders; only the iOS
+rebuild's own opcodes are missing), so an Android client needs no server changes. Sounds, models,
+UI, strings and navmesh are identical to or older than iOS. Possibly useful: spell tomes 6800-7123
+have real prices in 2.5.1 (iOS: 1 copper), and world_split terrain masks/shadows are 512x512 vs
+128x128 on iOS (untested swap). Full extract in `../apk-2.5.1-full/`. REA's Ghidra provider is
+broken on this Mac (no application.properties in ~/tools/ghidra_12.1.4_PUBLIC).
 **APK server tables (merged 2026-10-20, `server_tables.py`, data `server/data/catalog/server_tables.json`
 from `game_data --apk-tables`, tests `test_server_tables.py`, docs/GAMEPLAY.md "Loot", "Patrols",
 "Quest phasing", "New characters", "Server tables from the APK"):** the Android 2.5.1 APK's
