@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, handbook use + crafting checked in game (Bronze Boots); Tailscale route to the PC.
+Last update: 2026-10-19, creature respawns + idle roaming merged and deployed (in-game check below).
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -35,12 +35,20 @@ in the real client:** the spell book/bar showing the new kit, cooldown swirls, a
 Talent window (points, learning, the taught spell appearing). Saved bars holding the old 5000-series
 starters are remapped to same-named kit spells on login.
 Quest UI (offer, accept and turn-in dialogs) in the real client is also unchecked.
+**Creature respawns + roaming (merged 2026-10-19, tests in `test_respawn.py`, docs/GAMEPLAY.md
+"Respawns and roaming"):** a killed natural spawn returns at its spawn point with the same guid
+after creature_proto col 19 s [I data] (Prairie Wolf 756: 90 s, most: 180 s), once its corpse
+is gone (corpse lasts 60 s or the respawn time if shorter). Idle spawns with creature_spawns
+col 7 = 1 roam within col 27 units (usually 4) of their spawn point, one 0x0096 move packet
+per leg at speed 2.5 after 4-12 s pauses. Before this, `dead_until` re-created the creature
+after 30 s while its 60 s corpse still existed (same guid), so it looked like it stayed dead.
+In-game check (XPTest): pending.
 
 ## In flight
 None.
 
 ## Next ideas (not started)
-Groups/dungeons (the groundwork for bots), creature respawns and roaming, gear stats and
+Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), gear stats and
 durability, social features (whispers, friends, mail, guilds), the auction house, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
