@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import gm, hero_stats, loot, menu_replies, npcs, progression, quests, talents
+from . import gm, hero_stats, loot, menu_replies, npcs, progression, quests, social, talents
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -61,6 +61,7 @@ class WorldSession:
         self.spawn_pos = (0.0, 0.0, 0.0)          # where select placed the hero (0x44/0x4D/0x4F)
         self.level_cap = progression.level_cap(getattr(server, 'gameplay_data', None))
         self.gm = gm.GMCommands(self)
+        self.social = social.Social(self)
         self.gameplay = None
         if self.cfg.gameplay_enabled and getattr(server, 'gameplay_data', None):
             from .gameplay import Gameplay
@@ -104,6 +105,7 @@ class WorldSession:
         self.handlers.update(loot.handlers(self))
         self.handlers.update(quests.handlers(self))
         self.handlers.update(talents.handlers(self))
+        self.handlers.update(social.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -127,6 +129,7 @@ class WorldSession:
                 log.warning("%s malformed %s: %s; payload=%s", self.peer, c2s_name(opcode), exc, payload.hex())
 
     def close(self):
+        self.social.leave()
         self.save_character()
         if self.gameplay:
             self.gameplay.close()
@@ -145,6 +148,7 @@ class WorldSession:
 
     def leave_world(self):
         """Save, then drop the per-character world state so another character can be selected."""
+        self.social.leave()
         self.save_character()
         if self.gameplay:
             self.gameplay.reset()
@@ -314,6 +318,8 @@ class WorldSession:
                     item["guid"], item["entry_id"], item["count"], item["slot"],
                     raw=getattr(self.server, 'item_catalog', {}).get(item["entry_id"], {}).get('raw')))
             self.world_ready = True
+        if self.world_ready:
+            self.social.enter()     # 0x0522 friends list after the hero exists (needs Hero)
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)
@@ -326,6 +332,8 @@ class WorldSession:
         if self.cfg.gm_enabled and self.gm.handle(m):
             return
         log.info("%s chat type=%d %r", self.peer, m.type, m.text)
+        if self.world_ready and self.selected_guid is not None:
+            self.social.chat(m)
 
     def on_spell_cast(self, payload):
         # [C] SendSpellCast @0x100068dcc (0x247): u32 spell, u64 target.

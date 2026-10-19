@@ -74,6 +74,17 @@ SCHEMA = [
     """,
     # v7: profession skill (field 77, see quests.F_PROFESSION_SKILL); no crafting raises it yet.
     "ALTER TABLE characters ADD COLUMN profession_skill INTEGER NOT NULL DEFAULT 0;",
+    # v8: friends (kind 0) and ignore list (kind 1) per character, see social.py. A player is on
+    # at most one of the two lists, like the client's DlgFriendList.
+    """
+    CREATE TABLE character_social (
+        character_guid INTEGER NOT NULL REFERENCES characters(guid),
+        other_guid INTEGER NOT NULL REFERENCES characters(guid),
+        kind INTEGER NOT NULL CHECK(kind IN (0, 1)),
+        PRIMARY KEY(character_guid, other_guid)
+    );
+    CREATE INDEX character_social_other ON character_social(other_guid);
+    """,
 ]
 
 # Learned talent ranks per character (talents.py), replayed in SpellInit's _LoadTalent block.
@@ -211,6 +222,46 @@ class Database:
             return self.conn.execute(
                 "SELECT * FROM characters WHERE name = ? AND deleted = 0",
                 (identifier,)).fetchone()
+
+    # -- friends / ignore list (social.py) --------------------------------------
+    def list_social(self, character_guid):
+        """Rows of (other_guid, kind, name) for live characters, friends first, by name."""
+        with self._lock:
+            return self.conn.execute(
+                "SELECT s.other_guid, s.kind, c.name, c.level, c.race, c.class, c.gender "
+                "FROM character_social s JOIN characters c ON c.guid = s.other_guid "
+                "WHERE s.character_guid = ? AND c.deleted = 0 ORDER BY s.kind, c.name",
+                (character_guid,)).fetchall()
+
+    def set_social(self, character_guid, other_guid, kind):
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO character_social VALUES (?, ?, ?) ON CONFLICT(character_guid, "
+                "other_guid) DO UPDATE SET kind = excluded.kind",
+                (character_guid, other_guid, kind))
+            self.conn.commit()
+
+    def delete_social(self, character_guid, other_guid, kind):
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM character_social WHERE character_guid = ? AND other_guid = ? "
+                "AND kind = ?", (character_guid, other_guid, kind))
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def social_kind(self, character_guid, other_guid):
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT kind FROM character_social WHERE character_guid = ? AND other_guid = ?",
+                (character_guid, other_guid)).fetchone()
+            return None if row is None else row[0]
+
+    def social_watchers(self, other_guid, kind=0):
+        """Characters that have other_guid on their friends (kind 0) list."""
+        with self._lock:
+            return [r[0] for r in self.conn.execute(
+                "SELECT character_guid FROM character_social WHERE other_guid = ? AND kind = ?",
+                (other_guid, kind))]
 
     def list_items(self, character_guid):
         with self._lock:

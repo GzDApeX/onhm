@@ -95,6 +95,8 @@ class WorldEntryTests(unittest.IsolatedAsyncioTestCase):
         op, body = await read_frame(self.reader)
         self.assertEqual(op, 0x246)                       # SpellInit (tutorials done, bars)
         op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x522)                       # friends list (social.py)
+        op, body = await read_frame(self.reader)
         self.assertEqual(op, 0x56)
         self.assertEqual(PacketReader(body).u8(), 1)
 
@@ -103,8 +105,8 @@ class WorldEntryTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x43, PacketWriter().u64(self.guid).bytes())
         await read_frame(self.reader); await read_frame(self.reader)  # 0x44, 0x4D
         self.send(0x4E)
-        ops = [ (await read_frame(self.reader))[0] for _ in range(4) ]
-        self.assertEqual(ops, [0x4F, 0x94, 0x246, 0x56])
+        ops = [ (await read_frame(self.reader))[0] for _ in range(5) ]
+        self.assertEqual(ops, [0x4F, 0x94, 0x246, 0x522, 0x56])
 
 
 class WorldBuildersTest(unittest.TestCase):

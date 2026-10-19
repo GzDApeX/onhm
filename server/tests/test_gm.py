@@ -168,10 +168,14 @@ class GMEndToEnd(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await read_frame(self.reader))[0], 0x421)
 
     async def test_plain_chat_is_not_a_command(self):
-        self.say("hello world")
+        self.say("hello world", t=0)
         self.send(0x15, PacketWriter().u32(7).bytes())                     # ping
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x421)                                        # Speak echo (social.py)
+        r = PacketReader(body); r.u64(); r.str16(); r.u64(); r.u32()
+        self.assertEqual(r.str16(), "hello world")                         # not a command reply
         op, _ = await read_frame(self.reader)
-        self.assertEqual(op, 0x16)                                         # only the pong
+        self.assertEqual(op, 0x16)                                         # then the pong
 
 
 if __name__ == "__main__":
