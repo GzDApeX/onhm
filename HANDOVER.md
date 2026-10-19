@@ -62,8 +62,15 @@ field), bid (client's own minimum), buyout, cancel while unbid, "my auctions"/"m
 refunds and returns are letters from "Auction House" (5% commission, from the client's String_Mail
 516); expiry at server start, every 30 s and before queries. Checked headless on a local server
 (play.py `ah`, `ahsell:`, `ahbrowse`, `ahmine`, `ahbids`, `ahbid:`, `ahbuy:`, `ahcancel:`).
-**Not yet checked in the real client:** the DlgAuction pages showing the rows (icon, price, time
-left), the sell page, the result lines. Sort-key -> column mapping and some row words are [I].
+**Checked in game (2026-10-19, XPTest, testing_v0.1):** `.tele -2160 26 57` puts you by
+"Auctioneer - Bellshoal"; tapping it opens the window. Selling Bronze Mineral x3 (50s, buyout 1g,
+12 H) took it from the bag; Search on the Bid tab listed it (icon, 11H59M, XPTest, 50s / 1g,
+"Total number: 1"); AHBuyer bought it out with play.py, after which Search showed "Found no matching
+items" and XPTest's chat read "Bronze Mineral x 3 has been auctioned successfully." The headers fixed
+the sort keys (4 Quality, 2 Level, 1 Remaining time, 7 Auctioneer, 5 Present price). The Level
+column showed 3 for Bronze Mineral (no level in its row): [U] which word it reads. Not clicked in
+game: bidding, Bid list / Auction list, cancel. Bind-on-pickup items can be listed (not checked
+server-side yet). After a reinstall the client hung at "Checking update" until it was relaunched.
 **Phone build (fixed 2026-10-19):** `testing_v0.1.ipa` and `testing-192.168.0.26-adhoc.ipa` stopped
 on the iPhone at startup with "缺少完整资源…" (`base_resources_required`, the resource installer
 FUN_100bfb470) but ran in PlayCover. Cause: they were zipped without the ZIP UTF-8 flag (Info-ZIP/

@@ -36,8 +36,10 @@ MAX_LISTINGS = 50                           # per seller
 EXPIRY_TICK = 30.0
 FLAG_AUCTIONEER = 1 << 21                   # [C] creature+0x630 bit 21 -> C2S 0x0806
 MONEY_MAX = 0xFFFFFFFF
-# [I] which column each browse sort key orders by (keys [C], see protocol/auction.py)
-SORT_KEYS = {1: "time", 2: "level", 4: "quality", 5: "buyout", 7: "price"}
+# Browse sort keys -> column: CPageBid::onClicked gives the five headers keys 4, 2, 1, 7, 5 left
+# to right [C]; the headers read Quality, Level, Remaining time, Auctioneer, Present price
+# (seen in game 2026-10-19).
+SORT_KEYS = {1: "time", 2: "level", 4: "quality", 5: "price", 7: "seller"}
 
 SCHEMA = """
 CREATE TABLE auctions (
@@ -242,7 +244,7 @@ def sort_value(server, row):
     def by(key):
         raw = item_raw(server, row["entry"])
         return {"time": row["expires_at"], "level": int(raw.get("16", 0) or 0),
-                "quality": int(raw.get("5", 0) or 0), "buyout": row["buyout"],
+                "quality": int(raw.get("5", 0) or 0), "seller": row["seller_name"].lower(),
                 "price": row["bid"] or row["start_price"]}[key]
     return by
 
