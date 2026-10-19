@@ -142,29 +142,26 @@ class Database:
             return self.conn.execute("SELECT * FROM accounts WHERE name = ?", (name,)).fetchone()
 
     def create_account(self, name: str, token: str | None = None, level: int = 0):
-        with self._lock:
+        with self._lock, self.conn:
             self.conn.execute(
                 "INSERT INTO accounts (name, token, level, created_at) VALUES (?, ?, ?, ?)",
                 (name, token, level, int(time.time())))
-            self.conn.commit()
             return self.get_account(name)
 
     def upsert_account_token(self, name: str, token: str, level: int = 0):
         """Create the account if new, else just refresh its token. Used by the auth server so a
         later world-server Logon with this token is accepted even when accept_any_token is off."""
-        with self._lock:
+        with self._lock, self.conn:
             row = self.get_account(name)
             if row is None:
                 return self.create_account(name, token, level)
             self.conn.execute("UPDATE accounts SET token = ? WHERE id = ?", (token, row["id"]))
-            self.conn.commit()
             return self.get_account(name)
 
     def touch_login(self, account_id: int):
-        with self._lock:
+        with self._lock, self.conn:
             self.conn.execute("UPDATE accounts SET last_login_at = ? WHERE id = ?",
                               (int(time.time()), account_id))
-            self.conn.commit()
 
     def list_characters(self, account_id: int):
         with self._lock:
@@ -178,12 +175,11 @@ class Database:
 
     def create_character(self, account_id: int, name: str, race: int, klass: int,
                          gender: int = 0, appearance: bytes = b"") -> "sqlite3.Row":
-        with self._lock:
+        with self._lock, self.conn:
             cur = self.conn.execute(
                 "INSERT INTO characters (account_id, name, race, class, gender, level, "
                 "map_id, appearance, created_at) VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)",
                 (account_id, name, race, klass, gender, appearance, int(time.time())))
-            self.conn.commit()
             return self.conn.execute("SELECT * FROM characters WHERE guid = ?",
                                      (cur.lastrowid,)).fetchone()
 
@@ -206,9 +202,8 @@ class Database:
                               [changes[key] for key in columns] + [guid])
 
     def set_character_level(self, guid: int, level: int):
-        with self._lock:
+        with self._lock, self.conn:
             self.conn.execute("UPDATE characters SET level = ? WHERE guid = ?", (level, guid))
-            self.conn.commit()
 
     def save_character_position(self, guid: int, map_id: int, x: float, y: float, z: float):
         with self._lock, self.conn:
@@ -225,11 +220,10 @@ class Database:
                               (level, xp, guid))
 
     def delete_character(self, guid: int, account_id: int) -> bool:
-        with self._lock:
+        with self._lock, self.conn:
             cur = self.conn.execute(
                 "UPDATE characters SET deleted = 1 WHERE guid = ? AND account_id = ?",
                 (guid, account_id))
-            self.conn.commit()
             return cur.rowcount > 0
 
     def find_character(self, identifier):
@@ -253,19 +247,17 @@ class Database:
                 (character_guid,)).fetchall()
 
     def set_social(self, character_guid, other_guid, kind):
-        with self._lock:
+        with self._lock, self.conn:
             self.conn.execute(
                 "INSERT INTO character_social VALUES (?, ?, ?) ON CONFLICT(character_guid, "
                 "other_guid) DO UPDATE SET kind = excluded.kind",
                 (character_guid, other_guid, kind))
-            self.conn.commit()
 
     def delete_social(self, character_guid, other_guid, kind):
-        with self._lock:
+        with self._lock, self.conn:
             cur = self.conn.execute(
                 "DELETE FROM character_social WHERE character_guid = ? AND other_guid = ? "
                 "AND kind = ?", (character_guid, other_guid, kind))
-            self.conn.commit()
             return cur.rowcount > 0
 
     def social_kind(self, character_guid, other_guid):
