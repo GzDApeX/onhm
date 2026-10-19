@@ -42,6 +42,9 @@ is gone (corpse lasts 60 s or the respawn time if shorter). Idle spawns with cre
 col 7 = 1 roam within col 27 units (usually 4) of their spawn point, one 0x0096 move packet
 per leg at speed 2.5 after 4-12 s pauses. Before this, `dead_until` re-created the creature
 after 30 s while its 60 s corpse still existed (same guid), so it looked like it stayed dead.
+Under the 12-creature limit a kill's free slot went to the next-nearest spawn and the killed one
+never came back (seen in game); refresh now keeps the nearest spawns (the respawn evicts the
+farthest idle spawn).
 In-game check (XPTest): pending.
 
 ## In flight
