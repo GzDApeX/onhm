@@ -232,6 +232,10 @@ class HelloTests(unittest.TestCase):
         house.on_hello()
         self.assertEqual(sent, [(ap.S_OPEN, b"")])
 
+    def test_sort_keys_match_the_headers(self):
+        self.assertEqual(auction.SORT_KEYS, {4: "quality", 2: "level", 1: "time", 7: "seller",
+                                             5: "price"})
+
     def test_schema_version(self):
         from ocserver.db import Database, SCHEMA
         db = Database(":memory:")
