@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, deploy restarts hand over to the new server (no more client crash at 0x258); phone build fixed (`testing_v0.1-utf8.ipa`, see below); social merged: whispers, chat channels between players, friends/ignore
+Last update: 2026-10-19, mail merged (schema v9, checked headless with two clients, not yet in the real client); deploy restarts hand over to the new server (no more client crash at 0x258); phone build fixed (`testing_v0.1-utf8.ipa`, see below); social merged: whispers, chat channels between players, friends/ignore
 list (schema v8); checked headless with two clients, not yet in the real client.
 creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
@@ -24,9 +24,14 @@ v8), online/offline notices, the "X added you as a friend" prompt. Checked headl
 play.py clients (new actions `whisper:`, `chat:`, `friend:`, `ignore:`, `unfriend:`).
 **Not yet checked in the real client** (needs two accounts logged in at once): the chat lines,
 "To <name>" whispers, the Friends window (list, online level/zone, add/delete, prompt).
-Mail is not started; client layouts found so far are in the commit "Cache the mail decompiles"
-and re/data/dec (MailSystem::HandleMailPacket @0x10015ec34, C2S 0x050E sub-ops 0 list, 1 read,
-2 write, 6 delete, 7 take money, 11 return).
+**Mail (merged 2026-10-19, `mail.py`, `protocol/mail.py`, tests `test_mail.py`, docs/GAMEPLAY.md
+"Mail"):** send to online or offline characters with money and up to 5 item stacks, list, open,
+take money / take all items, delete, return; `character_mail` (schema v9), 30-day expiry [I],
+20-letter mailbox (client list cap). Checked headless on a local server with two play.py clients
+(`mail:`, `mails`, `read:`, `take:`, `delmail:`, `return:`): offline send, read, take, the online
+new-mail notice (sub-op 8 [I]) and return all work. **Not yet checked in the real client:**
+the Mail window (list icons, the letter, Time left, attachments, Take/Return/Delete/Reply
+buttons, the write dialog's item/money pickers). No "you have mail" notice at login yet.
 Audit 2026-10-19: festival creatures (creature_proto col 64) were spawning everywhere; now off by
 default (`active_festivals: [1]` in the config turns Winter Solstice on). Class spell visuals checked
 headless for all 4 classes: SpellStart/SpellGo carry each spell's own visual (spell_new col 26).
@@ -115,7 +120,7 @@ None.
 
 ## Next ideas (not started)
 Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), gear stats and
-durability, mail and guilds, the auction house, a nightly DB
+durability, guilds, the auction house, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)
