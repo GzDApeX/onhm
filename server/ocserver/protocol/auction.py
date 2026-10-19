@@ -21,9 +21,9 @@ C2S
     a bid, AuctionSingleResp @0x1001c42d0), 0 unused.                                       [C]
     Level and quality are compared with item columns 16 and 5 [I]; category/subcategory with
     the pair the client sent when it listed the item [I].
-    Sort keys from the browse column headers (CPageBid::onClicked): 4, 2, 1, 7, 5 for the five
-    headers left to right, 0 none; the u8 flips on a second tap of the same header and is 1
-    by default [C]. Which column each key names is [I] (SORT_KEYS).
+    Sort keys from the browse column headers (CPageBid::onClicked): 4 Quality, 2 Level,
+    1 Remaining time, 7 Auctioneer, 5 Present price (header text seen in game), 0 none; the u8
+    flips on a second tap of the same header and is 1 by default [C].
     offset = (page - 1) * 25, count = 25 [C].
   0x0801 add (SendAddNewAuction @0x100038d90, from CPageAuction::onClicked @0x1003779c4):
          u64 item guid, u32 count (at least 1), u32 start price (gold*10000 + silver*100),

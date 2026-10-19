@@ -460,7 +460,8 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   "You have already bid on this item." [C]. Headless: `play.py Seller 'say:.spawn 5192 6'
   'ahsell:5192:150:900:12:4' ahmine`, then `play.py Buyer 'say:.money 5000' ahbrowse
   ahbid:last ahbuy:last mails take:last`; `ah` taps an auctioneer (stand next to one).
-  [I]: which column each browse sort key (1, 2, 4, 5, 7) orders by; quality/level filters
+  Sort keys: 4 Quality, 2 Level, 1 Remaining time, 7 Auctioneer, 5 Present price [C + header
+  text seen in game]. [I]: quality/level filters
   against item columns 5/16; row words 1..4, 7 and the two names. [U]: row words 8, 11, 12 and
   the trailing u32; the system-letter parameter format (types 1..10), so auction letters are
   plain text.
