@@ -3,9 +3,14 @@
 On a kill the creature stays as a corpse (0x0507 UnitDead marks it dead on the client, which is
 all Hero::StartInteractive needs to offer looting), is removed after CORPSE_SECONDS (or its respawn
 time when shorter; the respawned creature reuses the guid, gameplay.py), and carries
-rolled loot. The client ships no loot tables (creature loot is server data in this game), so the
-contents are local [I] policy: money scaled by creature level, sometimes one level-appropriate
-common item from the client's item catalog.
+rolled loot. The iOS client ships no loot tables (creature loot is server data in this game); the
+Android 2.5.1 APK does, and server_tables.py rolls them ([C data] rows, [I] how they are applied):
+the creature's loot_feature rows for its level, each item by its own chance and count range.
+Quest items (a quest's collect objective) only drop while an active quest still needs them.
+Money is creature_proto col 14..15 [I data] (2..3 for Timber Wolf 757, 15..20 for Small Brown Bear
+795, median 460..515 at level 70; 0 on 480 of 3879 templates). Creatures without loot rows (198
+of the 1309 spawned non-NPC templates: rabbits, dummies, test templates) keep the old invented
+roll: money = level x 3..8, 35% one common item near their level.
 Group members near the killer share the corpse (groups.py): their copy of the creature dies too
 and every copy points at the same `loot` dict, so whoever takes an item or the money first gets
 it [I, free for all].
@@ -16,6 +21,7 @@ import random
 import re
 import time
 
+from . import server_tables
 from .protocol import character as ch
 from .protocol import combat as wire
 from .protocol import loot as proto
@@ -31,6 +37,25 @@ LOOT_RARITIES = (1, 2, 3) # [I] Coarse/Normal/Good (items col 5, catalog.RARITIE
 # drops from beasts for a hero who knows Primary Leather 1393 (quests.json professions 1393 -> 25).
 FUR, FUR_PROFESSION, FUR_CHANCE = 5199, 1393, 0.5
 BEASTS = re.compile(r'wolf|boar|bear|tiger|lion|crocodile', re.I)
+
+
+def roll_money(template, rng=random):
+    """[I data] creature_proto col 14..15 as the money range, or None when both are 0."""
+    raw = (template or {}).get('raw') or {}
+    low, high = int(raw.get('14') or 0), int(raw.get('15') or 0)
+    return rng.randint(min(low, high), max(low, high)) if high or low else None
+
+
+def roll_table_loot(tables, template, level, catalog, rng=random, allowed=None):
+    """(money, [(entry, count)]) from the APK loot tables, or None when the creature has no rows.
+    Items the client's catalog does not know are dropped; at most proto.MAX_ITEMS stacks."""
+    entry = (template or {}).get('id')
+    money, items, had_rows = server_tables.roll_creature(tables, entry, level, rng, allowed)
+    if not had_rows:
+        return None
+    items = [(e, c) for e, c in items if not catalog or e in catalog][:proto.MAX_ITEMS]
+    table_money = roll_money(template, rng)
+    return (money or 0) + (table_money or 0), items
 
 
 def roll_loot(level, catalog, rng=random):
@@ -64,16 +89,34 @@ class Corpses:
         """Keep the dead creature as a lootable corpse instead of removing it, for CORPSE_SECONDS
         or `lifetime` (the creature's respawn time) when that is shorter."""
         catalog = getattr(self.s.server, 'item_catalog', {})
-        money, items = roll_loot(mob.get('level', 1), catalog, self.rng)
-        crafting = getattr(self.g, 'crafting', None)
-        if (BEASTS.search(mob.get('name', '')) and crafting is not None and FUR_PROFESSION in crafting.known()
-                and len(items) < proto.MAX_ITEMS and self.rng.random() < FUR_CHANCE):
-            items.append(FUR)
+        level = mob.get('level', 1)
+        template = getattr(self.g, 'templates', {}).get(mob.get('entry'))
+        quests = getattr(self.g, 'quests', None)
+        tables = server_tables.load_server_tables(self.s.server)
+        rolled = roll_table_loot(tables, template, level, catalog, self.rng,
+                                 quests.wants_item if quests is not None else None)
+        if rolled is not None:
+            money, stacks = rolled
+            items, counts = [e for e, _ in stacks], [c for _, c in stacks]
+            source = 'table'
+        else:
+            money, items = roll_loot(level, catalog, self.rng)
+            counts = [1] * len(items)
+            source = 'invented'
+            crafting = getattr(self.g, 'crafting', None)
+            if (BEASTS.search(mob.get('name', '')) and crafting is not None and FUR_PROFESSION in crafting.known()
+                    and len(items) < proto.MAX_ITEMS and self.rng.random() < FUR_CHANCE):
+                items.append(FUR)
+                counts.append(1)
+        log.info('%s %s (%#x, entry %s, level %d) loot [%s]: money %d, items %s', self.s.peer,
+                 mob.get('name', ''), guid, mob.get('entry'), level, source, money,
+                 [(e, c) for e, c in zip(items, counts)])
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
         seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
         timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
         self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), timer=timer,
-                                  lifetime=seconds, loot=dict(money=money, items=list(items)))
+                                  lifetime=seconds, loot=dict(money=money, items=list(items),
+                                                              counts=list(counts)))
         return self.corpses[guid]
 
     def share(self, guid, corpse):
@@ -109,8 +152,10 @@ class Corpses:
 
     def contents(self, corpse):
         catalog = getattr(self.s.server, 'item_catalog', {})
-        return [(entry, (catalog.get(entry) or {}).get('raw') or {}, 1)
-                for entry in corpse['loot']['items'] if entry is not None]
+        loot = corpse['loot']
+        counts = loot.get('counts') or [1] * len(loot['items'])
+        return [(entry, (catalog.get(entry) or {}).get('raw') or {}, count)
+                for entry, count in zip(loot['items'], counts) if entry is not None]
 
     def open(self, guid, opening=True):
         corpse = self._near(guid)
@@ -119,6 +164,8 @@ class Corpses:
         # Taken items leave gaps while a window is open (the client removes by slot); a fresh
         # open renumbers what is left.
         loot = corpse['loot']
+        counts = loot.get('counts') or [1] * len(loot['items'])
+        loot['counts'] = [c for e, c in zip(loot['items'], counts) if e is not None]
         loot['items'] = [e for e in loot['items'] if e is not None]
         self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, loot['money'], self.contents(corpse)))
 
@@ -132,19 +179,20 @@ class Corpses:
         loot = corpse['loot']
         if 0 <= slot < len(loot['items']) and loot['items'][slot] is not None:
             entry = loot['items'][slot]
+            count = (loot.get('counts') or [1] * len(loot['items']))[slot]
             raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
             try:
-                item = self.s.db.add_item(self.s.selected_guid, entry, 1)
+                item = self.s.db.add_item(self.s.selected_guid, entry, count)
             except (OverflowError, ValueError) as exc:
                 log.info('%s loot pickup failed: %s', self.s.peer, exc)
                 return
             if not self.s.inventory_initialized:
                 self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.s.selected_guid)))
                 self.s.inventory_initialized = True
-            self.s.send(0x0094, build_item_object_create(item['guid'], entry, 1, item['slot'], raw=raw))
+            self.s.send(0x0094, build_item_object_create(item['guid'], entry, count, item['slot'], raw=raw))
             loot['items'][slot] = None
             self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot, self._looter()))
-            log.info('%s looted entry %d from %#x', self.s.peer, entry, guid)
+            log.info('%s looted entry %d x%d from %#x', self.s.peer, entry, count, guid)
         elif 0 <= slot < len(loot['items']):
             return                                  # a group member took it first
         elif loot['money']:

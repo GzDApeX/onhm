@@ -40,13 +40,16 @@ def build_game_data(assets):
               for r in table('spell_new')]
     # [I data semantics] col1 entry, col2 map, col3..5 xyz, col6 facing:
     # row IDs join creature_proto; map IDs and coordinates match map assets.
+    # [I data] col26 the creature's patrol route: the first way_points id of the route (APK
+    # tables, server_tables.json). 922 of the 926 routed spawns stand within 60 units of their
+    # route's first point, and all of them have col7 = 0 (no random wandering).
     # [I data] col7 movement type: 1 on 9207 rows, all of them wildlife (Forest Boar, Prairie
     # Wolf, Surly Chicken), 0 on guards, vendors and sleeping/scripted NPCs; col27 (f32, 4.0 on
     # 97% of rows, 6 for big boars, 2 for chickens) the wander radius. The client never reads
     # this table ([C] DatabaseMgr::GetTable<CreatureSpawn> @0x100b2e968 has no callers), so neither
     # column is confirmed in code.
     spawns = [dict(id=r['id'], entry=r['1'], map=r['2'], x=r['3'], y=r['4'], z=r['5'], facing=r['6'],
-                   move=r['7'], wander=r['27'])
+                   move=r['7'], wander=r['27'], route=r['26'])
               for r in table('creature_spawns')]
     # The client ships no level -> required-XP table: field 58 (ChrBasePage::UpdateProperty
     # @0x10019f268, m_values+0xe8) is server-supplied, so progression.py's curve is [I].
@@ -190,6 +193,112 @@ def build_quest_data(assets):
                 handbooks=handbooks, recipes=recipes)
 
 
+LOOT_OWNERS = {1: 'creature', 2: 'item', 3: 'object'}   # [I data] loot col 2
+
+
+def build_server_tables(apk_tables, assets):
+    """Server-only tables from the Android 2.5.1 APK's tables.bin (server_tables.json, beside
+    gameplay.json). The iOS client does not ship them; they are the original server's own data.
+    Ids join the iOS tables (the shared tables have the same ids: all 3890 creature_proto rows
+    are identical, 8006 of 8007 item names and all 1353 quest titles match), and only rows whose
+    items, creatures and spells exist in the iOS tables are kept. No client code reads these
+    tables, so every column meaning is [I data], worked out from the rows (docs/APK_2.5.1.md)."""
+    def apk(name):
+        return parse_ftable(read_gbmp_zip_entry(Path(apk_tables), 'tables/' + name + '.tbl'))[1]
+
+    def ios(name):
+        return parse_ftable(read_gbmp_zip_entry(Path(assets) / 'tables.bin', 'tables/' + name + '.tbl'))[1]
+    items = {r['id'] for r in ios('items')}
+    creatures = {r['id'] for r in ios('creature_proto')}
+    spells = {r['id'] for r in ios('spell_new')}
+
+    # loot: col1 owner entry, col2 owner kind (1 creature_proto, 2 items: containers such as
+    # Christmas Stocking 6678, 3 static objects / chests), col3 loot_feature id.
+    # loot_feature: col1 loot_display_filter id (a label: "1~2", "Leather", "Beast_1", "Wolf"),
+    # col2/col3 the creature level range the feature applies to (Timber Wolf 757, level 2..3, has
+    # the "1~2" and "3~4" gear features; Small Brown Bear 795, level 6..7, has Leather 3..6 with
+    # 1..2 Poor Fur and Leather 7..12 with 1..3; 0..0 = any level), col4/col5 money (one row),
+    # col6/col7 the fewest / most items the feature drops (the Forgotten Grimoire features list n
+    # items at 100% with n/n; "Beast_1" 1/2 over a 23% and a 5% item; 0/0 = no limit).
+    # loot_feature_items: col1 feature, col2 item, col3 chance in percent, col4/col5 count range.
+    filters = {r['id']: r['1'] for r in apk('loot_display_filter')}
+    entries = {}
+    for r in apk('loot_feature_items'):
+        if r['2'] in items and r['3'] > 0:
+            entries.setdefault(r['1'], []).append(
+                [r['2'], round(r['3'], 4), max(1, r['4']), max(1, r['4'], r['5'])])
+    features = {}
+    for r in apk('loot_feature'):
+        if r['id'] in entries or r['4'] or r['5']:
+            features[str(r['id'])] = dict(
+                name=filters.get(r['1'], ''), levels=[r['2'], r['3']], drops=[r['6'], r['7']],
+                money=[r['4'], max(r['4'], r['5'])], items=entries.get(r['id'], []))
+    loot = {kind: {} for kind in LOOT_OWNERS.values()}
+    for r in sorted(apk('loot'), key=lambda r: r['id']):
+        kind = LOOT_OWNERS.get(r['2'])
+        if kind and str(r['3']) in features and (kind != 'creature' or r['1'] in creatures):
+            loot[kind].setdefault(str(r['1']), []).append(r['3'])
+
+    # playercreateinfo: col1 race, col3 class, col4 map, col6..8 x/height/z, col9 facing,
+    # col11..14 level-1 Str/Agi/Sta/Wis (Warrior 20/15/20/10, Mage 10/15/15/25, Ranger 10/25/15/15;
+    # races shift them: Orc Warrior 23/12/23/7). Humans and Elves start on map 1 at the trainers
+    # beside the Dummy (1.8, 7.0, 56.75), Orcs/Undead on map 7 West Land, Mendel on map 6.
+    # col2 faction (0/1), col5 zone, col10 and col15..20 (1, 10, 0, 100, 1, 1 on every row) [U].
+    # _items: col0 playercreateinfo id, col1 item, col2 its slot (13 weapon, 14 shield, 4 chest ..,
+    # 17/18 potions and bread), col3 count (0 = 1). _spells: col0 id, col1 spell. _bars: col0 id,
+    # col1 action-bar slot, col2 spell (0 = Auto Attack 5, 1 = the class's first spell).
+    # _skills (col1 skill 1, value 1 of 300 on 16 ids) has no meaning here yet and is left out.
+    create = {}
+    by_id = {}
+    for r in apk('playercreateinfo'):
+        entry = dict(race=r['1'], klass=r['3'], map=r['4'], pos=[r['6'], r['7'], r['8']], facing=r['9'],
+                     stats=[r['11'], r['12'], r['13'], r['14']], items=[], spells=[], bars=[])
+        by_id[r['id']] = entry
+        create[f"{r['1']}/{r['3']}"] = entry
+    for r in apk('playercreateinfo_items'):
+        if r['0'] in by_id and r['1'] in items:
+            by_id[r['0']]['items'].append([r['1'], max(1, r['3'])])
+    for r in apk('playercreateinfo_spells'):
+        if r['0'] in by_id and r['1'] in spells:
+            by_id[r['0']]['spells'].append(r['1'])
+    for r in apk('playercreateinfo_bars'):
+        if r['0'] in by_id and r['2'] in spells:
+            by_id[r['0']]['bars'].append([r['1'], r['2']])
+    for entry in create.values():
+        del entry['race'], entry['klass']
+
+    # way_points: col2 route id (= the id of its first point, which creature_spawns col 26 names),
+    # col3/col4 previous/next point, col5 map, col6..8 x/height/z, col9 pause there in ms (0, 6000,
+    # 60000 for a creature that walks to a spot and stays), col10 (emote-like 98/138/140) and col11
+    # [U]. 931 routes close into a loop (the last point's next is the first), 567 do not.
+    # way_tracks and map_hook_script are empty tables in this build (row count 0).
+    points = {r['id']: r for r in apk('way_points')}
+    used = {r['26'] for r in ios('creature_spawns') if r['26']}
+    routes = {}
+    for start in sorted(used & set(points)):
+        path, seen, cur = [], set(), start
+        while cur in points and cur not in seen:
+            seen.add(cur)
+            p = points[cur]
+            path.append([round(p['6'], 3), round(p['7'], 3), round(p['8'], 3), p['9']])
+            cur = p['4']
+        routes[str(start)] = dict(map=points[start]['5'], loop=cur == start and len(path) > 1, points=path)
+
+    # creature_visibleifquest: row id = creature entry; col1 = shown once that quest is turned in,
+    # col2 = shown until that quest is turned in (0 = no condition). The chains agree: Malin
+    # Daragon 3273 finishes 833 (col2 833), 3158 starts 834 (col1 833, col2 843), 3251 has col1 843.
+    visible = {str(r['id']): [r['1'], r['2']] for r in apk('creature_visibleifquest') if r['id'] in creatures}
+
+    # creature_subname: row id = a title id (2..697, not creature entries: only 1 of 668 ids is
+    # one), col1 = its String_Creature id ("Bard", "Sheriff"). The iOS client already has each
+    # creature's title as creature_appearance col 2 (Sheriff Edgar 745 -> 531 "Sheriff"), so this
+    # is kept for reference only.
+    names = {r['id']: r['1'] for r in ios('String_Creature_en')}
+    subnames = {str(r['id']): names[r['1']] for r in apk('creature_subname') if r['1'] in names}
+    return dict(source='Android 2.5.1 tables.bin', loot=loot, loot_features=features,
+                player_create=create, routes=routes, visible_if_quest=visible, subnames=subnames)
+
+
 def write_json(out, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.tmp')
@@ -201,12 +310,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', required=True)
     parser.add_argument('--out', required=True)
+    parser.add_argument('--apk-tables', help="the Android 2.5.1 APK's assets/ocdata/tables.bin: "
+                        'also writes server_tables.json')
     args = parser.parse_args()
     data = build_game_data(args.assets)
     out = Path(args.out)
     write_json(out, data)
     write_json(out.with_name('npcs.json'), build_npc_data(args.assets))
     write_json(out.with_name('quests.json'), build_quest_data(args.assets))
+    if args.apk_tables:
+        tables = build_server_tables(args.apk_tables, args.assets)
+        write_json(out.with_name('server_tables.json'), tables)
+        print(f"Server tables: loot for {len(tables['loot']['creature'])} creatures, "
+              f"{len(tables['routes'])} patrol routes, {len(tables['player_create'])} start kits")
     print(f"Gameplay data: {len(data['spells'])} spells, {len(data['creatures'])} creature templates, {len(data['spawns'])} spawn points")
 
 

@@ -179,7 +179,8 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         self.db = Database(':memory:')
         self.server = WorldServer(self.cfg, self.db)
         self.server.gameplay_data = fixture()
-        self.server.item_catalog = {3: dict(id=3, name='Mail', raw={'3': 3})}
+        self.server.server_tables = getattr(self, 'server_tables', None)   # None: the (absent) file
+        self.server.item_catalog = getattr(self, 'catalog', None) or {3: dict(id=3, name='Mail', raw={'3': 3})}
         await self.server.start(port=0)
         self.reader, self.writer = await asyncio.open_connection('127.0.0.1', self.server.port)
         self.enc = C2SEncoder()

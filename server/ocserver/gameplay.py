@@ -6,7 +6,9 @@ cast timing from spell_new col16, nearby English-name wildlife selection
 level/HP from creature_proto col4/7. These are not full game simulation rules.
 Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py).
 Killed spawn-point creatures come back at their spawn point after creature_proto col 19 seconds
-(respawn_seconds); idle ones with a wander radius roam around it (combat.py). Recipe casts craft (crafting.py); gather spells at ore/herb nodes gather (gathering.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
+(respawn_seconds); idle ones with a wander radius roam around it, ones with a patrol route walk
+it (combat.py, routes from the APK's way_points). Quest-phased creatures (creature_visibleifquest)
+show only in the hero's phase (shown()). Recipe casts craft (crafting.py); gather spells at ore/herb nodes gather (gathering.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -16,7 +18,7 @@ import re
 import time
 from pathlib import Path
 
-from . import progression
+from . import progression, server_tables
 from .npcs import Npcs
 from .combat import CreatureAI
 from .loot import Corpses
@@ -134,6 +136,8 @@ class Gameplay:
         self.creatures = {}
         self.cooldowns = {}
         self.known = set()
+        self.start_spells = frozenset()
+        self.tables = server_tables.load_server_tables(session.server)
         self.target = 0
         self.manual_serial = 0x80000000
         self.refresh_timer = None
@@ -179,7 +183,7 @@ class Gameplay:
         """[I] Spells the hero knows now: the class kit for its level and talents (spells.py)."""
         klass = self.s.selected_row['class']
         level = self.s.hero_fields.get(ch.F_LEVEL, self.s.selected_row['level'])
-        return self.book.kit(klass, level, self.talents.taught_spell_talents())
+        return self.book.kit(klass, level, self.talents.taught_spell_talents()) | self.start_spells
 
     def kit_order(self):
         """Kit spells in the class's line order (default action bar)."""
@@ -201,6 +205,13 @@ class Gameplay:
     def prepare(self):
         guid, klass = self.s.selected_guid, self.s.selected_row['class']
         self.s.db.learn_spell(guid, 5)
+        # Spells playercreateinfo gave this hero at creation (Gathering, Auto Shoot, Traveler's
+        # Campfire, ...: session._apply_start_kit) stay known next to the class kit. Only heroes
+        # created with the start kit have them saved.
+        kit = server_tables.player_create(server_tables.load_server_tables(self.s.server),
+                                          self.s.selected_row['race'], klass)
+        self.start_spells = frozenset(set(kit['spells'] if kit else ()) & set(self.s.db.character_spells(guid, klass))
+                                      & set(self.spells))
         items = {r['entry_id'] for r in self.s.db.list_items(guid)}
         saved = self.s.db.character_actions(guid)
         if self.book:
@@ -260,13 +271,19 @@ class Gameplay:
             self.caster.start()
             self.talents.send_points()
 
+    def shown(self, entry):
+        """creature_visibleifquest (server_tables.py): is this creature in the hero's phase?"""
+        if str(entry) not in self.tables.get('visible_if_quest', {}):
+            return True
+        return server_tables.visible(self.tables, entry, self.quests.done_quests())
+
     def refresh(self):
         if self.closed or not self.s.world_ready:
             return
         pos = self.s.hero_pos
         radius = self.s.cfg.gameplay_spawn_radius
         for guid, mob in list(self.creatures.items()):
-            if math.dist(pos, mob['pos']) > radius * 2:
+            if math.dist(pos, mob['pos']) > radius * 2 or (mob.get('ai') is None and not self.shown(mob['entry'])):
                 self.s.send(0x009c, build_object_remove(guid))
                 del self.creatures[guid]
         nearest = []
@@ -275,7 +292,7 @@ class Gameplay:
         for row in self.spawns:
             template = self.templates.get(row['entry'])
             if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template) or (
-                    instance is not None and SCRIPTED.search(template['name'])):
+                    instance is not None and SCRIPTED.search(template['name'])) or not self.shown(row['entry']):
                 continue
             guid = (0x40a << 32) | row['id']
             if instance is not None and guid in instance.dead:
@@ -362,6 +379,8 @@ class Gameplay:
             guid = (0x40a << 32) | self.manual_serial
         self.creatures[guid] = dict(entry=entry, name=template['name'], pos=pos, hp=hp, max_hp=hp, level=level,
                                     home=pos, wander=wander_radius(spawn),
+                                    patrol=server_tables.route(self.tables, (spawn or {}).get('route'),
+                                                               self.s.map_id),
                                     respawn=respawn_seconds(template) if spawn else 0.0,
                                     spawned=spawn is not None, passive=reaction(template) == PASSIVE)
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))

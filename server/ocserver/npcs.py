@@ -11,6 +11,8 @@ gameplay_max_npcs slots first [I policy]; town centres hold up to 94 NPC spawns 
 [I policy] Gossip links: link_menu=N leads to String_Menu id (current + N), which matches every
 multi-option menu in String_Menu_en (guild Q&A 87 -> 88/89/90, travel 41 -> 42/43); "back" and
 the NPC's first hello show its col 56 text. Gossip scripts (teleports) are not implemented.
+Quest phasing: NPCs listed in the APK's creature_visibleifquest appear only in the hero's phase
+(gameplay.shown, server_tables.py), re-checked on every 3 s refresh.
 [C data] Vendor stock: creature_proto col 55 lists the vendor's sell-program ids
 ("46,138," -> creature_machant_sell_program 46 and 138); 384 of 390 vendor templates carry
 valid ids there, every non-vendor has "0". Config gameplay_vendor_programs overrides it per entry.
@@ -76,13 +78,15 @@ class Npcs:
     def refresh(self):
         pos = self.s.hero_pos
         radius = self.s.cfg.gameplay_spawn_radius
+        game = getattr(self.s, 'gameplay', None)
+        shown = game.shown if game is not None else (lambda entry: True)
         for guid, npc in list(self.visible.items()):
-            if math.dist(pos, npc['pos']) > radius * 2:
+            if math.dist(pos, npc['pos']) > radius * 2 or not shown(npc['entry']):
                 self.s.send(0x009c, build_object_remove(guid))
                 del self.visible[guid]
         nearest = []
         for row in self.spawns:
-            if row['map'] != self.s.map_id:
+            if row['map'] != self.s.map_id or not shown(row['entry']):
                 continue
             guid = (0x40a << 32) | row['id']
             point = (row['x'], row['y'], row['z'])

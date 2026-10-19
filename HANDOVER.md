@@ -2,7 +2,9 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, world audit merged (creatures spawn by creature_proto col 6 reaction, not
+Last update: 2026-10-20, APK server tables merged (real loot tables, start kits for new
+characters, creature patrol routes, quest phasing; checked headless, not yet in the real client);
+before that 2026-10-19, world audit merged (creatures spawn by creature_proto col 6 reaction, not
 by name; docs/WORLD_AUDIT.md); before that creature pathing merged (creatures walk around walls; checked headless on
 the real map data, not yet in the real client); before that groups and dungeon instances, the auction
 house (schema v10), the restart handover and mail. Then a493c1c: DB writes roll back on error (a
@@ -10,6 +12,25 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**APK server tables (merged 2026-10-20, `server_tables.py`, data `server/data/catalog/server_tables.json`
+from `game_data --apk-tables`, tests `test_server_tables.py`, docs/GAMEPLAY.md "Loot", "Patrols",
+"Quest phasing", "New characters", "Server tables from the APK"):** the Android 2.5.1 APK's
+server-only tables, joined to the iOS tables by id (creature_proto identical, item/quest names
+match). Kills roll the creature's real loot_feature rows (level band, per-item % and count, drop
+limits; quest items only while a quest needs them; money creature_proto col 14..15); 198 spawned
+templates without rows (rabbits, dummies) keep the old invented roll. The server log says
+`loot [table]` / `loot [invented]` per kill. New characters (gameplay on) start at their
+race/class playercreateinfo position (humans/elves: map 1 at 1.8 7.0 56.75 by the trainers, not
+the old graveyard point; orcs/undead: map 7; Mendel: map 6) with its gear worn, potions/bread in
+the bag, its spells and bars; existing characters keep theirs. Level-1 Str/Agi/Sta/Wis come from
+those rows for everyone (human warrior 20/15/20/10; growth per level still [I]). 704 hostile spawns
+walk their way_points patrol route (creature_spawns col 26); 225 NPC spawns with routes still stand
+(NPCs have no movement tick). creature_visibleifquest hides/shows quest-phased creatures and NPCs
+(col1 after quest, col2 until quest turned in). **Checked headless (local server, 2026-10-20):** a
+new warrior spawned at the pci point with Rookie gear worn; a killed Timber Wolf dropped 2 copper +
+Broken Tooth Fragment (its Beast_1 row), both picked up; Wandering Rogue spawn 4644 walked route 583
+in order. **Not yet checked in the real client:** the new start point and gear on screen, stacked
+loot counts in the loot window, patrol walking, phased NPCs appearing after a turn-in.
 **World audit (merged 2026-10-19, docs/WORLD_AUDIT.md, tests in test_gameplay/test_npcs/test_combat):**
 hostile spawns were picked by an English name regex (wolf|boar|...), so 10k+ shipped rows never
 spawned (in High Forest: goblins, Stone Hand bandits, "Small Poisonous Weaver" spiders) and
@@ -186,9 +207,8 @@ UTF-8 fixed for the phone, ad-hoc signed) hides the QQ/Discord/KOOK buttons and 
 server-node button on the login screen. It repoints three dead hide-by-name blocks in DlgLogin::Init
 and makes ShowServerButton pass false. Built from `build/v0.1` + the patch, display name testing_v0.2.
 Not yet checked on screen (the SSD dropped mid-install; reinstalling).
-**Android APK 2.5.1 (2026-10-19):** see `docs/APK_2.5.1.md`. It ships server-side tables iOS lacks
-(loot tables, playercreateinfo, way_points, creature_visibleifquest, ...), so our inferred loot,
-start data and roaming can be replaced with real data.
+**Android APK 2.5.1 (2026-10-19):** see `docs/APK_2.5.1.md`. Its server-side tables are now used
+(see "APK server tables" above); zone_creature, zone_object, item_prefix, spell_group are not yet.
 
 ## In flight
 - Session "Stop the client crashing when the server restarts" (other folder/branch; see its notes when it merges).
