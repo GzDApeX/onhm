@@ -2,11 +2,24 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, groups (teams) and dungeon instances merged (checked headless on a local server
-with two clients, not yet in the real client); before that the auction house (schema v10), the restart
-handover and mail.
+Last update: 2026-10-19, creature pathing merged (creatures walk around walls; checked headless on
+the real map data, not yet in the real client); before that groups and dungeon instances, the auction
+house (schema v10), the restart handover and mail.
 
 ## Where things stand
+**Creature pathing (merged 2026-10-19, `navmesh.py`, `navmesh_build.py`, `scripts/extract_navmesh.py`,
+data `server/data/navmesh`, tests `test_pathing.py`, docs/GAMEPLAY.md "Pathing"):** the walkable
+data exists: every world_split pack ships Recast/Detour v4 navmesh tiles (`world/<w>/navmesh/*.nav`,
+64x64 units each) that the client never reads, i.e. the original server's. They are extracted
+into one `.onav` per world (26 worlds with spawns, 31 MB; regenerate with
+`python3 -I scripts/extract_navmesh.py`, ~75 s). Chase, leash and roam legs now A* over the mesh
+and send the corner points in one 0x0096 (the client's MoveBase walks a path of up to 32 points);
+creatures stay on the ground. No data or off-mesh -> the old straight line. Checked headless on a
+local server with land1: a Goblin 4 units away behind the wall east of the start walked a
+10-point path around it (24 units) and swung. **Not yet checked in the real client** (that the
+client walks the multi-point path rather than cutting through). Test site for that:
+`.tele -282.5 7.1 29`, `.mob 975` (spawns at -277.5), `.tele -273.3 6.6 28.9`. Same module
+serves future dungeon bots (dungeon worlds are included).
 **Groups + dungeon instances (merged 2026-10-19, `groups.py`, `instances.py`, `protocol/team.py`,
 tests `test_groups.py`, docs/GAMEPLAY.md "Groups" and "Dungeon instances"):** team packets reversed
 (invite 0x0406/0x0407, accept 0x0408, leave/kick/leader 0x040A/0x040D/0x040E, create/update/add/
@@ -152,11 +165,11 @@ has no item durability (owner, 2026-10-19), so gear is done with this.
 - **Offline bots for dungeons.** Server-run party members, reusing the design of WoW playerbots
   (tank/healer/DPS roles, assist the leader's target, heal the lowest, follow/stay/attack), not
   their code. Needs, in order: groups/parties (done: a bot implements groups.Member), then a follow-and-fight bot in the open world, then
-  dungeon instances (done, instances.py) plus pathing (walkable data from the map files: the biggest unknown), then bots
+  dungeon instances (done, instances.py) plus pathing (done, navmesh.py: find_path/ground), then bots
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Showing other players' models to each other (needed for groups to look right), creature pathing (chase/roam go through walls), guilds, a nightly DB
+Showing other players' models to each other (needed for groups to look right), guilds, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)
