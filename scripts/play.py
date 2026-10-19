@@ -13,6 +13,12 @@ Actions (run in order; after each, frames are printed until the server goes quie
   target:GUID       select a target (C2S 0x0138)
   raw:OPCODE:HEX    any C2S packet, e.g. raw:0x0443:6300000000a00400
   wait:SECONDS      just listen (cast times, timers)
+  chat:TYPE:TEXT    chat on a channel (0 Speak, 1 Yell, 5 Local, 6 Global, 7 Trade, ...)
+  whisper:NAME:TEXT whisper to a player by name
+  friend:NAME       add a friend by name (0x051F); ignore:NAME adds to the ignore list
+  unfriend:GUID     remove a friend (0x0520, GUID hex as printed by the friend packets)
+Two players: run two play.py at once with different --account and character names, e.g. one
+with wait:20 while the other whispers.
 Output: one line per S2C frame (opcode, name, size) with a short decode for chat, item, spell
 and field packets; --hex adds the payload. Logs in with account "test" (default) and any token:
 the PC runs with accept_any_token. Using the account the game is logged in on may kick one of
@@ -112,11 +118,36 @@ class Client:
         try:
             r = PacketReader(body)
             if op == 0x421:
-                speaker = r.u64()
+                speaker, frm, to = r.u64(), '', ''
                 if ((speaker >> 32) & 0x20A) == 0x20A:
-                    r.str16()
-                r.u64(); r.u32()
-                note = repr(r.str16())
+                    frm = r.str16()
+                target = r.u64()
+                if ((target >> 32) & 0x20A) == 0x20A:
+                    to = ' -> ' + r.str16()
+                note = f'type {r.u32()} {frm}{to}: {r.str16()!r}'
+            elif op == 0x524:                   # protocol/social.py layouts
+                note = f'friend={r.u8()} {r.u64():#x}'
+            elif op == 0x51a:
+                guid, online = r.u64(), r.u8()
+                note = f'{guid:#x} {r.str16()} online={online}'
+            elif op == 0x523:
+                friend = r.u8()
+                if friend:
+                    r.u32(); r.str16()
+                guid = r.u64()
+                note = f'friend={friend} {guid:#x} {r.str16()}' + (f' online={r.u8()}' if friend else '')
+            elif op == 0x522:
+                r.u32(); r.str16()
+                names = []
+                for _ in range(r.u32()):
+                    guid, name, online = r.u64(), r.str16(), r.u8()
+                    names.append(f'{name}({guid:#x}{" online" if online else ""})')
+                    if online:
+                        r.u32(); r.str16(); r.raw(13)
+                note = f'friends: {", ".join(names) or "-"}; ignored: {r.u32()}'
+            elif op == 0xa77:
+                r.u32()
+                note = r.str16() + ' added you as a friend'
             elif op == 0x94 and len(body) == 96 and body[4:6] == b'\x04\x00':
                 entry, slot, count = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0))
                 note = f'item {entry} x{count} slot {slot}'
@@ -188,6 +219,14 @@ class Client:
             self.send(0x247, struct.pack('<IQ', int(spell), int(target, 16) if target else 0))
         elif kind == 'target':
             self.send(0x138, struct.pack('<Q', int(arg, 16)))
+        elif kind in ('chat', 'whisper'):
+            head, _, text = arg.partition(':')
+            t, name = (int(head), '') if kind == 'chat' else (2, head)
+            self.send(0x420, PacketWriter().u32(t).u64(0).str16(text).str16(name).bytes())
+        elif kind in ('friend', 'ignore'):
+            self.send(0x51F, PacketWriter().u32(2).str16(arg).u8(kind == 'friend').bytes())
+        elif kind == 'unfriend':
+            self.send(0x520, PacketWriter().u64(int(arg, 16)).u8(1).bytes())
         elif kind == 'raw':
             op, _, data = arg.partition(':')
             self.send(int(op, 16), bytes.fromhex(data))
