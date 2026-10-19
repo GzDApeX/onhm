@@ -2,10 +2,21 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, event (festival) creatures no longer spawn unless config `active_festivals` lists them;
+Last update: 2026-10-19, social merged: whispers, chat channels between players, friends/ignore
+list (schema v8); checked headless with two clients, not yet in the real client.
 creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
 ## Where things stand
+**Social (merged 2026-10-19, `social.py`, tests `test_social.py`, docs/GAMEPLAY.md "Social"):**
+Speak/Yell/Local reach the same map, Global/Trade everyone, whispers by name or guid with
+"does not exist"/"is offline" errors; friends and ignore list saved (`character_social`, schema
+v8), online/offline notices, the "X added you as a friend" prompt. Checked headless with two
+play.py clients (new actions `whisper:`, `chat:`, `friend:`, `ignore:`, `unfriend:`).
+**Not yet checked in the real client** (needs two accounts logged in at once): the chat lines,
+"To <name>" whispers, the Friends window (list, online level/zone, add/delete, prompt).
+Mail is not started; client layouts found so far are in the commit "Cache the mail decompiles"
+and re/data/dec (MailSystem::HandleMailPacket @0x10015ec34, C2S 0x050E sub-ops 0 list, 1 read,
+2 write, 6 delete, 7 take money, 11 return).
 Audit 2026-10-19: festival creatures (creature_proto col 64) were spawning everywhere; now off by
 default (`active_festivals: [1]` in the config turns Winter Solstice on). Class spell visuals checked
 headless for all 4 classes: SpellStart/SpellGo carry each spell's own visual (spell_new col 26).
@@ -82,7 +93,7 @@ None.
 
 ## Next ideas (not started)
 Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), gear stats and
-durability, social features (whispers, friends, mail, guilds), the auction house, a nightly DB
+durability, mail and guilds, the auction house, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)

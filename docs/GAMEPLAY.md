@@ -314,6 +314,22 @@ may additionally enforce weapon/target requirements locally.
 Physical device checks remain necessary: inspect vanity models, action bar icons,
 spell visuals and creature models. Protocol tests do not establish rendering.
 
+- Social (`server/ocserver/social.py`, wire in `protocol/chat.py` and `protocol/social.py`):
+  chat now reaches other players. Speak/Yell/Local and expressions go to everyone on the same
+  map (no distance check yet [I]), Global/Trade/Custom to everyone in the world; the sender gets
+  the line back too, which is how the client shows its own messages. Whispers (type 2) find the
+  target by guid or name (any case) and echo to the sender, who sees "To <name>"; an unknown or
+  offline target gets "Player [X] does not exist." / "Player [X] is offline." from "System"
+  (the client's own wording, string.bin 0x351/0x353). Team/Guild answer "You are not in a
+  team/guild." The friends list (Add Friend by name, a player's portrait menu, or Delete) and
+  ignore list are saved in `character_social` (schema v8): world entry sends 0x0522 with both
+  lists, online friends show level, race/class and zone (extend data), friends get 0x051A when
+  you enter or leave the world, and adding someone online opens their "X has added you as a
+  friend. Add back?" box (0x0A77). An ignored player's chat and whispers don't reach you.
+  Headless: `play.py --account aa Annie friend:Bobby 'whisper:Bobby:hi' 'chat:6:hello'` with a
+  second play.py as Bobby (`wait:15`). Not done: mail (layouts so far in the commit history /
+  re/data/dec, MailSystem @0x10015ec34), the chat name-tap info (0x0425/0x0426), guilds, teams.
+
 ## Configuration / extracted data
 
 From `server/`:
