@@ -17,6 +17,11 @@ Actions (run in order; after each, frames are printed until the server goes quie
   whisper:NAME:TEXT whisper to a player by name
   friend:NAME       add a friend by name (0x051F); ignore:NAME adds to the ignore list
   unfriend:GUID     remove a friend (0x0520, GUID hex as printed by the friend packets)
+  mail:NAME:SUBJECT[:BODY[:MONEY[:ENTRYxCOUNT,...]]]  send a letter (0x050E sub-op 2); items
+                    come from the bag by entry (the first stack of each)
+  mails             list the mailbox; read:ID opens a letter, take:ID takes its money and every
+                    attachment (what the client's buttons send), delmail:ID, return:ID.
+                    ID may be 'last' (newest letter in the last list shown)
 Two players: run two play.py at once with different --account and character names, e.g. one
 with wait:20 while the other whispers.
 Output: one line per S2C frame (opcode, name, size) with a short decode for chat, item, spell
@@ -32,7 +37,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
-from ocserver.protocol import messages as msg  # noqa: E402
+from ocserver.protocol import mail as mp, messages as msg  # noqa: E402
 from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder  # noqa: E402
 from ocserver.protocol.opcodes import s2c_name  # noqa: E402
 from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
@@ -52,6 +57,7 @@ class Client:
         self.buf = b''
         self.show_hex = show_hex
         self.bag = {}            # item guid -> (entry, slot, count)
+        self.mails, self.letter = [], None   # last mail list ids, last letter read
         self.hero = 0
         self.last_unit = 0
         self.create = 0
@@ -158,6 +164,8 @@ class Client:
             elif op == 0xa77:
                 r.u32()
                 note = r.str16() + ' added you as a friend'
+            elif op == 0x50f:
+                note = self.show_mail(body)
             elif op == 0x94 and len(body) == 96 and body[4:6] == b'\x04\x00':
                 entry, slot, count = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0))
                 note = f'item {entry} x{count} slot {slot}'
@@ -186,6 +194,30 @@ class Client:
         if self.show_hex:
             line += ' ' + body[:96].hex()
         print(line)
+
+    def show_mail(self, body):
+        sub = PacketReader(body).u32()
+        if sub in (mp.LIST, mp.NEW_MAIL):
+            _, entries = mp.parse_list(body)
+            self.mails = [e.id for e in entries]
+            return ('new mail; ' if sub == mp.NEW_MAIL else '') + f'{len(entries)} letters: ' + \
+                '; '.join(f'#{e.id} {e.sender}: {e.subject!r}{"" if e.read else " (new)"}'
+                          for e in entries)
+        if sub == mp.READ:
+            c, items = mp.parse_read(body)
+            self.letter = (c, items) if c else None
+            if c is None:
+                return 'read: no such letter'
+            return (f'read #{c.id} from {c.name}: {c.subject!r} {c.body!r} money {c.money} '
+                    f'items {items} {c.seconds_left // 3600} h left')
+        r = PacketReader(body); r.u32()
+        names = {mp.WRITE: 'write', mp.TAKE_ITEM: 'take item', mp.DELETE: 'delete',
+                 mp.TAKE_MONEY: 'take money'}
+        rest = [r.u32() for _ in range(r.remaining() // 4)]
+        return f'{names.get(sub, sub)} result {rest[0]:#x} {rest[1:]}'
+
+    def mail_id(self, arg):
+        return (self.mails[0] if self.mails else 0) if arg == 'last' else int(arg)
 
     def login(self, account, name):
         self.send(0x18)
@@ -242,6 +274,37 @@ class Client:
             self.send(0x51F, PacketWriter().u32(2).str16(arg).u8(kind == 'friend').bytes())
         elif kind == 'unfriend':
             self.send(0x520, PacketWriter().u64(int(arg, 16)).u8(1).bytes())
+        elif kind == 'mail':
+            to, subject, body, money, items = (arg.split(':', 4) + ['', '', '', ''])[:5]
+            c = mp.MailContent(sender_guid=self.hero & 0xFFFFFFFF, subject=subject, body=body,
+                               money=int(money or 0))
+            for i, spec in enumerate(x for x in items.split(',') if x):
+                entry, _, count = spec.partition('x')
+                hit = min(((s, g, n) for g, (e, s, n) in self.bag.items()
+                           if e == int(entry) and s >= 21), default=None)
+                if hit is None:
+                    print(f'   no item {entry} in the bag')
+                    return
+                c.item_guids[i], c.item_counts[i] = hit[1] & 0xFFFFFFFF, int(count or hit[2])
+                c.attach_count = i + 1
+            self.send(0x50E, mp.build_write_request(to, c))
+        elif kind == 'mails':
+            self.send(0x50E, mp.build_list_request(self.hero & 0xFFFFFFFF))
+        elif kind in ('read', 'delmail', 'return'):
+            op = {'read': mp.READ, 'delmail': mp.DELETE, 'return': mp.RETURN}[kind]
+            self.send(0x50E, mp.build_simple_request(op, self.hero & 0xFFFFFFFF, self.mail_id(arg)))
+        elif kind == 'take':
+            mid, low = self.mail_id(arg), self.hero & 0xFFFFFFFF
+            self.send(0x50E, mp.build_simple_request(mp.READ, low, mid))
+            self.settle()
+            if not self.letter:
+                print('   no such letter')
+                return
+            c, items = self.letter
+            if c.money:
+                self.send(0x50E, mp.build_simple_request(mp.TAKE_MONEY, low, mid))
+            for entry, count in items:
+                self.send(0x50E, mp.build_take_item_request(low, mid, 0, entry, count))
         elif kind == 'raw':
             op, _, data = arg.partition(':')
             self.send(int(op, 16), bytes.fromhex(data))

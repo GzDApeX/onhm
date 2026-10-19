@@ -327,8 +327,25 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   you enter or leave the world, and adding someone online opens their "X has added you as a
   friend. Add back?" box (0x0A77). An ignored player's chat and whispers don't reach you.
   Headless: `play.py --account aa Annie friend:Bobby 'whisper:Bobby:hi' 'chat:6:hello'` with a
-  second play.py as Bobby (`wait:15`). Not done: mail (layouts so far in the commit history /
-  re/data/dec, MailSystem @0x10015ec34), the chat name-tap info (0x0425/0x0426), guilds, teams.
+  second play.py as Bobby (`wait:15`). Not done: the chat name-tap info (0x0425/0x0426),
+  guilds, teams.
+- Mail (`server/ocserver/mail.py`, wire in `protocol/mail.py`, tests `test_mail.py`): letters
+  between characters, online or offline, saved in `character_mail` (schema v9). All requests are
+  C2S 0x050E and all replies S2C 0x050F with a sub-op first (MailSystem::HandleMailPacket
+  @0x10015ec34): list (0), open (1), write (2), take attachment (5), delete (6), take money (7),
+  return (11). Sending checks the recipient exists ("Send failed. The character doesn't exist."),
+  their mailbox has room (20 letters, the most the client lists: "...mailbox is full") and the
+  money ("Not enough money."); the money and up to 5 attached stacks (or part of one) leave the
+  sender at once. An online recipient gets the new-mail notice (sub-op 8 [I]). Opening a letter
+  shows From, subject, body, "Time left" (30 days [I]), money and the attachments (sent as
+  entry + count, kind 0); the take button takes them all, money with its own button. Return
+  sends a letter back once (the button is lit only for player letters not yet returned);
+  expired letters holding money or items go back to the sender, others are deleted [I].
+  Delete is refused by the client while money/items remain unless the player confirms.
+  Headless: `play.py --account aa Ann 'say:.spawn 5192 10' 'say:.money 500'
+  'mail:Bob:Ore:4 bronze:120:5192x4'`, then as Bob `mails read:last take:last` (`return:last`,
+  `delmail:last`). Not checked in the real client yet. Unknown: list entry +0x3c, content words
+  0x18/0x1a/0x1b/0x27..0x30 (sent as 0), the 0x050E list flag, system letters (types 1..10).
 
 ## Configuration / extracted data
 

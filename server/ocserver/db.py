@@ -85,6 +85,21 @@ SCHEMA = [
     );
     CREATE INDEX character_social_other ON character_social(other_guid);
     """,
+    # v9: mail (mail.py). items = JSON [[entry, count], ...] taken out of the sender's bag;
+    # returned = 1 once sent back to the sender (cannot be returned again).
+    """
+    CREATE TABLE character_mail (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_guid INTEGER NOT NULL REFERENCES characters(guid),
+        sender_guid INTEGER NOT NULL, sender_name TEXT NOT NULL,
+        type INTEGER NOT NULL DEFAULT 0,
+        subject TEXT NOT NULL, body TEXT NOT NULL,
+        money INTEGER NOT NULL DEFAULT 0, items TEXT NOT NULL DEFAULT '[]',
+        is_read INTEGER NOT NULL DEFAULT 0, returned INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX character_mail_owner ON character_mail(owner_guid);
+    """,
 ]
 
 # Learned talent ranks per character (talents.py), replayed in SpellInit's _LoadTalent block.
@@ -262,6 +277,56 @@ class Database:
             return [r[0] for r in self.conn.execute(
                 "SELECT character_guid FROM character_social WHERE other_guid = ? AND kind = ?",
                 (other_guid, kind))]
+
+    # -- mail (mail.py) ------------------------------------------------------------
+    def list_mail(self, owner_guid):
+        """Newest first; sender_name follows the sender's current name when they still exist."""
+        with self._lock:
+            return self.conn.execute(
+                "SELECT m.*, COALESCE(c.name, m.sender_name) AS sender "
+                "FROM character_mail m LEFT JOIN characters c ON c.guid = m.sender_guid "
+                "WHERE m.owner_guid = ? ORDER BY m.id DESC", (owner_guid,)).fetchall()
+
+    def get_mail(self, owner_guid, mail_id):
+        with self._lock:
+            return self.conn.execute(
+                "SELECT m.*, COALESCE(c.name, m.sender_name) AS sender "
+                "FROM character_mail m LEFT JOIN characters c ON c.guid = m.sender_guid "
+                "WHERE m.owner_guid = ? AND m.id = ?", (owner_guid, mail_id)).fetchone()
+
+    def count_mail(self, owner_guid):
+        with self._lock:
+            return self.conn.execute("SELECT COUNT(*) FROM character_mail WHERE owner_guid = ?",
+                                     (owner_guid,)).fetchone()[0]
+
+    def add_mail(self, owner_guid, sender_guid, sender_name, subject, body, money, items,
+                 expires_at, mail_type=0):
+        import json
+        with self._lock, self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO character_mail (owner_guid, sender_guid, sender_name, type, subject, "
+                "body, money, items, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (owner_guid, sender_guid, sender_name, mail_type, subject, body, money,
+                 json.dumps(items), int(time.time()), expires_at))
+            return cur.lastrowid
+
+    def update_mail(self, mail_id, **changes):
+        import json
+        allowed = {'owner_guid', 'sender_guid', 'sender_name', 'money', 'items', 'is_read',
+                   'returned', 'expires_at'}
+        if not changes or not set(changes) <= allowed:
+            raise ValueError('unsupported mail changes')
+        if 'items' in changes:
+            changes['items'] = json.dumps(changes['items'])
+        cols = list(changes)
+        with self._lock, self.conn:
+            self.conn.execute('UPDATE character_mail SET ' + ', '.join(c + ' = ?' for c in cols) +
+                              ' WHERE id = ?', [changes[c] for c in cols] + [mail_id])
+
+    def delete_mail(self, owner_guid, mail_id):
+        with self._lock, self.conn:
+            return self.conn.execute("DELETE FROM character_mail WHERE owner_guid = ? AND id = ?",
+                                     (owner_guid, mail_id)).rowcount > 0
 
     def list_items(self, character_guid):
         with self._lock:

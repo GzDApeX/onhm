@@ -399,6 +399,7 @@ C2S = {
     0x0508: 'SendCheckTargetEquip',
     0x050C: 'SendDisableTutorial',
     0x050D: 'SendActiveTrigger',
+    0x050E: 'SendMailRequest',
     0x0510: 'SendTeleportRequest',
     0x0513: 'SendSOS',
     0x0516: 'SendGossipHello',
