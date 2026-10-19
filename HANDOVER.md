@@ -111,8 +111,8 @@ on the login screen) instead of crashing.
 melee was a flat `4 + 2*level` that ignored gear. Each swing now rolls 5% miss, then the hero's
 dodge/parry/block chances, then armour mitigation and block value (all from hero_stats, so
 equipped gear counts). Avoided swings send result codes 0/1/2/4, which the client shows as
-Miss/Dodge/Parry/Block (words [I] from string order). **Not yet checked in game.** Still
-missing for "gear that matters": durability loss and repair at vendors (no RE done yet).
+Miss/Dodge/Parry/Block (words [I] from string order). **Not yet checked in game.** The game
+has no item durability (owner, 2026-10-19), so gear is done with this.
 
 ## In flight
 - Session "Stop the client crashing when the server restarts" (other folder/branch; see its notes when it merges).
@@ -125,8 +125,7 @@ missing for "gear that matters": durability loss and repair at vendors (no RE do
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), gear stats and
-durability, guilds, the auction house, a nightly DB
+Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), guilds, the auction house, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)
