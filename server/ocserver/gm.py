@@ -277,7 +277,7 @@ class GMCommands:
         self.reply(f"Money saved: {value} base units.", t)
 
     def cmd_profskill(self, args, t):
-        """.profskill [0-65535] - saved profession skill (recipes need e.g. Primary Foundry 20)"""
+        """.profskill [0-65535] - saved profession skill (Bronze Boots handbook needs 200)"""
         from .quests import F_PROFESSION_SKILL
         if len(args) > 1:
             raise ValueError

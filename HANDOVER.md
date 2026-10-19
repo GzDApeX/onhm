@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-18, after merging `quests` (41df898). PC runs 41df898.
+Last update: 2026-10-19, profession skill + handbook buy checked in game (see below).
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -13,9 +13,12 @@ Quests (merged 41df898) were **checked on the live PC with a headless client** (
 offers 682 "The Apprentice"; turning it in with 10 Grenadine 5204 + 10 Poor Fur 5199 + 10 Bronze
 Mineral 5192 (`.spawn <id> 10`) gives the Letters of Introduction; Lonlken then offers 685, and
 turning that in sends 0x0257 SpellLearn for 1394 Primary Foundry + 1230. **XPTest now has Foundry.**
-Still **not checked in game**: whether Lonlken's Foundry handbooks now show a buy button. The client
-hides it for recipes the hero can't learn (BusinessSkillLearnState). To check: `.tele Lonlken`, step
-back so he's in view, tap the icon above his head, then tap a handbook's Buy.
+**Handbook buy checked in game (2026-10-19):** with Foundry learned the card read "Requires
+Primary Foundry 20": the skill (field 77) was never sent. It is now saved (`profession_skill`
+column) and re-sent on login; nothing raises it yet (no crafting), so `.profskill <n>` sets it.
+Required skill = items col 111 (Bronze Boots 200, shown on the card as "20"). At `.profskill 300`
+XPTest bought Handbook: Bronze Boots (5590) from Lonlken for 1 silver. Other handbooks also
+need hero level 30+ (col 103). Using a bought handbook (item use -> learn recipe) is not built.
 Quest UI (offer, accept and turn-in dialogs) in the real client is also unchecked.
 
 ## In flight
