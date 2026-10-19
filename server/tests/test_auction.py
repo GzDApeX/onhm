@@ -240,6 +240,28 @@ class HelloTests(unittest.TestCase):
         db.conn.execute("SELECT id, bid, bidder_guid, category FROM auctions").fetchall()
         db.close()
 
+    def test_failed_insert_releases_the_write_lock(self):
+        # 2026-10-19 on the PC: a duplicate character name left the old server's implicit
+        # transaction open, and the new server's v10 migration hit "database is locked".
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from ocserver.db import Database
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "db.sqlite3")
+            old = Database(path)
+            account = old.create_account("x")
+            old.create_character(account["id"], "Same", 1, 1)
+            with self.assertRaises(sqlite3.IntegrityError):
+                old.create_character(account["id"], "same", 1, 1)
+            with self.assertRaises(sqlite3.IntegrityError):
+                old.create_account("x")
+            other = sqlite3.connect(path, timeout=0.2)
+            other.execute("CREATE TABLE probe (x)")
+            other.commit()
+            other.close()
+            old.close()
+
 
 if __name__ == "__main__":
     unittest.main()

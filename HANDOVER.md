@@ -4,7 +4,9 @@ Updated on every merge into main (see CLAUDE.md). Newest state first; keep it sh
 
 Last update: 2026-10-19, creature pathing merged (creatures walk around walls; checked headless on
 the real map data, not yet in the real client); before that groups and dungeon instances, the auction
-house (schema v10), the restart handover and mail.
+house (schema v10), the restart handover and mail. Then a493c1c: DB writes roll back on error (a
+failed INSERT in the old server held the write lock, so the v10 migration hit "database is locked"
+during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
 **Creature pathing (merged 2026-10-19, `navmesh.py`, `navmesh_build.py`, `scripts/extract_navmesh.py`,
