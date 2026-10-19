@@ -59,7 +59,7 @@ HERO_FLAGS_U8 = 8                   # Hero::LoadFromCreatePacket tail @0x10010b0
 
 def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: float,
                              name: str, fields: dict[int, int], equip: list[int] | None = None,
-                             attributes: bytes | None = None) -> bytes:
+                             attributes: bytes | None = None, quests=()) -> bytes:
     """0x0094 ObjectCreate for the hero.
 
     HandleObjectCreate @0x100024140 -> ObjectServer::SpawnUnit @0x10012f848: a guid with high
@@ -72,7 +72,9 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
                                      display id (see below)
       Hero            @0x10010b018 : CharacterAttribute u32x72, u32 quest count, u32, u8x8
     Every client read is bounds-checked, so any tail we get wrong reads as zero. Counts that
-    drive loops (auras, quests) are sent explicitly as 0. `fields` maps update-field index ->
+    drive loops (auras) are sent explicitly as 0. `quests` lists (entry, log slot, QuestLog body)
+    for the quest count loop ([C] each record is u32 entry, u32 slot, then QuestLog::Init
+    @0x1000f4218; protocol/quest.py build_quest_log). `fields` maps update-field index ->
     u32 (see character.F_*); unset fields are 0. Values beyond those are [U].
     """
     w = PacketWriter().u64(guid)
@@ -107,7 +109,10 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
     if len(attributes) != 4 * ATTR_U32:
         raise ValueError('attribute block must be 72 u32')
     w.raw(attributes)
-    w.u32(0)         # quest count
+    quests = list(quests)
+    w.u32(len(quests))
+    for entry, slot, log in quests:
+        w.u32(entry).u32(slot).raw(log)
     w.u32(0)         # +0x89e0
     for _ in range(HERO_FLAGS_U8):
         w.u8(0)
