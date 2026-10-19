@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, creature respawns + idle roaming merged and deployed (in-game check below).
+Last update: 2026-10-19, gathering (ore/herb nodes, beast fur) merged; creature respawns + idle roaming before it.
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -46,6 +46,16 @@ Under the 12-creature limit a kill's free slot went to the next-nearest spawn an
 never came back (seen in game); refresh now keeps the nearest spawns (the respawn evicts the
 farthest idle spawn).
 In-game check (XPTest): pending.
+**Gathering (merged 2026-10-19, `gathering.py`, `protocol/staticobject.py`, tests in
+`test_gathering.py`, docs/GAMEPLAY.md "Gathering"):** gather nodes are static objects (0x0094,
+guid high 0x12). A hero with Primary Foundry 1394 gets two "Bronze Metal" ore nodes (proto 132,
+model ore_main01_d) within the spawn radius; Primary Garment 1392 gets "Black Flower" herb nodes
+(proto 139) for Grenadine. Tapping casts Gather Mine 2 (3.5 s cast bar) at the node; the server
+then sends SpellGo + 0x0304 LootPrizes (2-4 Bronze Mineral 5192, 60% 1-2 Flux 5426), pickups go
+to the bag, an empty node turns "opened" (0x009F) and leaves after 3 s; a new one comes after
+120 s. +10 profession skill per gather [I]. Poor Fur 5199 drops from beasts for leatherworkers
+(1393). `.node [ore|herb]` places one 3 m away. Checked headless on the real data (local server).
+In-game check (XPTest, Primary Foundry): see below.
 
 ## In flight
 None.

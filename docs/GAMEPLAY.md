@@ -204,7 +204,7 @@ The skills/world part is an **experimental local prototype**:
   apparently /10 [I]. Checked in game: at 300 the Bronze Boots card shows BUY and buying works.
   Most of Lonlken's other handbooks also need a hero level (col 103: 30..88). Learned
   profession spells are re-sent on login.
-  [I policy] one profession per hero; gathering is not modelled, so get materials with `.spawn`.
+  [I policy] one profession per hero; materials come from gathering (below) or `.spawn`.
 - Handbooks and crafting (`server/ocserver/crafting.py`, data in the `handbooks` and `recipes`
   sections of quests.json). Using an item from the bag sends [C] C2S **0x031B**
   (CGameSession::SendUseItem @0x10004b568, from Hero::UseItem @0x100113354 via
@@ -228,6 +228,39 @@ The skills/world part is an **experimental local prototype**:
   Skill [I policy]: +10 (one point as the card shows it) per craft while field 77 is below the
   recipe's required skill + 200; [C] _updateMakeDetailText switches to its "no gain" text at that
   difference ([I] that the value it compares is col 111).
+- Gathering (`server/ocserver/gathering.py`, wire in `protocol/staticobject.py`). Gather nodes are
+  static objects [C]: 0x0094 with a guid whose high word is exactly 0x12 (HandleObjectCreate
+  @0x100024140 -> ObjectServer::SpawnStaticObject @0x10012fb24). Body: the LocatableObject part as
+  for creatures (map, u64, xyz, direction, u32 unit state; LoadFromCreatePacket @0x100122cc4), then
+  StaticObject::LoadFromCreatePacket @0x100145c68: u32 entry (staticobject_proto), u32 display
+  (staticobject_displayinfo: the model), u32 type, u32 spell, u8 interactive, u32 [U] (0), u32
+  interaction range cm (0 -> 200), u32 gossip menu (type 11), u32 model variant (1), u32 state
+  (1 = opened, not interactable), u8 physics, f32 scale xyz (SetScale @0x100145bc0). The client
+  shows them within its enter range and snaps them to the ground (UpdateGround @0x100146f30).
+  Tapping one [C] (Hero::StartInteractive @0x1001126f8): type 1 casts its spell, type 5 casts it
+  too when nothing else applies; the gather spells need not be learned (Hero::CanCast
+  @0x10011477c loads unknown spell prototypes). C2S 0x0247 carries the node guid; SendSpellCast
+  @0x100068dcc calls LootPrizeRouting::SpellRequested @0x10004b7d0, which expects loot for an
+  interactable static object when the spell has an immediate effect of type 5 ("Open Static
+  Object"), so HandleLootPrizes @0x10004d32c accepts 0x0304 for that guid without a 0x0300 first.
+  Server: 0x024A SpellStart (spell_new col 16: Gather Mine 2 = 3.5 s, Gather Normal 1 = 2 s),
+  then 0x024B SpellGo and 0x0304 LootPrizes (stacks; money 0). Pickups (0x0301) put each stack in
+  the bag (0x0094) and remove it from the window (0x0302); an emptied node gets 0x009F
+  SOUpdateState state 1 (HandleSOUpdateState @0x100024594: "opening" animation, CanInteractive
+  @0x100146d90 false) and 0x009C after 3 s. Refusals send 0x0251: 0x8010 without the profession,
+  0x800a out of range, 0x8002 a wrong or emptied node.
+  Kinds [C data] from staticobject_proto (col 1 type, col 3 display, col 4 String_StaticObject
+  name, col 12 spell; [I data] col 16 respawn seconds, col 17 range cm): 132 "Bronze Metal" (type
+  1, ore_main01_d.bdae, Gather Mine, 120 s, 300 cm) and 139 "Black Flower" (type 5,
+  Herb_Night.bdae, Gather Normal). [I policy] what they yield and need, from which recipes use the
+  material (spell_new col 1 of the recipes): Bronze Metal needs Primary Foundry 1394 and gives 2-4
+  Bronze Mineral 5192 plus 1-2 Flux 5426 (60%); Black Flower needs Primary Garment 1392 and gives
+  2-4 Grenadine 5204. Poor Fur 5199 (leather, skillset 25) has no node: wolves, boars, bears,
+  tigers, lions and crocodiles drop one half the time for a hero who knows Primary Leather 1393
+  (loot.py). Two nodes per kind the hero's profession can gather stay within the creature spawn
+  radius, 8-15 m from where the hero was; a used-up kind returns after its respawn time. A gather
+  raises field 77 like a craft (+10 while below node skill 0 + 200). `.node [ore|herb]` places one
+  3 m away.
   Try it: `.tele Edgar` (Sheriff Edgar 745 near the Fallen Leaf Tavern, High Forest map 1),
   accept "Wolves!" (quest 6), kill 5 Prairie Wolves (756, around (80, 8, -25)), return:
   74 XP, 240 money, Fading Scholar's Gloves and Dust-Covered Boots. Alex (732, at (24, 3, 4))

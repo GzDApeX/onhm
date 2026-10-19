@@ -10,6 +10,7 @@ common item from the client's item catalog.
 import logging
 import math
 import random
+import re
 
 from .protocol import character as ch
 from .protocol import combat as wire
@@ -22,6 +23,10 @@ CORPSE_SECONDS = 60.0     # [I] corpse lifetime
 LOOT_RANGE = 10.0         # [I] the client range-checks first; this only rejects stale requests
 ITEM_CHANCE = 0.35        # [I] chance of one item per kill
 LOOT_RARITIES = (1, 2, 3) # [I] Coarse/Normal/Good (items col 5, catalog.RARITIES)
+# [I policy] Poor Fur 5199 (only used by skillset 25 leather recipes; no gather node model fits it)
+# drops from beasts for a hero who knows Primary Leather 1393 (quests.json professions 1393 -> 25).
+FUR, FUR_PROFESSION, FUR_CHANCE = 5199, 1393, 0.5
+BEASTS = re.compile(r'wolf|boar|bear|tiger|lion|crocodile', re.I)
 
 
 def roll_loot(level, catalog, rng=random):
@@ -56,6 +61,10 @@ class Corpses:
         or `lifetime` (the creature's respawn time) when that is shorter."""
         catalog = getattr(self.s.server, 'item_catalog', {})
         money, items = roll_loot(mob.get('level', 1), catalog, self.rng)
+        crafting = getattr(self.g, 'crafting', None)
+        if (BEASTS.search(mob.get('name', '')) and crafting is not None and FUR_PROFESSION in crafting.known()
+                and len(items) < proto.MAX_ITEMS and self.rng.random() < FUR_CHANCE):
+            items.append(FUR)
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
         seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
         timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
@@ -130,14 +139,23 @@ def handlers(session) -> dict:
         game = session.gameplay
         return game.corpses if game is not None and session.world_ready else None
 
-    def body(payload):
+    def route(guid):
+        """Static-object guids (high word 0x12) are gather nodes (gathering.py)."""
         target = corpses()
+        if target is not None and guid >> 32 == 0x12:
+            return session.gameplay.gathering
+        return target
+
+    def body(payload):
+        guid, opening = proto.parse_loot_body(payload)
+        target = route(guid)
         if target is not None:
-            target.open(*proto.parse_loot_body(payload))
+            target.open(guid, opening)
 
     def pickup(payload):
-        target = corpses()
+        guid, slot = proto.parse_pickup(payload)
+        target = route(guid)
         if target is not None:
-            target.pickup(*proto.parse_pickup(payload))
+            target.pickup(guid, slot)
 
     return {proto.LOOT_BODY: body, proto.PICKUP_ITEM: pickup}

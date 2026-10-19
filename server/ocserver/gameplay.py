@@ -6,7 +6,7 @@ cast timing from spell_new col16, nearby English-name wildlife selection
 level/HP from creature_proto col4/7. These are not full game simulation rules.
 Kills grant [I] XP (progression.py), leave a lootable corpse (loot.py) and count for quests (quests.py).
 Killed spawn-point creatures come back at their spawn point after creature_proto col 19 seconds
-(respawn_seconds); idle ones with a wander radius roam around it (combat.py). Recipe casts craft (crafting.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
+(respawn_seconds); idle ones with a wander radius roam around it (combat.py). Recipe casts craft (crafting.py); gather spells at ore/herb nodes gather (gathering.py). Creature aggro/chase/melee and hero death live in combat.py. Hits and heals
 send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogString;
 no crits, misses or resists yet).
 """
@@ -25,6 +25,7 @@ from .spellcast import SpellCaster
 from .spells import AUTO_ATTACK, SpellBook
 from .talents import Talents
 from .crafting import Crafting
+from .gathering import GATHER_SPELLS, Gathering, is_node_guid
 from .protocol import character as ch, spell, world
 from .protocol.creature import build_creature_create
 from .protocol.item import build_object_remove
@@ -102,6 +103,7 @@ class Gameplay:
         self.talents = Talents(self)
         self.caster = SpellCaster(self)
         self.crafting = Crafting(self)
+        self.gathering = Gathering(self)
 
     def reset(self):
         for timer in (self.refresh_timer, self.cast_timer):
@@ -120,6 +122,7 @@ class Gameplay:
         self.quests.reset()
         self.caster.reset()
         self.crafting.reset()
+        self.gathering.reset()
 
     def close(self):
         self.reset()
@@ -252,6 +255,7 @@ class Gameplay:
                 log.info('%s respawned %s (%#x) at %s', self.s.peer, template['name'], guid, point)
         self.npcs.refresh()
         self.quests.refresh()
+        self.gathering.refresh()
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
 
     @staticmethod
@@ -368,6 +372,8 @@ class Gameplay:
             return False
         if entry in self.crafting.recipes:
             return self.crafting.cast(entry)          # recipes: crafting.py
+        if entry in GATHER_SPELLS and is_node_guid(target):
+            return self.gathering.cast(entry, target)  # gather nodes: gathering.py
         if self.book:
             return self.caster.cast(entry, target)
         if entry not in self.known or entry not in SUPPORTED:

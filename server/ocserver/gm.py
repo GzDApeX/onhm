@@ -77,6 +77,7 @@ class GMCommands:
         elif page == 'world':
             self.reply('World: .enemies lists nearby wildlife; .mobs <name> searches templates; .mob <id> spawns one nearby.', t)
             self.reply('Training: .dummies places every dummy around you.', t)
+            self.reply('Gathering: .node [ore|herb] places a gather node beside you.', t)
             self.reply('Travel: .tele <x> <y> <z> | .tele <npc or creature name> | .tele home', t)
         elif page == 'items':
             self.reply('Bag: .bag lists slots; .delete <slot> [count] removes items, saved across relog.', t)
@@ -201,6 +202,18 @@ class GMCommands:
             self.reply(str(exc), t)
             return
         self.reply(f"Spawned {gameplay.creatures[guid]['name']} (guid {guid}). Target it and use a skill.", t)
+
+    def cmd_node(self, args, t):
+        """.node [ore|herb] - place a gather node beside you (gathering.py)"""
+        from .gathering import KINDS
+        gameplay = self._gameplay()
+        kind = args[0].lower() if args else 'ore'
+        if len(args) > 1 or kind not in KINDS:
+            raise ValueError
+        x, y, z = self.s.hero_pos
+        guid = gameplay.gathering.add_node(kind, (x + 3, y, z))
+        info = KINDS[kind]
+        self.reply(f"Placed {info['name']} (guid {guid:#x}). Tap it to gather; needs profession spell {info['profession']}.", t)
 
     def cmd_dummies(self, args, t):
         """.dummies - place every training dummy around you (they reset instead of dying)"""
