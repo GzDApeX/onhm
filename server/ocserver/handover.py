@@ -23,6 +23,7 @@ exits by itself when its last player leaves or after `grace` seconds.
 """
 import asyncio
 import logging
+import os
 from pathlib import Path
 
 log = logging.getLogger("ocserver.handover")
@@ -65,3 +66,20 @@ class Handover:
         await self.wait_for_request()
         await self.release_ports()
         await self.drain()
+
+
+def open_log(path: str):
+    """The server's log file (`--log-file`), shared with the process it takes over from.
+
+    The updater used to start us as `cmd /c python ... >> logs_server.out`; cmd opens that file
+    without write sharing, so during a handover the new process could not open it and never
+    started (seen on the PC 2026-10-19). Python's own open() shares reads and writes, so both
+    processes can append. The one-time fallback covers an old cmd-started server still holding
+    the file."""
+    try:
+        return open(path, "a", encoding="utf-8", buffering=1)
+    except PermissionError:
+        alt = Path(path).with_suffix(f".{os.getpid()}.out")
+        f = open(alt, "a", encoding="utf-8", buffering=1)
+        f.write(f"{path} is locked by the previous server; logging here instead\n")
+        return f

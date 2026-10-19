@@ -2,10 +2,39 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, mail merged (schema v9, checked headless with two clients, not yet in the real
-client); before that creature swings roll against the hero's defence (8ab9fc3), the phone build fix and social.
+Last update: 2026-10-19, groups (teams) and dungeon instances merged (checked headless on a local server
+with two clients, not yet in the real client); before that the auction house (schema v10), the restart
+handover and mail.
 
 ## Where things stand
+**Groups + dungeon instances (merged 2026-10-19, `groups.py`, `instances.py`, `protocol/team.py`,
+tests `test_groups.py`, docs/GAMEPLAY.md "Groups" and "Dungeon instances"):** team packets reversed
+(invite 0x0406/0x0407, accept 0x0408, leave/kick/leader 0x040A/0x040D/0x040E, create/update/add/
+quit/disband 0x0410/0x0411/0x040C/0x040B/0x0412) and run for players on the server: invites by
+name, four members, offline members stay, team chat, party frames updated every 2 s. Members near
+a kill share XP ([I] `progression.group_kill_xp`) and the corpse (free-for-all loot). `groups.Member`
+is the seam for future server-run bots. Dungeons: map change = 0x0050 + 0x004D (client re-sends
+0x004E and the session re-enters); 14 dungeons from map_info/teleport_spot; a group shares one
+instance (own creature set, kills stay dead, resets 60 s after empty or via 0x0689); walking onto a
+dungeon's entrance point enters it [I: the client has no portal/trigger data], walking back to the
+arrival point leaves; logout inside saves the entrance. GM: `.dungeon`, `.dungeon <id|name>`,
+`.dungeon leave`, `.dungeon entrance <id>`. Headless: `play.py` actions `invite:`, `accept`,
+`decline`, `leave`, `kick:`, `leader:`, and map changes are followed automatically.
+**[U]/unchecked:** whether the real client loads a dungeon from 0x0050 + 0x004D mid-game and back;
+the invite box, party frames, minimap dots, DlgTeamSetting; whether the entrance points sit on the
+visible portals; some member-record bytes (race/gender/level positions, three u32s are [U]).
+Players still don't see each other's models (no player-to-player ObjectCreate), and creatures are
+per-player copies: group members only share kill/death state of the same spawn guid.
+**Auction house (merged 2026-10-19, `auction.py`, `protocol/auction.py`, tests `test_auction.py`,
+docs/GAMEPLAY.md "Auction house"):** tap an auctioneer (flag bit 21; on map 1 template 2298 stands
+at -2162 26 56) -> 0x0806 -> 0x0811 opens DlgAuction. Browse with filters/sort/pages (0x0800 ->
+0x080C), sell from the bag (12/24/48 h, start + optional buyout, no deposit: the client has no
+field), bid (client's own minimum), buyout, cancel while unbid, "my auctions"/"my bids". Payouts,
+refunds and returns are letters from "Auction House" (5% commission, from the client's String_Mail
+516); expiry at server start, every 30 s and before queries. Checked headless on a local server
+(play.py `ah`, `ahsell:`, `ahbrowse`, `ahmine`, `ahbids`, `ahbid:`, `ahbuy:`, `ahcancel:`).
+**Not yet checked in the real client:** the DlgAuction pages showing the rows (icon, price, time
+left), the sell page, the result lines. Sort-key -> column mapping and some row words are [I].
 **Phone build (fixed 2026-10-19):** `testing_v0.1.ipa` and `testing-192.168.0.26-adhoc.ipa` stopped
 on the iPhone at startup with "缺少完整资源…" (`base_resources_required`, the resource installer
 FUN_100bfb470) but ran in PlayCover. Cause: they were zipped without the ZIP UTF-8 flag (Info-ZIP/
@@ -95,17 +124,19 @@ to the bag, an empty node turns "opened" (0x009F) and leaves after 3 s; a new on
 (sometimes twice: the first tap can miss the model) cast Gather Mine, the Loot window listed Bronze
 Mineral x3 + Flux x2, Pick All put both in the bag and the node vanished.
 
-**Deploy restarts no longer crash a client in the world (2026-10-19, `handover.py`, tests in
-`test_handover.py`, cause with addresses in docs/WINDOWS_SETUP.md "Restart handover"):** the
-crash at 0x258 on every deploy was the client's instant reconnect sending getconsumedinfo
+**Deploy restarts no longer crash a client in the world (merged + deployed 2026-10-19, `handover.py`,
+tests in `test_handover.py`, cause with addresses in docs/WINDOWS_SETUP.md "Restart handover"):**
+the crash at 0x258 on every deploy was the client's instant reconnect sending getconsumedinfo
 (state 1) while port 8080 was closed; the error path calls ReturnToLogin@100255dc4, which reads
 the null Singleton<LGM> (+0x258). oac.ps1 now asks the running server to close its ports but keep
 its players (`server\logs\handover.request`), starts the new one, and kills the old one only
-once 7011 and 8080 are up. Also fixed: Start-Server's `return $false` was truthy (log lines leaked
-into the return value), so a failed start never rolled back. The first deploy of this still
-stops the old server the old way (it can't answer). Windows port re-bind checked on the PC;
-**not yet checked in game:** that the client then reconnects into the world (or at least lands
-on the login screen) instead of crashing.
+once 7011 and 8080 are up. **Checked on the PC** with a headless client: it stayed connected and
+was served through the handover. The server now opens `logs_server.out` itself (`--log-file`):
+the old cmd `>>` redirect locked it and the new process could not start. The first deploy after
+that change logs to `windows\logs_server.<pid>.out` until the next restart (the server running
+then was started through cmd). **Checked in game (2026-10-19 16:31, `oac.ps1 restart` with the owner in the
+world):** no crash; the client showed "Disconnected from network. (error id=0)" over the login
+scene and stayed running. It does not reconnect into the world by itself (a possible follow-up).
 
 **Defence (2026-10-19, 8ab9fc3, `combat.defend`, tests `DefendTests` in test_combat.py):** creature
 melee was a flat `4 + 2*level` that ignored gear. Each swing now rolls 5% miss, then the hero's
@@ -120,12 +151,12 @@ has no item durability (owner, 2026-10-19), so gear is done with this.
 ## Back burner (owner's call: only after everything else is sorted)
 - **Offline bots for dungeons.** Server-run party members, reusing the design of WoW playerbots
   (tank/healer/DPS roles, assist the leader's target, heal the lowest, follow/stay/attack), not
-  their code. Needs, in order: groups/parties, then a follow-and-fight bot in the open world, then
-  dungeon instances plus pathing (walkable data from the map files: the biggest unknown), then bots
+  their code. Needs, in order: groups/parties (done: a bot implements groups.Member), then a follow-and-fight bot in the open world, then
+  dungeon instances (done, instances.py) plus pathing (walkable data from the map files: the biggest unknown), then bots
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), guilds, the auction house, a nightly DB
+Showing other players' models to each other (needed for groups to look right), creature pathing (chase/roam go through walls), guilds, a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)

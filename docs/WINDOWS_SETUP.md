@@ -55,6 +55,9 @@ SendGetLobbyInfo and never touches LGM, so the fix is to keep the ports answerin
    new server. The old process also exits by itself when its last player leaves (or after 120 s).
 
 A server that doesn't answer within 10 s (code from before the handover) is stopped the old way.
+The server writes `windows\logs_server.out` itself (`--log-file`, shared appends): the old
+`cmd /c ... >> logs_server.out` start locked the file, so on the first handover test the new
+process could not open it and never came up (the watchdog restarted it a minute later).
 Tests: `server/tests/test_handover.py`.
 
 `scripts/deploy.sh` also installs `windows/oac.ps1` onto the PC when it changed (only if it parses;

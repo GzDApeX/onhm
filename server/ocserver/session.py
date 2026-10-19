@@ -5,8 +5,8 @@ import math
 import time
 from pathlib import Path
 
-from . import (gm, groups, hero_stats, instances, loot, mail, menu_replies, npcs, progression, quests,
-               social, talents)
+from . import (auction, gm, groups, hero_stats, instances, loot, mail, menu_replies, npcs, progression,
+               quests, social, talents)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -111,6 +111,7 @@ class WorldSession:
         self.handlers.update(talents.handlers(self))
         self.handlers.update(social.handlers(self))
         self.handlers.update(mail.handlers(self))
+        self.handlers.update(auction.handlers(self))
         self.handlers.update(groups.handlers(self))
         self.handlers.update(instances.handlers(self))
 

@@ -3,6 +3,7 @@ import logging
 import json
 from pathlib import Path
 
+from . import auction
 from .config import Config
 from .db import Database
 from .session import WorldSession
@@ -29,6 +30,7 @@ class WorldServer:
             self._handle, self.cfg.bind_host, self.cfg.game_port if port is None else port)
         for sock in self.server.sockets:
             log.info("world server listening on %s:%d", *sock.getsockname()[:2])
+        auction.start(self)     # expire due auctions now, then on a timer
         return self.server
 
     @property
@@ -54,6 +56,9 @@ class WorldServer:
             log.info("%s disconnected", peer)
 
     async def stop(self):
+        timer = getattr(self, 'auction_timer', None)
+        if timer:
+            timer.cancel()
         if self.server:
             self.server.close()
             await self.server.wait_closed()
