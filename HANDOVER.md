@@ -105,8 +105,9 @@ once 7011 and 8080 are up. **Checked on the PC** with a headless client: it stay
 was served through the handover. The server now opens `logs_server.out` itself (`--log-file`):
 the old cmd `>>` redirect locked it and the new process could not start. The first deploy after
 that change logs to `windows\logs_server.<pid>.out` until the next restart (the server running
-then was started through cmd). **Not yet checked in game:** that the real client reconnects into
-the world (or lands on the login screen) instead of crashing.
+then was started through cmd). **Checked in game (2026-10-19 16:31, `oac.ps1 restart` with the owner in the
+world):** no crash; the client showed "Disconnected from network. (error id=0)" over the login
+scene and stayed running. It does not reconnect into the world by itself (a possible follow-up).
 
 **Defence (2026-10-19, 8ab9fc3, `combat.defend`, tests `DefendTests` in test_combat.py):** creature
 melee was a flat `4 + 2*level` that ignored gear. Each swing now rolls 5% miss, then the hero's
