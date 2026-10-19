@@ -35,7 +35,8 @@ dungeon's entrance point enters it [I: the client has no portal/trigger data], w
 arrival point leaves; logout inside saves the entrance. GM: `.dungeon`, `.dungeon <id|name>`,
 `.dungeon leave`, `.dungeon entrance <id>`. Headless: `play.py` actions `invite:`, `accept`,
 `decline`, `leave`, `kick:`, `leader:`, and map changes are followed automatically.
-**[U]/unchecked:** whether the real client loads a dungeon from 0x0050 + 0x004D mid-game and back;
+**Checked in game (2026-10-19, Mac client):** `.dungeon 14` loaded Knahswahs Jail with its prisoners (LoadMapFinish 1.4 s after 0x004D); later runs entered maps 15, 32, 33, 34 and 100 and `.dungeon leave` returned to the parent map each time; empty instances reset after 60 s (server log). Gather nodes also spawn inside dungeons (harmless).
+**[U]/unchecked:**
 the invite box, party frames, minimap dots, DlgTeamSetting; whether the entrance points sit on the
 visible portals; some member-record bytes (race/gender/level positions, three u32s are [U]).
 Players still don't see each other's models (no player-to-player ObjectCreate), and creatures are
