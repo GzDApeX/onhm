@@ -307,8 +307,46 @@ The skills/world part is an **experimental local prototype**:
   arrival). Aggro interrupts a leg; a leash returns it to its spawn point, not to where it was
   pulled. Movement type 0 (guards, vendors, scripted NPCs), GM `.mob` spawns and dummies stand
   still. Pauses and speed are [I].
+- Pathing (`navmesh.py`, `navmesh_build.py`, `combat.py`, data in `server/data/navmesh`, tests
+  `test_pathing.py`): chase, evade (leash) and roam legs walk around walls, buildings and
+  cliffs instead of through them.
+  - Data [C data, I meaning]: each `world_split/<world>/effective_pc_base.bin` (a zip) ships
+    `world/<world>/navmesh/<tx>_<ty>.nav`, one Recast/Detour tile per 64 x 64 units: magic
+    'DNAV' (bytes "VAND"), version 4, a 96-byte header `<4s13i10f` (x, y, poly/vert/link/detail
+    counts, walkableHeight 1.8, radius 0.1, climb 0.9, bmin, bmax, quant), then verts, 32-byte
+    polys (6 verts, 6 neighbours: 0 wall, 0x8000 tile border, else index + 1), links, 8-byte
+    detail meshes, detail verts/tris, BV tree. Every tile of every world parses to its exact
+    file size. The client never reads them (no navmesh code or strings in ONHMClient; it walks
+    on CPhysics/model_phy.bin and terrain heights), so they are the original server's walkable
+    data. Coordinates are the game's (x, height, z) unchanged: the High Forest start point
+    (-298.7, 8.0, 24.2) is on a polygon 8.0-8.8 high, and 95-100% of creature_spawns rows on
+    land1, middle_land, west_land, city, eternal_frostlund and pirate_island lie on a polygon
+    with the ground 0.3 (median) below the spawn height. Every polygon has flags 1 / area 0;
+    no tile has off-mesh connections.
+  - Regenerate: `python3 -I scripts/extract_navmesh.py` (about 75 s) rewrites
+    `server/data/navmesh/<world>.onav` for every map_info world with creature spawns, plus
+    `maps.json` (map_info id -> world; swamp_eye serves maps 15 and 16). `<world>.onav` is our
+    format (xz-compressed; layout in navmesh.py): tiles merged, border edges joined the way
+    Detour's connectExtLinks does, coordinates in 1/16 units, detail meshes kept (without them
+    the ground is off by 1.7 units at p90). 26 worlds, 31 MB, land1 6.3 MB.
+  - Runtime [I]: a map's mesh loads in a background thread the first time a creature moves on
+    it (land1: 0.7 s, under 160 MB peak); until then, and on maps without data, legs stay straight.
+    A* over polygons (4096-node cap; an unreachable goal gives the path to the nearest reachable
+    polygon), then Detour's funnel for the corner points. Positions off the mesh snap to the
+    nearest polygon within 4 units (else: straight line). The server keeps each creature's
+    copy on the ground (detail-mesh height) as it advances.
+  - Wire [C, U in game]: one 0x0096 per leg carries the path: n points (current position first,
+    at most 32), the points, path index 1, destination = the last point. MoveBase::Update
+    @0x1001253b8 walks point[index], moves the index on within 0.02 (x/z) and stops at the
+    destination after the last point; SetOwnerMoveToPos @0x1001257f8 snaps each step to
+    CPhysics::GetHeight probed from max(current Y, target Y) + 0.5, so the client does its own
+    ground clamp. A two-point (straight) leg is still sent with n = 0 as before.
+  - Chase: re-pathed each 0.5 s tick unless the hero moved less than 0.5, stopping 2.4 units
+    short along the path. Roam: the random point snaps onto the mesh; a leg whose path is longer
+    than 3 x the wander radius is skipped (pause, try again). Evade ends at the end of the path
+    home even when home is off the mesh. Hero movement is not checked against the mesh.
 
-**Not implemented:** pathing (creatures chase and roam in straight lines, through walls), collision-aware placement,
+**Not implemented:** collision-aware placement (spawns and `.mob` use their raw position), creature avoidance of each other,
 spell-specific damage formulas, resources, full cooldown rules, auras/DoTs/AoEs,
 cast cancellation, sustained auto attack, creature spells, corpse runs, quest items or
 quest objectives other than kills.
