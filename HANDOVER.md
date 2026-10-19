@@ -69,6 +69,13 @@ Mineral x3 + Flux x2, Pick All put both in the bag and the node vanished.
 ## In flight
 None.
 
+## Back burner (owner's call: only after everything else is sorted)
+- **Offline bots for dungeons.** Server-run party members, reusing the design of WoW playerbots
+  (tank/healer/DPS roles, assist the leader's target, heal the lowest, follow/stay/attack), not
+  their code. Needs, in order: groups/parties, then a follow-and-fight bot in the open world, then
+  dungeon instances plus pathing (walkable data from the map files: the biggest unknown), then bots
+  in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
+
 ## Next ideas (not started)
 Groups/dungeons (the groundwork for bots), creature pathing (chase/roam go through walls), gear stats and
 durability, social features (whispers, friends, mail, guilds), the auction house, a nightly DB
