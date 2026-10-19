@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, gathering (ore/herb nodes, beast fur) merged; creature respawns + idle roaming before it.
+Last update: 2026-10-19, creature respawns + roaming checked in game; gathering (ore/herb nodes, beast fur) merged.
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -45,7 +45,14 @@ after 30 s while its 60 s corpse still existed (same guid), so it looked like it
 Under the 12-creature limit a kill's free slot went to the next-nearest spawn and the killed one
 never came back (seen in game); refresh now keeps the nearest spawns (the respawn evicts the
 farthest idle spawn).
-In-game check (XPTest): pending.
+**Checked on the live PC (2026-10-19):** headless (`play.py --account roamtest`) Prairie Wolf
+0x40a00000c93 died 11:40:20 and was re-created at its spawn point 11:41:52 (90 s + the 3 s refresh),
+and 51 roam legs (0x0096) arrived in 60 s. In the Mac client as XPTest the idle wolves visibly
+walk around, and a killed wolf's corpse vanished and Prairie Wolf 0x40a00000c4a stood again at its
+spawn point (respawned 11:48:30). Kills that give 0 XP (grey mobs) log nothing; watch for the
+`spawned creature` refill or `respawned` lines. The client crashed once when the server restarted
+under it (WebSession::HandleConsumedInfo -> ReturnToLogin, null +0x258): a client-side race, not
+from these packets.
 **Gathering (merged 2026-10-19, `gathering.py`, `protocol/staticobject.py`, tests in
 `test_gathering.py`, docs/GAMEPLAY.md "Gathering"):** gather nodes are static objects (0x0094,
 guid high 0x12). A hero with Primary Foundry 1394 gets two "Bronze Metal" ore nodes (proto 132,
