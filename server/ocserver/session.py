@@ -80,6 +80,7 @@ class WorldSession:
             0x0319: self.on_equip_item,
             0x0313: self.on_swap_item,
             0x0318: self.on_destroy_item,
+            0x031B: self.on_use_item,
             0x0224: self.on_player_state,
             # [C] SendPlayerState @0x10003c608 and SendStartTurn @0x10003c4e8
             # all serialize the same MoveInfo prefix via write @0x1003d96d4.
@@ -471,6 +472,13 @@ class WorldSession:
         status, result = delete_bag_item(self.server, self.db, self.selected_guid, guid, slot, count)
         if status != 200:
             log.info('%s bag delete rejected: %s', self.peer, result['error'])
+
+    def on_use_item(self, payload):
+        # [C] SendUseItem @0x10004b568 (0x31B); handbooks only (crafting.py).
+        from .crafting import parse_use_item
+        if self.gameplay and self.world_ready:
+            slot, guid, *_ = parse_use_item(payload)
+            self.gameplay.crafting.use_item(slot, guid)
 
     def on_swap_item(self, payload: bytes):
         # 0x0313 drag between slots (bag <-> bag, bag <-> equipment).

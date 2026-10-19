@@ -132,6 +132,36 @@ def build_quest_data(assets):
                 # [C] profession spells have SpellPrototype type (+4, col 1) 0x17..0x19.
                 if 0x17 <= spells[spell]['1'] <= 0x19:
                     professions[str(spell)] = spells[spell]['1']
+    # Every handbook (not only quest rewards): items whose use spell learns spells. Learned from
+    # the bag with C2S 0x031B (crafting.py). [I data] col 19 is the profession spell the handbook
+    # requires, col 111 the required profession skill (Bronze Boots 5590: 1394, 200).
+    handbooks = {}
+    for r in items.values():
+        use = spells.get(int(r.get('58') or 0))
+        if use is None:
+            continue
+        rows = [effects.get(use[str(c)]) for c in range(33, 39)]
+        taught = [e['11'] for e in rows if e and e['6'] == 0 and e['7'] == 10 and e['11'] in spells]
+        if taught:
+            handbooks[str(r['id'])] = dict(spells=taught, requires=int(r.get('19') or 0),
+                                           skill=int(r.get('111') or 0))
+    # Recipes: spell_creation rows. [C] BusinessSkillData::addItem @0x1001e0990 reads the
+    # SpellPrototype's creation record (+0x110): six (reagent entry, count) pairs at +4 (cols 1..12)
+    # and the product entry at +0x5c (col 23); ProductsGroup::_updateMakeDetailText @0x1001de958
+    # reads the handbook entry at +0xac (col 43). [I data] col 24 product count; cast time is
+    # spell_new col 16 and the visual col 26 (as for combat spells).
+    recipes = {}
+    for r in table('spell_creation'):
+        spell = spells.get(r['id'])
+        product = int(r.get('23') or 0)
+        if spell is None or product not in items:
+            continue
+        reagents = [[r[str(c)], r[str(c + 1)]] for c in range(1, 13, 2) if r[str(c)] and r[str(c + 1)]]
+        book = int(r.get('43') or 0)
+        recipes[str(r['id'])] = dict(
+            reagents=reagents, product=product, count=max(1, int(r.get('24') or 1)), handbook=book,
+            skill=int((items.get(book) or {}).get('111') or 0), duration=min(int(spell.get('16') or 0), 10_000),
+            visual=int(spell.get('26') or 0))
     # [I data] items col 75 names the quest the item starts (Letter of Introduction (Tailor) 5784
     # -> quest 683 "A Letter to Maythies", which has no creature starter).
     item_starts = {str(r['75']): r['id'] for r in items.values()
@@ -143,7 +173,8 @@ def build_quest_data(assets):
             if str(r['1']) in quests:
                 group.setdefault(str(r['0']), []).append(r['1'])
     return dict(quests=quests, starters=links['starters'], finishers=links['finishers'],
-                learn=learn, professions=professions, item_starts=item_starts)
+                learn=learn, professions=professions, item_starts=item_starts,
+                handbooks=handbooks, recipes=recipes)
 
 
 def write_json(out, data):

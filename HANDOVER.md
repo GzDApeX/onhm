@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-19, profession skill + handbook buy checked in game (see below).
+Last update: 2026-10-19, handbook use + basic crafting merged (crafting.py); in-game check pending.
 
 ## Where things stand
 Working in game (checked on the Mac with testing_v0.1): login, character select, world entry,
@@ -18,7 +18,13 @@ Primary Foundry 20": the skill (field 77) was never sent. It is now saved (`prof
 column) and re-sent on login; nothing raises it yet (no crafting), so `.profskill <n>` sets it.
 Required skill = items col 111 (Bronze Boots 200, shown on the card as "20"). At `.profskill 300`
 XPTest bought Handbook: Bronze Boots (5590) from Lonlken for 1 silver. Other handbooks also
-need hero level 30+ (col 103). Using a bought handbook (item use -> learn recipe) is not built.
+need hero level 30+ (col 103).
+**Handbook use + crafting (merged 2026-10-19, `crafting.py`, tests in `test_crafting.py`):** using
+a handbook from the bag (C2S 0x031B) teaches its recipe (0x0257, saved) and removes it; making an
+item in DlgBusinessSkills is a recipe spell cast (0x0247 -> 0x024A, reagents out, product 0x0094,
+0x024B SpellGo) and raises field 77 by 10 [I] while below required skill + 200. Recipes come from
+the client's spell_creation table (Bronze Boots 1231: 4 Bronze Mineral 5192 + 2 x 5426 -> 5371).
+In-game check as XPTest: see the line below.
 Quest UI (offer, accept and turn-in dialogs) in the real client is also unchecked.
 
 ## In flight
