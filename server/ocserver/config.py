@@ -11,6 +11,9 @@ class Config:
     game_port: int = 7011
     db_path: str = "data/ocserver.sqlite3"
     capture_dir: str = "logs/captures"
+    # Restart handover (ocserver/handover.py): windows/oac.ps1 creates this file to make the
+    # running server free its ports for the new process while players stay connected.
+    handover_file: str = "logs/handover.request"
     log_level: str = "INFO"
     # Local single-player convenience: create the account on first Logon and
     # accept any token. Never enable on a network you do not control.

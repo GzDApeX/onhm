@@ -6,6 +6,7 @@ from .authserver import AuthServer
 from .config import Config
 from .db import Database
 from .gameserver import WorldServer
+from .handover import Handover
 
 
 def main():
@@ -47,7 +48,8 @@ def main():
                 "bound to %s: reachable from your network (auto_register=%s, accept_any_token=%s)",
                 cfg.bind_host, cfg.auto_register, cfg.accept_any_token)
         try:
-            await asyncio.Event().wait()
+            # Runs until a restart hands the ports to a new process and our players have left.
+            await Handover(cfg.handover_file, server, auth).run()
         finally:
             if auth is not None:
                 auth.stop()
