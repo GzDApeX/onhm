@@ -55,6 +55,7 @@ class Config:
     # [I policy] NPCs (npcs.py) have their own limit so towns do not use up the wildlife slots;
     # up to 122 NPC spawns lie within 120 units of one another (Bellshoal-size towns).
     gameplay_max_npcs: int = 64
+    bots_auto_fill: bool = True         # bots.py: dungeons fill a short group with party bots
     # [I policy] Vendor stock. No shipped table links a vendor to a sell program, so the
     # stock is local configuration: {"<creature entry>": [program id, ...]} (one tab each,
     # programs from creature_machant_sell_program). Unlisted vendors open with an empty list.

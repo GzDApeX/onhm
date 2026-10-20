@@ -136,7 +136,7 @@ class World(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        cfg = Config(bind_host="127.0.0.1", capture_dir=str(Path(self.tmp.name) / "cap"),
+        cfg = Config(bind_host="127.0.0.1", bots_auto_fill=False, capture_dir=str(Path(self.tmp.name) / "cap"),
                      gameplay_enabled=self.gameplay, admin_catalog_dir=self.tmp.name,
                      gameplay_data_path=str(Path(self.tmp.name) / "absent"))
         self.db = Database(":memory:")

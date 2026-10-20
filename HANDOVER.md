@@ -2,7 +2,13 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, bots look like real players (a race from the master's side, random gender,
+Last update: 2026-10-20, seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
+after 2 s, the "enter?" box takes you in; 18-entry table from the binary, level-gated), and entering any
+dungeon (queue or walking in) fills a short group to tank/healer/2 dps with bots at the dungeon's level;
+those auto bots leave when you come out (`.bot auto off|on`, config `bots_auto_fill`). Epic drop rates
+from the APK loot: bosses drop an epic every kill, trash 0.1-1 %, 1-3.6 per full clear. Roadmap in
+docs/ROADMAP.md with workstreams 2-8 running in their own sessions. Queue not yet checked in the
+client; before that bots look like real players (a race from the master's side, random gender,
 appearance bytes in ranges every race has art for, race/gender names) and `.bot clear` / `.bot stop`: the
 tank bot (else the first damage bot) pulls the nearest hostile creature within 40 m of the master whenever
 no fight is on and everyone is above 60 % HP. Not checked in the client yet; before that smarter party bots (`bot_brain.py`): bots take the dungeon's level inside one

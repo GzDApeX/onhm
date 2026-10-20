@@ -11,6 +11,9 @@ How the client sees a bot [C]:
   * Group: a bot is a groups.Member, so the party frames, invites and kill sharing just work.
 
 Policy [I]:
+  * Seamless dungeons: entering a dungeon (walking in or from the queue, dungeon_queue.py) fills
+    the master's group to four with `.bot party` bots at the dungeon's level; those auto bots leave
+    again when the master comes out (bots added by hand stay). `.bot auto off` / `on` toggles it.
   * `.bot clear` / `.bot stop`: clear mode. The tank bot (else the first damage bot) pulls the
     nearest hostile creature within PULL_RANGE of the master whenever no fight is on and everyone
     is above REST_BELOW HP; the master only has to keep up (creatures load around the master).
@@ -146,6 +149,7 @@ class Bot(gr.Member):
         self.pos = tuple(master.hero_pos)
         self.map_id = master.map_id
         self.shown = False
+        self.auto = False               # added on dungeon entry; leaves when the master leaves
         self.dead_since = None          # loop time it died, None while alive
         self.calm_since = None          # loop time its master's fight ended
 
@@ -586,6 +590,7 @@ class Bots:
         self.server = server
         self.by_master = {}         # master wire guid -> [Bot]
         self.clear_mode = set()     # master wire guids whose bots pull on their own
+        self.auto_off = set()       # master wire guids that don't want auto-filled dungeon groups
         self.serial = 0
         self.timer = None
 
@@ -670,12 +675,22 @@ class Bots:
     def entered(self, session):
         """Master entered a map (login, map change, dungeon): bots appear at their spots."""
         level = brain.place_level(session)
+        me = ch.wire_guid(session.selected_guid)
+        in_dungeon = getattr(session, 'instance', None) is not None
+        if not in_dungeon:
+            for bot in [b for b in self.mine(session) if b.auto]:
+                self.remove(session, bot)         # auto bots stay in their dungeon
         for bot in self.mine(session):
             bot.master = session
             if level != bot.level:            # a dungeon (or back outside): fit the place
                 bot.setup(level)
             bot.pos = bot.spot()
             bot.show()
+        if in_dungeon and me not in self.auto_off and getattr(session.cfg, 'bots_auto_fill', True):
+            group = gr.Groups.of(self.server).group_of(me)
+            if group is None or (group.leader == me and not group.full()):
+                for bot in self.fill_party(session):
+                    bot.auto = True
 
     def _start(self):
         loop = getattr(self.server, 'loop', None)
