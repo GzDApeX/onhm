@@ -149,7 +149,10 @@ filled in (appended to each table's string pool; strings are u32 offset + u16 le
 `icons.bin` with the 87 icons added under `ui/icons/item|spell/` (lower-cased, like every iOS
 icon; the client lower-cases lookups, e.g. 237 iOS rows name `icon_junk_Hardalligator.png`) and
 upscaled 50 -> 100 px with `sips`, and `ONHMAssetManifest.json` with the two files' new sizes and
-sha256. Every other entry is byte-identical (CRC-checked), and both tables parse. **Not yet
+sha256. Every other entry is byte-identical (CRC-checked), and both tables parse. The packs' local
+file headers must say "GBMP" (not "PK\3\4") or the client stops at "资源准备失败" (resource
+preparation failed); the tool now copies that magic over (first testing_v0.4 build, 2026-10-20).
+Current kit: `../apk-2.5.1-patch/icons-gbmp/`. **Not yet
 installed or checked in the client** (installing is the main session's job): replace
 `ONHMAssets/tables.bin`, `ONHMAssets/icons.bin` and `ONHMAssetManifest.json`, then look at e.g.
 `.spawn 516873` (zongzi) in the bag.
