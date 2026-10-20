@@ -173,7 +173,8 @@ class BotFlowTests(tq.QuestFlowTests):
         self.game.combat.aggro(wolf)
         self.game.combat.add_threat(wolf, bot.guid, 100)
         bot.hp = 1
-        bot.take_swing(wolf, mob)
+        from test_combat import AlwaysHit
+        bot.take_swing(wolf, mob, AlwaysHit())             # no dodge: the swing lands
         frames = await self.frames()
         self.assertIn(0x507, [op for op, _ in frames])
         self.assertFalse(bot.alive)
