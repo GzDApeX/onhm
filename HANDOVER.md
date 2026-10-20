@@ -42,7 +42,14 @@ for `android login ok` then `Logon account='android_…' proto=119`.
 (streamed, ~3 GB), the game launched without a crash, logged in automatically (`android login ok`,
 `Logon account='android_and-585f…' proto=119 platform=6`) and reached character creation (class
 select 2/4, hero model renders properly). UI text is Chinese (the 2.5.1 build's strings). Unhandled
-C2S 0x0059 (4 zero bytes) arrives right after Logon. Not yet checked: creating a character, world entry.
+C2S 0x0059 (4 zero bytes, `SendRequestTopUpState`, an empty stub on iOS; S2C 0x005A
+`HandleTopUpState` reads u32 + str16) arrives after Logon and each character list; unanswered.
+First create attempt: the phone stopped pinging 25 s after Logon while on the name screen and the
+PC logged WinError 121 (TCP timeout) at 09:14:07. The name was never sent, so the client showed error
+8331 "request timed out" and didn't reconnect. After a force-stop and relaunch, creating 'gm'
+(Warrior) worked, and it entered map 1 at the start point with creatures spawned and the in-game
+menu working. The drop is unexplained (Wi-Fi stayed up). Also unhandled from Android:
+0x0A59 SendLocalModelPhyMD5, 0x0A62 (0 bytes), 0x0AC6 SendGetPlayerTodayCompleteDun.
 **APK prefixes, rare spawns, spell groups (merged 2026-10-20, `server_tables.py`, `loot.py`,
 `protocol/item.py`, `spell_data.group_mask`, tests in `test_server_tables.py`, docs/GAMEPLAY.md
 "Random item prefixes", "Rare spawns", "Server tables from the APK"):** gear from the loot tables
