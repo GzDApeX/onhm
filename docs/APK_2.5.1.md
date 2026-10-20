@@ -193,3 +193,8 @@ installed or checked in the client** (installing is the main session's job): rep
 4. Not worth it: 512x512 terrain masks (needs a patch of the 0x4000 size checks in
    `STerrainTile::LoadMSK()` @0x1000a57a4 and more texture memory), the 51 re-encoded textures.
 Nothing else in the APK (sounds, models, UI, strings, navmesh) improves on the iOS assets.
+
+## Android build (2026-10-20)
+The APK now runs against our server as `../ipas/onhm-android-v0.1.apk`: see `docs/ANDROID.md`
+(OnDev shell decrypted offline, UC SDK already stripped by the repack, conf.bin retargeted,
+automatic per-install login via `getmiuilogin`, S2C opcodes identical to iOS 2.2.2).
