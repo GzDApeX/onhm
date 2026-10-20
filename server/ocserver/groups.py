@@ -99,6 +99,8 @@ class PlayerMember(Member):
     def same_place(self, other) -> bool:
         if not (self.online and other.online):
             return False
+        if not isinstance(other, PlayerMember):          # a party bot (bots.py) knows its own place
+            return other.same_place(self)
         a, b = self.s, other.s
         return (a.map_id == b.map_id and instance_id(a) == instance_id(b)
                 and math.dist(a.hero_pos, b.hero_pos) <= SHARE_RANGE)

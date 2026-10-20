@@ -38,8 +38,10 @@ import math
 import random
 import time
 
+from . import bot_brain as brain
 from . import groups as gr
 from . import hero_stats, server_tables
+from . import spells as spl
 from .protocol import character as ch, world
 from .protocol import item as it
 from .protocol.combat import (MELEE_RESULT, UNIT_DEAD, build_creature_move, build_melee_result,
@@ -73,7 +75,10 @@ TICK = 0.5
 FOLLOW_SLACK = 2.5                  # metres off its spot before a bot walks
 FORMATION = ((-2.5, -2.0), (2.5, -2.0), (0.0, -4.0))    # (right, forward) metres per bot slot
 ASSIST_RANGE = 30.0                 # [I] metres from the master
-HEAL_BELOW = 0.7                    # [I] monk heals the master under 70 % HP
+HEAL_BELOW = 0.7                    # [I] simple routine: the monk heals the master under 70 % HP
+# Heal thresholds from mod-playerbots' playerbots.conf.dist (CriticalHealth 25, LowHealth 45,
+# MediumHealth 65, AlmostFullHealth 85; numbers only, GPL-2 project, no code taken):
+CRITICAL, LOW, MEDIUM, ALMOST_FULL = 0.25, 0.45, 0.65, 0.85
 MELEE, RANGED = 2.2, 16.0           # [I] attack ranges in metres
 # class -> (attack spell, range, heal spell or 0)  [C data] start-kit spells (player_create)
 ROUTINES = {1: (10258, MELEE, 0),          # Warrior: Swift Strike
@@ -81,6 +86,7 @@ ROUTINES = {1: (10258, MELEE, 0),          # Warrior: Swift Strike
             3: (10716, RANGED, 0),         # Ranger: Rapid Shot
             4: (10588, RANGED, 10473)}     # Monk: Arrow of Faith; Rapid Healing
 GLOBAL_COOLDOWN = 1.5               # [I] seconds between a bot's casts
+AREA_COUNT = 3                      # [I] enemies inside an area spell before a dps uses it
 THREAT_MULT = {1: 3.0}              # [I] warrior bots hold aggro
 HEAL_THREAT = 0.5                   # [I] threat per point healed, on every creature in the fight
 REVIVE_AFTER = 10.0                 # [I] seconds out of combat before a dead bot gets up
@@ -99,26 +105,34 @@ def is_bot_guid(guid):
 
 
 class Bot(gr.Member):
-    def __init__(self, master, serial, klass, name):
+    def __init__(self, master, serial, klass, name, level=None):
         self.master = master                # WorldSession
         self.guid = bot_guid(serial)
         self.name = name
         self.klass = klass
         row = master.selected_row
         self.race, self.gender = row['race'], (serial % 2)
-        self.level = master.hero_fields.get(ch.F_LEVEL, row['level'])
-        self.worn = self.wear()
-        kit = server_tables.player_create(server_tables.load_server_tables(master.server), self.race, klass)
-        # the same formulas as a hero of this class, level and gear (hero_stats.py)
-        self.stats = hero_stats.compute(klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},
-                                        start=kit['stats'] if kit else None)
-        self.max_hp = self.hp = self.stats['max_hp']
+        self.cooldowns = {}             # spell id -> monotonic ready time
+        self.setup(level or brain.place_level(master))
         self.slot = 0
         self.pos = tuple(master.hero_pos)
         self.map_id = master.map_id
         self.shown = False
         self.dead_since = None          # loop time it died, None while alive
         self.calm_since = None          # loop time its master's fight ended
+
+    def setup(self, level):
+        """Level, gear, stats and spellbook (bot_brain.py) for `level`."""
+        self.level = max(1, min(brain.LEVEL_CAP, level))
+        catalog = getattr(self.master.server, 'item_catalog', {})
+        self.worn = brain.best_gear(catalog, self.klass, self.level) or self.wear()
+        kit = server_tables.player_create(server_tables.load_server_tables(self.master.server), self.race, self.klass)
+        # the same formulas as a hero of this class, level and gear (hero_stats.py)
+        self.stats = hero_stats.compute(self.klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},
+                                        start=kit['stats'] if kit else None)
+        self.max_hp = self.hp = self.stats['max_hp']
+        game = self.master.gameplay
+        self.book = brain.sort_spells(game.book if game is not None else None, self.klass, self.level)
 
     @property
     def alive(self):
@@ -145,7 +159,7 @@ class Bot(gr.Member):
         return it.equip_block(self.worn)
 
     def wear(self):
-        """slot -> (entry, raw): the class start kit's equippable items."""
+        """slot -> (entry, raw): the class start kit's equippable items (no catalog match)."""
         kit = server_tables.player_create(server_tables.load_server_tables(self.master.server),
                                           self.race, self.klass) or {}
         catalog = getattr(self.master.server, 'item_catalog', {})
@@ -241,11 +255,164 @@ class Bot(gr.Member):
                 done(game)
         s.server.loop.call_later(duration / 1000, complete) if duration else complete()
 
+    # -- smart casting (bot_brain spellbook) --------------------------------------
+    def party(self):
+        """(guid, hp, max hp, position, bot or None) for the master and its living bots."""
+        s, f = self.master, self.master.hero_fields
+        out = [(ch.wire_guid(s.selected_guid), f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 1) or 1, s.hero_pos, None)]
+        for b in Bots.of(s.server).mine(s):
+            if b.alive and b.map_id == s.map_id:
+                out.append((b.guid, b.hp, b.max_hp, b.pos, b))
+        return out
+
+    def ready(self, spell, now):
+        return self.cooldowns.get(spell.id, 0) <= now
+
+    def reach(self, spell):
+        return min(spell.range, RANGED) if spell.range else MELEE
+
+    def roll(self, spell, rng=random):
+        """[I] Immediate value of the spell's damage/heal effects, as the hero's (spellcast.py):
+        base + rand, weapon effects from the bot's weapon damage, AP effects from its AP."""
+        a = self.stats['attributes']
+        total = 0
+        for e in spell.effects:
+            if e.aura == 0 and e.type in spl.WEAPON_EFFECTS:
+                lo, hi = a[hero_stats.MH_MIN], a[hero_stats.MH_MAX]
+                total += rng.randint(min(lo, hi), max(lo, hi)) * (e.misc or 100) / 100 + e.base
+            elif e.aura == 0 and e.type == spl.E_AP_DAMAGE:
+                total += a[hero_stats.ATTACK_POWER] * e.base / 100
+            elif (e.aura == 0 and e.type in brain.DAMAGE_TYPES) or brain.is_heal(e):
+                total += e.base + (rng.randint(0, e.rand) if e.rand > 0 else 0)
+        return max(1, int(total))
+
+    def cast_spell(self, spell, target, point, done):
+        now = time.monotonic()
+        self.cooldowns[spell.id] = now + spell.cooldown / 1000
+        s = self.master
+        duration = max(0, min(5000, spell.cast))
+        s.send(0x024a, sp.build_spell_start(self.guid, spell.id, duration, spell.visual, target, point))
+        self.casting = True
+
+        def complete():
+            self.casting = False
+            self.ready_at = time.monotonic() + max(spell.gcd, 1000) / 1000
+            game = self.game()
+            if game is None or not self.alive:
+                return
+            s.send(0x024b, sp.build_spell_go(self.guid, spell.id, spell.visual, target, point, spell.speed))
+            delay = math.dist(self.pos, point) / spell.speed if spell.speed > 0 else 0
+            if delay > 0:
+                s.server.loop.call_later(min(delay, 3.0), done, game)
+            else:
+                done(game)
+        s.server.loop.call_later(duration / 1000, complete) if duration else complete()
+
+    def heal_unit(self, game, spell, unit, amount):
+        hero = ch.wire_guid(self.master.selected_guid)
+        if unit == hero:
+            game.heal_hero(spell.id, amount, healer=self.guid)
+        else:
+            bot = next((b for b in Bots.of(self.master.server).mine(self.master) if b.guid == unit), None)
+            if bot is None or not bot.alive:
+                return
+            before = bot.hp
+            bot.set_hp(bot.hp + amount)
+            self.master.send(0x0256, sp.build_spell_damage_log(self.guid, bot.guid, spell.id, sp.DAMAGE_HEAL,
+                                                               bot.hp - before, hero))
+        for guid, mob in game.creatures.items():
+            if mob.get('ai') == 'chase':
+                game.combat.add_threat(guid, self.guid, amount * HEAL_THREAT)
+
+    def try_heal(self, now, idle=False):
+        """Healer (thresholds from mod-playerbots): anyone under CRITICAL gets the strongest
+        ready heal at once; 2+ under MEDIUM get the group heal (Ring of Healing) when they are
+        in its radius; else the weakest under MEDIUM gets a single heal. With nothing else to do
+        (`idle`) it tops up anyone under ALMOST_FULL."""
+        book = self.book
+        if not (book['heal'] or book['group_heal']):
+            return False
+        party = self.party()
+        line = ALMOST_FULL if idle else MEDIUM
+        hurt = [p for p in party if p[1] < line * p[2]]
+        if not hurt:
+            return False
+        weakest = min(hurt, key=lambda p: p[1] / p[2])
+        group = next((g for g in book['group_heal'] if self.ready(g, now)), None)
+        if group is not None and len(hurt) >= 2 and weakest[1] >= CRITICAL * weakest[2]:
+            radius = brain.area_radius(group)
+            near = [p for p in party if math.dist(p[3], self.pos) <= radius]
+            if sum(1 for p in near if p in hurt) >= 2:
+                amount = self.roll(group)
+                self.cast_spell(group, self.guid, self.pos,
+                                lambda g: [self.heal_unit(g, group, p[0], amount) for p in near])
+                return True
+            self.walk(weakest[3], radius * 0.5)
+            return True
+        single = next((h for h in book['heal'] + book['group_heal'] if self.ready(h, now)), None)
+        if single is None:
+            return False
+        if math.dist(self.pos, weakest[3]) > self.reach(single):
+            self.walk(weakest[3], self.reach(single) * 0.8)
+            return True
+        amount = self.roll(single)
+        target = weakest[0]
+        self.cast_spell(single, target, weakest[3], lambda g: self.heal_unit(g, single, target, amount))
+        return True
+
+    def try_attack(self, game, now):
+        """Area spell when AREA_COUNT+ enemies stand within its radius, else the best single."""
+        target = self.enemy(game)
+        if not target:
+            return False
+        mob = game.creatures[target]
+        fighting = {g: m for g, m in game.creatures.items() if m.get('ai') == 'chase' and m['hp'] > 0}
+        need = 2 if self.klass == TANK else AREA_COUNT
+        for spell in self.book['area']:
+            if not self.ready(spell, now):
+                continue
+            radius = brain.area_radius(spell)
+            around_me = any(e.affect in spl.ENEMY_AREAS for e in spell.effects)
+            centre = self.pos if around_me else mob['pos']
+            hits = [g for g, m in fighting.items() if math.dist(m['pos'], centre) <= radius]
+            if len(hits) < need:
+                continue
+            reach = radius * 0.6 if around_me else self.reach(spell)
+            if math.dist(self.pos, mob['pos']) > reach:
+                self.walk(mob['pos'], reach * 0.8)
+                return True
+            amount = self.roll(spell)
+            self.cast_spell(spell, target, mob['pos'],
+                            lambda g: [g.hit(spell.id, h, amount, attacker=self.guid) for h in hits if h in g.creatures])
+            return True
+        spell = next((x for x in self.book['single'] if self.ready(x, now)), None)
+        if spell is None:
+            return True                          # everything on cooldown: wait
+        if math.dist(self.pos, mob['pos']) > self.reach(spell):
+            self.walk(mob['pos'], self.reach(spell) * 0.8)
+            return True
+        amount = self.roll(spell)
+        self.cast_spell(spell, target, mob['pos'], lambda g: g.hit(spell.id, target, amount, attacker=self.guid))
+        return True
+
     def fight(self):
         """One combat step; False when there is nothing to do (the bot just follows)."""
         game = self.game()
         if game is None or self.casting or self.master.map_id != self.map_id:
             return bool(self.casting)
+        if not any(self.book.values()):
+            return self.fight_simple(game)
+        now = time.monotonic()
+        if now < self.ready_at:
+            return True
+        if self.klass == HEALER and self.try_heal(now):
+            return True
+        if self.try_attack(game, now):
+            return True
+        return self.klass == HEALER and self.try_heal(now, idle=True)
+
+    def fight_simple(self, game):
+        """Without spell data (tests, protocol-only servers): the class's first kit spell."""
         attack, reach, heal = ROUTINES.get(self.klass, ROUTINES[1])
         now = time.monotonic()
         f = self.master.hero_fields
@@ -432,8 +599,11 @@ class Bots:
 
     def entered(self, session):
         """Master entered a map (login, map change, dungeon): bots appear at their spots."""
+        level = brain.place_level(session)
         for bot in self.mine(session):
             bot.master = session
+            if level != bot.level:            # a dungeon (or back outside): fit the place
+                bot.setup(level)
             bot.pos = bot.spot()
             bot.show()
 

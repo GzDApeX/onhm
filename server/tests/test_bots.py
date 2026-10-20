@@ -5,7 +5,7 @@ import struct
 import unittest
 import unittest.mock
 
-from ocserver import bots
+from ocserver import bot_brain as brain, bots
 from ocserver.protocol import team as tp
 from ocserver.protocol.packet import PacketWriter
 import test_quests as tq
@@ -26,6 +26,45 @@ class PartyTests(unittest.TestCase):
         self.assertEqual(bots.party_for(2), [1, 4, 3])          # mage: warrior, monk, ranger
         self.assertEqual(bots.party_for(1, [4]), [2, 3])
         self.assertEqual(bots.party_for(1, [2, 3]), [4])
+
+
+CATALOG = __import__('pathlib').Path(__file__).resolve().parents[1] / 'data/catalog'
+
+
+@unittest.skipUnless((CATALOG / 'skills.json').exists() and (CATALOG / 'items.json').exists(), 'catalog absent')
+class BrainDataTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from ocserver.spells import SpellBook
+        g = json.loads((CATALOG / 'gameplay.json').read_text())
+        cls.data = g
+        cls.book = SpellBook.load(CATALOG / 'skills.json', {s['id']: s for s in g['spells']})
+        cls.catalog = {i['id']: i for i in json.loads((CATALOG / 'items.json').read_text())}
+
+    def names(self, klass, level, role):
+        return [s.name for s in brain.sort_spells(self.book, klass, level)[role]]
+
+    def test_spells_are_sorted_by_what_they_do(self):
+        self.assertIn('Frost Blast', self.names(2, 60, 'area'))
+        self.assertIn('Fireball', self.names(2, 60, 'single'))
+        self.assertIn('Split Shot', self.names(3, 60, 'area'))
+        self.assertEqual(self.names(4, 60, 'group_heal'), ['Ring of Healing'])
+        self.assertIn('Rapid Healing', self.names(4, 60, 'heal'))
+
+    def test_dungeon_level_is_its_creatures_level(self):
+        server = type('S', (), {'gameplay_data': self.data})()
+        self.assertEqual(brain.dungeon_level(server, 14), 20)    # Knahswahs Jail
+        self.assertEqual(brain.dungeon_level(server, 100), 12)   # Pirate Island
+
+    def test_gear_fits_class_and_level(self):
+        for klass, armour in ((1, {4, 5, 0}), (2, {1, 6, 0}), (3, {2, 0}), (4, {1, 6, 0})):
+            worn = brain.best_gear(self.catalog, klass, 20)
+            self.assertGreater(len(worn), 8)
+            for _slot, (entry, raw) in worn.items():
+                self.assertTrue(brain.wearable(raw, klass, 20), entry)
+                if int(raw['1']) == 4:
+                    self.assertIn(int(raw.get('2', 0)), armour)
 
 
 class BotFlowTests(tq.QuestFlowTests):
@@ -115,6 +154,8 @@ class BotFlowTests(tq.QuestFlowTests):
         self.assertEqual(self.game.combat.victim(mob)[0], bot.guid)
         bot.pos = mob['pos']
         mob['next_swing'] = 0
+        from test_combat import AlwaysHit
+        self.game.combat.rng = AlwaysHit()                 # no dodge/parry: bots defend like heroes
         hp = bot.hp
         self.game.combat._chase(wolf, mob, self.session.hero_pos, __import__('time').monotonic(), 0.5)
         frames = await self.frames()
@@ -162,6 +203,71 @@ class BotFlowTests(tq.QuestFlowTests):
         self.assertEqual(len([op for op, _ in frames if op == tp.MEMBER_ADD]), 2)
         frames = await self.chat('.bot party')
         self.assertTrue(any(b'already' in body for op, body in frames if op == 0x421))
+
+    def spell(self, sid, affect, base=50, radius=0.0, heal=False, rng=10.0):
+        from ocserver import spells as spl
+        kind = spl.E_HEAL if heal else spl.E_DAMAGE
+        return spl.Spell(id=sid, name=f's{sid}', cast=0, range=rng,
+                         effects=[spl.Effect(sid, affect, radius, 0, kind, 0, base, 0, 0)])
+
+    async def test_dps_uses_its_area_spell_on_a_pack(self):
+        from ocserver import spells as spl
+        await self.chat('.bot add mage')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        bot.book = {'single': [self.spell(901, spl.AFFECT_ENEMY)],
+                    'area': [self.spell(902, spl.AFFECT_AREA_TARGET, radius=8.0)], 'heal': [], 'group_heal': []}
+        wolves = [self.game.add_creature(tq.WOLF) for _ in range(3)]
+        await self.frames()
+        centre = self.game.creatures[wolves[0]]['pos']
+        for w in wolves:
+            self.game.creatures[w]['pos'] = centre
+            self.game.combat.aggro(w)
+        self.game.target = wolves[0]
+        bot.pos = centre
+        bot.tick()
+        start = next(b for op, b in await self.frames() if op == 0x24a)
+        self.assertEqual(struct.unpack_from('<QI', start), (bot.guid, 902))
+
+    async def test_dps_single_target_on_one_enemy(self):
+        from ocserver import spells as spl
+        await self.chat('.bot add mage')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        bot.book = {'single': [self.spell(901, spl.AFFECT_ENEMY)],
+                    'area': [self.spell(902, spl.AFFECT_AREA_TARGET, radius=8.0)], 'heal': [], 'group_heal': []}
+        wolf = self.game.add_creature(tq.WOLF)
+        await self.frames()
+        self.game.combat.aggro(wolf)
+        self.game.target = wolf
+        bot.pos = self.game.creatures[wolf]['pos']
+        bot.tick()
+        start = next(b for op, b in await self.frames() if op == 0x24a)
+        self.assertEqual(struct.unpack_from('<QI', start), (bot.guid, 901))
+
+    async def test_healer_rings_two_hurt_members_and_single_heals_one(self):
+        from ocserver import spells as spl
+        from ocserver.protocol import character as ch
+        await self.chat('.bot add monk Sera')
+        await self.chat('.bot add warrior Grim')
+        sera, grim = bots.Bots.of(self.server).mine(self.session)
+        sera.book = {'single': [], 'area': [], 'heal': [self.spell(911, spl.AFFECT_FRIEND, 300, heal=True)],
+                     'group_heal': [self.spell(912, spl.AFFECT_PARTY, 300, radius=20.0, heal=True)]}
+        top = self.session.hero_fields[ch.F_MAX_HP]
+        self.session.gm.set_fields({ch.F_HP: top // 2})
+        grim.hp = grim.max_hp // 2
+        sera.pos = grim.pos = self.session.hero_pos
+        await self.frames()
+        sera.tick()
+        start = next(b for op, b in await self.frames() if op == 0x24a)
+        self.assertEqual(struct.unpack_from('<QI', start), (sera.guid, 912))      # Ring of Healing
+        self.assertGreater(grim.hp, grim.max_hp // 2)
+        grim.hp = grim.max_hp
+        self.session.gm.set_fields({ch.F_HP: top // 2})
+        sera.ready_at = 0
+        sera.cooldowns[912] = 1e12                                               # ring on cooldown
+        await self.frames()
+        sera.tick()
+        start = next(b for op, b in await self.frames() if op == 0x24a)
+        self.assertEqual(struct.unpack_from('<QI', start), (sera.guid, 911))
 
     async def test_group_limit_and_remove(self):
         for klass in ('warrior', 'mage', 'monk'):

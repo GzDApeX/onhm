@@ -2,7 +2,14 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, party frames no longer list the player themself (each member's 0x0410/0x0411
+Last update: 2026-10-20, smarter party bots (`bot_brain.py`): bots take the dungeon's level inside one
+(75th-percentile creature level: Knahswahs 20, Eristar 40...; `.bot party` there, or existing bots re-level
+on entry), wear the best class/level gear from the item catalog (armour type per class; col 15 item level,
+col 16 required level or the item level capped at 70), and cast their real spellbook (SpellBook.kit with
+their class's talent lines): area spells on 3+ grouped enemies (tank 2+), else the strongest ready single;
+the healer uses heal thresholds from mod-playerbots (critical 25 / medium 65 / top-up 85 %), Ring of
+Healing on 2+ hurt in range, else a single heal on the weakest. Also fixed a crash in kill sharing with a
+bot in the group (PlayerMember.same_place). Checked headless; before that party frames no longer list the player themself (each member's 0x0410/0x0411
 lists only the others; the client drew every listed member), `.bot party` fills the group to tank +
 healer + 2 dps around your class (warrior tank, monk healer, mage/ranger dps), and bots get a hero's
 max HP and defence rolls for their class/level/kit (hero_stats.compute). First dungeon run with bots
