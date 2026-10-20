@@ -27,7 +27,23 @@ EQUIP_START = 0
 EQUIP_END = 20
 
 
-def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None):
+MAX_STAT_PAIRS = 9   # [C] HandleShowMerchandises rejects more; the same body as ObjectCreate
+
+
+def prefix_fields(prefix):
+    """(prefix name id, [u32 pair count, type, value, ...]) for an item body. `prefix` is None or
+    (String_Item id, [(stat type, value), ...]) from server_tables.prefix_stats. [C] the name id
+    goes to item+0x54 (Item::GetNameWithPrefix @0x10011ca74 splices the item name into it); the
+    pairs go to item+0x58/+0x5c and Item::GetDesc @0x10011e274 adds each (type, value) to the
+    prototype's stat lines of that type (Item::LoadFromCreatePacket @0x10011c638)."""
+    if not prefix:
+        return 0, [0]
+    name_id, pairs = prefix
+    pairs = list(pairs)[:MAX_STAT_PAIRS]
+    return name_id, [len(pairs)] + [v for pair in pairs for v in pair]
+
+
+def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None, prefix=None):
     if guid >> 32 != 4 or not 0 < (guid & 0xffffffff):
         raise ValueError('item guid must have high word 4 and a positive serial')
     if not (BAG_START <= slot < BAG_END or EQUIP_START <= slot < EQUIP_END):
@@ -38,10 +54,11 @@ def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None
     if name_id is None:
         # [C] LoadFromItemProto: name from prototype+0xc, not necessarily entry ID.
         name_id = raw.get('3', entry_id)
-    fields = [slot, name_id, 0, entry_id, 0,
+    prefix_id, pairs = prefix_fields(prefix)
+    fields = [slot, name_id, prefix_id, entry_id, 0,
               raw.get('1', 0), raw.get('2', 0), raw.get('5', 0)]
-    fields += [count] + [0] * 13
-    return struct.pack('<Q22I', guid, *fields)
+    fields += [count] + [0] * 5 + pairs + [0] * 7
+    return struct.pack(f'<Q{len(fields)}I', guid, *fields)
 
 
 def build_inventory_init(hero_guid):

@@ -6,8 +6,10 @@ holds the local policies on top of it, all [I]:
     once its talent is learned; rank r of an n-rank line from level rank_level(r, n), so the
     top rank arrives at the level cap 70 (the client ships no trainer / learn-level table).
   - modifiers: talent and self-aura rank spells with aura 8 "Modifier Spell Flat" or 9
-    "Modifier Spell Flat by PCT" change the spells whose col 44 / col 46 family masks overlap the
-    modifier spell's own masks. Op meanings (effect col 11) are read off the talent texts:
+    "Modifier Spell Flat by PCT" change the spells whose spell-group mask (spell_new col 44..47 as
+    128 bits, spell_data.group_mask; the APK's spell_group names the bits) overlaps the modifier
+    spell's own mask. Until 2026-10-20 only cols 44 and 46 were compared, so modifiers on groups
+    33..64 and 97..128 (Courage, Winter Sleep, Ring of Healing, ...) never applied. Op meanings (effect col 11) are read off the talent texts:
     1 duration, 3 radius, 4 crit chance, 5 cast time, 6 cooldown, 7 cost, 8 crit damage,
     9 hit chance, 11 direct value, 19 periodic value. Others (12, 20, 25, 26, 29, 30 ...) are
     scripted behaviours [U] and are ignored.
@@ -16,6 +18,8 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .spell_data import group_mask
 
 log = logging.getLogger(__name__)
 
@@ -110,7 +114,7 @@ class Spell:
                    category=g(27), skillset=g(1), cast=g(16), cooldown=g(17), gcd=g(28),
                    target=g(30, TARGET_ENEMY), aura_ms=g(31), period=g(32), power=g(40), cost=g(41),
                    min_range=float(g(20, 0.0) or 0.0), range=float(g(21, 0.0) or 0.0),
-                   speed=float(g(39, 0.0) or 0.0), visual=g(26), mask=g(44), mask2=g(46))
+                   speed=float(g(39, 0.0) or 0.0), visual=g(26), mask=group_mask(row or {}))
 
     @property
     def friendly(self):

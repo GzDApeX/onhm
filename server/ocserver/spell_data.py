@@ -25,7 +25,9 @@ spell_new (SpellPrototype, 56 columns packed in order; SpellPrototype::SpellProt
   39 f32 missile speed                               [C] SpellGo -> MissileEffect
   40 power type 1 mana, 2 morale, 3 vigor; 41 cost (+0xd0, shown)  [C] ShowSpellInfo; type [I]
   43 attribute flags (+0xd8: 0x10 combat-only check, bit 3 skips weapon check)    [C] CanCast
-  44 / 46 spell family masks matched by talent modifiers                           [I]
+  44..47 spell group masks matched by talent modifiers: group g (the APK's spell_group ids,
+     "Fire Spells", "Rapid Healing", ...) is bit g-1 of the 128 bits col44 | col45<<32 |
+     col46<<64 | col47<<96 (`mask`)                                                [I data]
 
 spell_effect (24 columns): 4 affect type (spell_affect_type: 1 self, 2 single enemy, 3 front
 arc, 4 area around caster, 6 single friend, 7 chain, 9 chain friend, 11 area party, 13 friend
@@ -55,13 +57,18 @@ def _effect(row):
                 school=row['8'], base=row['9'], rand=row['10'], misc=row['11'], label=row['22'])
 
 
+def group_mask(row):
+    """spell_new col 44..47 as one 128-bit spell-group mask (bit g-1 = spell_group g)."""
+    return sum(int(row.get(str(44 + i)) or 0) << (32 * i) for i in range(4))
+
+
 def _spell(row, names, visuals):
     return dict(id=row['id'], name=names.get(row['5'], row['3']), rank=row['6'], line=row['29'] or row['id'],
                 category=row['27'], skillset=row['1'], skill_line=row['2'], cast=row['16'],
                 cooldown=row['17'], gcd=row['28'], target=row['30'], aura_ms=row['31'],
                 period=row['32'], power=row['40'], cost=row['41'], min_range=row['20'],
                 range=row['21'], speed=row['39'], visual=row['26'] if row['26'] in visuals else 0,
-                mask=row['44'], mask2=row['46'], flags=row['43'], equip=row['12'],
+                mask=group_mask(row), mask2=0, flags=row['43'], equip=row['12'],
                 effects=[row[c] for c in ('33', '34', '35') if row[c]])
 
 

@@ -102,6 +102,8 @@ SCHEMA = [
     """,
     # v10: auction house (auction.py owns the SQL and the table text).
     "AUCTIONS",
+    # v11: an item's random prefix (the iOS prefixes table id, server_tables.py; 0 = none).
+    "ALTER TABLE items ADD COLUMN prefix INTEGER NOT NULL DEFAULT 0;",
 ]
 
 # Learned talent ranks per character (talents.py), replayed in SpellInit's _LoadTalent block.
@@ -336,7 +338,7 @@ class Database:
             used = {r["slot"] for r in self.list_items(character_guid)}
             return next((s for s in range(BAG_START, BAG_END) if s not in used), None)
 
-    def add_item(self, character_guid, entry_id, count=1):
+    def add_item(self, character_guid, entry_id, count=1, prefix=0):
         """Atomically reserve a bag slot and globally unique high-word-4 guid."""
         if type(entry_id) is not int or not 0 < entry_id <= 0xffffffff:
             raise ValueError("invalid item entry")
@@ -355,8 +357,9 @@ class Database:
                     raise OverflowError("item serial space exhausted")
                 guid = (4 << 32) | serial
                 self.conn.execute("UPDATE item_serial SET value = ? WHERE id = 1", (serial,))
-                self.conn.execute("INSERT INTO items VALUES (?, ?, ?, ?, ?, ?)",
-                                  (guid, character_guid, entry_id, count, slot, int(time.time())))
+                self.conn.execute("INSERT INTO items (guid, character_guid, entry_id, count, slot, "
+                                  "created_at, prefix) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                  (guid, character_guid, entry_id, count, slot, int(time.time()), int(prefix)))
                 self.conn.commit()
             except Exception:
                 self.conn.rollback()

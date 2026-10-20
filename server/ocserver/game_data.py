@@ -295,8 +295,45 @@ def build_server_tables(apk_tables, assets):
     # is kept for reference only.
     names = {r['id']: r['1'] for r in ios('String_Creature_en')}
     subnames = {str(r['id']): names[r['1']] for r in apk('creature_subname') if r['1'] in names}
+
+    # zone_creature: row id = creature_spawns id (80 of 81; 0x80000000 is a placeholder), col1 its
+    # zones id, col2 its chance in percent to be there [I data]: the rows are each zone's rare
+    # mounts and pets (White Horse 60, Black Destrier 5, Avalanche Maker Lion King 5, the "of the
+    # Dawn" bosses 5); Greengrass Deer 23072 has 266 (read as always).
+    spawn_ids = {r['id'] for r in ios('creature_spawns')}
+    rare = {str(r['id']): min(100.0, round(r['2'], 2)) for r in apk('zone_creature') if r['id'] in spawn_ids}
+
+    # Random prefixes. item_prefix: col0 item entry, col1 prefix id (4295 of 4304 entries and all
+    # prefix ids exist on iOS; 400 items, 378 of them in loot tables). prefixes (iOS) [C]:
+    # TextParserImpl::HandlerTag_itemid @0x1003adaf4 reads a Prefix row and formats its +4 field
+    # (col1) as a String_Item text with the item name spliced in at "\x12N\x13" ("<N> of the Earth");
+    # Item::GetNameWithPrefix @0x10011ca74 does the same with the item's create-packet prefix field.
+    # [I data] col2 the number of stats, col3/5/7.. their stat types (the items.tbl stat codes:
+    # 11 Str .. 14 Wis, 15 attack power, 18 crit, 60 haste) and col4/6/8.. their values, which are
+    # 0 on every row (the server chose the amounts). prefixes_filter: prefix id -> tier
+    # (Excellence on quality-3 items, Polish on quality 4, Epically on quality 4..5) and kind
+    # (Weapon / Armor).
+    tiers = {r['id']: [r['1'], r['2']] for r in apk('prefixes_filter')}
+    prefixes = {}
+    for r in ios('prefixes'):
+        stats = [r[str(c)] for c in range(3, 3 + 2 * r['2'], 2) if r[str(c)]]
+        if stats and r['id'] in tiers:
+            prefixes[str(r['id'])] = dict(name=r['1'], stats=stats, tier=tiers[r['id']][0], kind=tiers[r['id']][1])
+    item_prefixes = {}
+    for r in apk('item_prefix'):
+        if r['0'] in items and str(r['1']) in prefixes:
+            item_prefixes.setdefault(str(r['0']), []).append(r['1'])
+
+    # spell_group: id -> name and a class/tree label ("Fire Spells" Mage_Fire_Main). Group g is bit
+    # (g-1) % 32 of spell_new col 44 / 45 / 46 / 47 for g in 1..32 / 33..64 / 65..96 / 97..128
+    # [I data]: group 1 marks Fireball/Shock Wave/Flame Storm, 3 Frost Bolt/Frost Blast, 18 Rapid
+    # Healing, 45 Courage/Vigor, 100 Ring of Healing. So the four columns are one 128-bit
+    # family mask (spells.py compares all four). Kept here for reference.
+    groups = {str(r['id']): [r['1'], r['2']] for r in apk('spell_group')}
     return dict(source='Android 2.5.1 tables.bin', loot=loot, loot_features=features,
-                player_create=create, routes=routes, visible_if_quest=visible, subnames=subnames)
+                player_create=create, routes=routes, visible_if_quest=visible, subnames=subnames,
+                rare_spawns=rare, prefixes=prefixes,
+                item_prefixes=item_prefixes, spell_groups=groups)
 
 
 def write_json(out, data):

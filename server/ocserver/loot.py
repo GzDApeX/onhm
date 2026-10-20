@@ -7,6 +7,8 @@ rolled loot. The iOS client ships no loot tables (creature loot is server data i
 Android 2.5.1 APK does, and server_tables.py rolls them ([C data] rows, [I] how they are applied):
 the creature's loot_feature rows for its level, each item by its own chance and count range.
 Quest items (a quest's collect objective) only drop while an active quest still needs them.
+Gear with item_prefix rows drops with one random prefix ("<item> of the Earth", server_tables.py),
+kept in items.prefix and sent in the item body (name id + stat pairs, protocol/item.py).
 Money is creature_proto col 14..15 [I data] (2..3 for Timber Wolf 757, 15..20 for Small Brown Bear
 795, median 460..515 at level 70; 0 on 480 of 3879 templates). Creatures without loot rows (198
 of the 1309 spawned non-NPC templates: rabbits, dummies, test templates) keep the old invented
@@ -95,9 +97,11 @@ class Corpses:
         tables = server_tables.load_server_tables(self.s.server)
         rolled = roll_table_loot(tables, template, level, catalog, self.rng,
                                  quests.wants_item if quests is not None else None)
+        prefixes = []
         if rolled is not None:
             money, stacks = rolled
             items, counts = [e for e, _ in stacks], [c for _, c in stacks]
+            prefixes = [server_tables.roll_prefix(tables, e, self.rng) for e in items]
             source = 'table'
         else:
             money, items = roll_loot(level, catalog, self.rng)
@@ -110,13 +114,14 @@ class Corpses:
                 counts.append(1)
         log.info('%s %s (%#x, entry %s, level %d) loot [%s]: money %d, items %s', self.s.peer,
                  mob.get('name', ''), guid, mob.get('entry'), level, source, money,
-                 [(e, c) for e, c in zip(items, counts)])
+                 [(e, c, p) if p else (e, c) for e, c, p in zip(items, counts, prefixes + [0] * len(items))])
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
         seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
         timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
         self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), timer=timer,
                                   lifetime=seconds, loot=dict(money=money, items=list(items),
-                                                              counts=list(counts)))
+                                                              counts=list(counts),
+                                                              prefixes=prefixes or [0] * len(items)))
         return self.corpses[guid]
 
     def share(self, guid, corpse):
@@ -154,8 +159,16 @@ class Corpses:
         catalog = getattr(self.s.server, 'item_catalog', {})
         loot = corpse['loot']
         counts = loot.get('counts') or [1] * len(loot['items'])
-        return [(entry, (catalog.get(entry) or {}).get('raw') or {}, count)
-                for entry, count in zip(loot['items'], counts) if entry is not None]
+        prefixes = loot.get('prefixes') or [0] * len(loot['items'])
+        out = []
+        for entry, count, prefix in zip(loot['items'], counts, prefixes):
+            if entry is not None:
+                raw = (catalog.get(entry) or {}).get('raw') or {}
+                out.append((entry, raw, count, self._prefix(prefix, raw)))
+        return out
+
+    def _prefix(self, prefix, raw):
+        return server_tables.prefix_stats(server_tables.load_server_tables(self.s.server), prefix, raw)
 
     def open(self, guid, opening=True):
         corpse = self._near(guid)
@@ -165,7 +178,9 @@ class Corpses:
         # open renumbers what is left.
         loot = corpse['loot']
         counts = loot.get('counts') or [1] * len(loot['items'])
+        prefixes = loot.get('prefixes') or [0] * len(loot['items'])
         loot['counts'] = [c for e, c in zip(loot['items'], counts) if e is not None]
+        loot['prefixes'] = [p for e, p in zip(loot['items'], prefixes) if e is not None]
         loot['items'] = [e for e in loot['items'] if e is not None]
         self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, loot['money'], self.contents(corpse)))
 
@@ -180,16 +195,18 @@ class Corpses:
         if 0 <= slot < len(loot['items']) and loot['items'][slot] is not None:
             entry = loot['items'][slot]
             count = (loot.get('counts') or [1] * len(loot['items']))[slot]
+            prefix = (loot.get('prefixes') or [0] * len(loot['items']))[slot]
             raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
             try:
-                item = self.s.db.add_item(self.s.selected_guid, entry, count)
+                item = self.s.db.add_item(self.s.selected_guid, entry, count, prefix=prefix)
             except (OverflowError, ValueError) as exc:
                 log.info('%s loot pickup failed: %s', self.s.peer, exc)
                 return
             if not self.s.inventory_initialized:
                 self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.s.selected_guid)))
                 self.s.inventory_initialized = True
-            self.s.send(0x0094, build_item_object_create(item['guid'], entry, count, item['slot'], raw=raw))
+            self.s.send(0x0094, build_item_object_create(item['guid'], entry, count, item['slot'], raw=raw,
+                                                         prefix=self._prefix(prefix, raw)))
             loot['items'][slot] = None
             self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot, self._looter()))
             log.info('%s looted entry %d x%d from %#x', self.s.peer, entry, count, guid)

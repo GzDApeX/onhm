@@ -13,6 +13,7 @@ send 0x0256 floating numbers (result codes confirmed in Unit::HandleCombatLogStr
 no crits, misses or resists yet).
 """
 import math
+import random
 import logging
 import re
 import time
@@ -302,6 +303,11 @@ class Gameplay:
             # A killed creature returns once its respawn time passed and its corpse is gone.
             if (distance <= radius and guid not in self.creatures and guid not in self.corpses.corpses
                     and self.dead_until.get(guid, 0) <= now):
+                # zone_creature rare spawns are there with their chance; when absent they are
+                # treated as dead for one respawn time and rolled again after it [I].
+                if not server_tables.rare_spawn_present(self.tables, row['id'], random):
+                    self.dead_until[guid] = now + respawn_seconds(template)
+                    continue
                 nearest.append((distance, row['id'], guid, template, point, row))
         for distance, _, guid, template, point, row in sorted(nearest):
             if len(self.creatures) >= self.s.cfg.gameplay_max_creatures:

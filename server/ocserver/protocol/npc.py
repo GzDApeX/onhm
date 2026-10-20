@@ -50,16 +50,18 @@ def build_gossip(npc_guid: int, menu_id: int) -> bytes:
     return struct.pack('<QI', npc_guid, menu_id)
 
 
-def build_merchandise_item(slot: int, entry: int, raw: dict, count: int = 1) -> bytes:
+def build_merchandise_item(slot: int, entry: int, raw: dict, count: int = 1, prefix=None) -> bytes:
     """One HandleShowMerchandises item: u64 skipped by the reader [C] (sent 0), then the
     Item::LoadFromCreatePacket body (protocol/item.py). The reader rejects a tab with two items
     of the same slot (item+0x20) [C], a pair count > 9 [C], and a u32 after the pairs > 3 [C];
     the pair count and that u32 are 0 here."""
     if not 0 < entry <= 0xffffffff or not 0 < count <= 0xffffffff or not 0 <= slot <= 0xffffffff:
         raise ValueError('invalid merchandise item')
-    fields = [slot, raw.get('3', entry), 0, entry, 0, raw.get('1', 0), raw.get('2', 0),
-              raw.get('5', 0), count] + [0] * 13
-    return struct.pack('<Q22I', 0, *fields)
+    from .item import prefix_fields
+    prefix_id, pairs = prefix_fields(prefix)
+    fields = [slot, raw.get('3', entry), prefix_id, entry, 0, raw.get('1', 0), raw.get('2', 0),
+              raw.get('5', 0), count] + [0] * 5 + pairs + [0] * 7
+    return struct.pack(f'<Q{len(fields)}I', 0, *fields)
 
 
 def build_merchandise(tabs) -> bytes:

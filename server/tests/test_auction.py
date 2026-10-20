@@ -240,7 +240,7 @@ class HelloTests(unittest.TestCase):
         from ocserver.db import Database, SCHEMA
         db = Database(":memory:")
         self.assertEqual(db.conn.execute("PRAGMA user_version").fetchone()[0], len(SCHEMA))
-        self.assertEqual(len(SCHEMA), 10)
+        self.assertEqual(len(SCHEMA), 11)
         db.conn.execute("SELECT id, bid, bidder_guid, category FROM auctions").fetchall()
         db.close()
 

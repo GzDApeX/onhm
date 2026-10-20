@@ -31,7 +31,11 @@ meanings in docs/GAMEPLAY.md "Server tables from the APK"): loot, playercreatein
 level-1 stats), way_points (creature patrols; `way_tracks` and `map_hook_script` are simply empty),
 creature_visibleifquest (quest phasing) and creature_subname (reference only). Ids were checked:
 creature_proto rows are identical, item names and quest titles match (one renamed item).
-Not used yet: zone_creature, zone_object, scripts, item_prefix, spell_group, c_skills.
+Since 2026-10-20 also item_prefix + prefixes_filter (random item prefixes), zone_creature (rare
+spawn chances) and spell_group (it names the bits of spell_new col 44..47, which fixed the talent
+modifier masks). Useless here: c_skills (a bare list of 19 armour/weapon skill names; the client's
+reader has no callers) and config (db_version 2, talent_version 6). zone_object is the gathering
+work's. scripts lists AI script names whose files are not in the APK.
 
 ## Otherwise iOS data is the bigger set
 For shared tables iOS 2.2.2 has slightly more rows (items 8098 vs 8007, spells 8274 vs 8160,

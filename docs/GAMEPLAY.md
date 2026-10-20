@@ -330,6 +330,23 @@ The skills/world part is an **experimental local prototype**:
   turns back at the ends of an open one [I]. Pulled, it leashes from and evades back to where it was
   pulled, then carries on. Checked headless: Wandering Rogue spawn 4644 walked route 583
   (x 126.67 -> 117.9 -> 114.0 -> 118.29 -> 126.67) in order.
+- Random item prefixes (`server_tables.roll_prefix/prefix_stats`, `loot.py`, schema v11
+  `items.prefix`): gear that drops from the loot tables and has item_prefix rows (400 items,
+  mostly quality 3..4) gets one of its prefixes at random. The item body carries it [C]: offset 8
+  the prefix's String_Item id (the client shows "<item> of the Earth"), offset 56 a (stat type,
+  value) pair count (at most 9) and the pairs, which Item::GetDesc @0x10011e274 adds to the
+  tooltip's stat lines. The amounts are [I]: item level (col 16, at least 1) x 0.5 / 0.75 / 1.0 for
+  Excellence / Polish / Epically, split over the prefix's stats (Dusty Squire's Boots, level 9,
+  "of the Earth": Str +4). Equipped prefixes count in the hero's attributes. Mail and the auction
+  house store only entry and count, so an item sent through them loses its prefix (follow-up).
+- Rare spawns (`gameplay.refresh`, `server_tables.rare_spawn_present`): the APK's zone_creature
+  spawns (rare mounts and pets: White Horse 60%, Black Destrier 5%, the "of the Dawn" bosses 5%)
+  appear with their chance; when the roll fails they count as dead for one respawn time and roll
+  again [I].
+- Talent modifiers now compare the whole spell-group mask (spell_new col 44..47, see "Server tables
+  from the APK"): before, only cols 44 and 46 were read, so 109 modifier ranks whose groups sit in
+  cols 45/47 (Courage, Winter Sleep, Ring of Healing, ...) did nothing (235 -> 344 modifiers in the
+  class kits).
 - Quest phasing (`gameplay.shown`, `npcs.py`): creatures and NPCs in the APK's
   creature_visibleifquest appear only once quest col 1 is turned in and until quest col 2 is
   [I data, from the starter/finisher chains: Malin Daragon 3273 finishes 833 (until 833), 3158
@@ -528,6 +545,21 @@ Column meanings are [I data] from the rows (no client code reads these tables):
 - `creature_visibleifquest` row id creature entry, col1 shown after quest, col2 shown until quest.
 - `creature_subname` title id -> String_Creature id; the iOS client already has each creature's
   title as creature_appearance col 2, so it is kept for reference only.
+- `item_prefix` col0 item entry, col1 prefix id (4295 of 4304 entries and every prefix id exist on
+  iOS). iOS `prefixes` [C]: col1 is a String_Item text with the item name spliced in at "\x12N\x13"
+  ("<N> of the Earth"; TextParserImpl::HandlerTag_itemid @0x1003adaf4, Item::GetNameWithPrefix
+  @0x10011ca74); [I data] col2 the number of stats, col3/5/.. their item stat types, col4/6/.. their
+  values, 0 on every row. `prefixes_filter` prefix id -> tier (Excellence / Polish / Epically) and
+  Weapon / Armor. The client's readers for item_prefix and prefixes_filter have no callers.
+- `zone_creature` row id = creature_spawns id (80 of 81), col1 zones id, col2 chance in % [I data]
+  (each zone's rare mounts and pets; one row says 266, read as always).
+- `spell_group` id -> name and class/tree label. Group g is bit g-1 of spell_new col 44..47 read as
+  one 128-bit mask [I data] (group 1 "Fire Spells" -> Fireball/Shock Wave/Flame Storm, 18 Rapid
+  Healing, 45 Courage -> col 45 bit 12, 100 -> Ring of Healing in col 47).
+- Not used: `c_skills` (19 armour/weapon skill names, other columns empty; the client's
+  GetTable<C_Skill> has no callers and only playercreateinfo_skills names skill 1), `config`
+  (db_version 2, talent_version 6), `zone_object` (gather nodes per zone: wired by the gathering
+  work, see its notes).
 
 The extractor reads 8,274 spell records and creature templates with validated display references,
 17,422 spawn rows, and character-class skillset IDs. It also writes `npcs.json` beside the output

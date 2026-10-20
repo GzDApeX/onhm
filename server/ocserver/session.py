@@ -373,7 +373,8 @@ class WorldSession:
             for item in inventory:
                 self.send(0x0094, build_item_object_create(
                     item["guid"], item["entry_id"], item["count"], item["slot"],
-                    raw=getattr(self.server, 'item_catalog', {}).get(item["entry_id"], {}).get('raw')))
+                    raw=getattr(self.server, 'item_catalog', {}).get(item["entry_id"], {}).get('raw'),
+                    prefix=self.item_prefix(item)))
             self.world_ready = True
         if self.world_ready:
             self.social.enter()     # 0x0522 friends list after the hero exists (needs Hero)
@@ -447,10 +448,19 @@ class WorldSession:
         from .protocol import item as it
         if level is None:
             level = self.hero_fields.get(character.F_LEVEL, self.selected_row["level"])
-        equipped = {r["slot"]: self._raw(r["entry_id"]) for r in self.db.list_items(self.selected_guid)
-                    if it.EQUIP_START <= r["slot"] < it.EQUIP_END}
+        worn = [r for r in self.db.list_items(self.selected_guid) if it.EQUIP_START <= r["slot"] < it.EQUIP_END]
+        equipped = {r["slot"]: self._raw(r["entry_id"]) for r in worn}
+        extra = [pair for r in worn for pair in (self.item_prefix(r) or (0, ()))[1]]
         return hero_stats.compute(self.selected_row["class"], level, equipped, start=server_tables.start_stats(
-            self.server, self.selected_row["race"], self.selected_row["class"]))
+            self.server, self.selected_row["race"], self.selected_row["class"]), extra_stats=extra)
+
+    def item_prefix(self, row):
+        """(name id, stat pairs) of a db item row's random prefix, or None."""
+        prefix = row["prefix"] if "prefix" in row.keys() else 0
+        if not prefix:
+            return None
+        return server_tables.prefix_stats(server_tables.load_server_tables(self.server), prefix,
+                                          self._raw(row["entry_id"]))
 
     def refresh_hero_stats(self, refill: bool = False, send_attributes: bool = True) -> dict:
         """Recompute after a level or gear change: 0x9E for changed HP/resource fields, then

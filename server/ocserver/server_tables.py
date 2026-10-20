@@ -10,13 +10,21 @@ client code reads them, so how the old server applied them is [I]:
     race/class.
   * routes: patrol paths for the creature_spawns col 26 route ids.
   * visible_if_quest: creatures shown only once a quest is turned in and/or until one is.
+  * prefixes: a dropped item with item_prefix rows gets one of its prefixes at random; the stat
+    amounts are [I] (the tables carry stat types only, PREFIX_BUDGET below).
+  * rare_spawns: zone_creature spawns (rare mounts and pets) are there with their percent chance,
+    rolled whenever they would appear.
 """
 import json
 import logging
 from pathlib import Path
 
 log = logging.getLogger(__name__)
-EMPTY = dict(loot={}, loot_features={}, player_create={}, routes={}, visible_if_quest={}, subnames={})
+EMPTY = dict(loot={}, loot_features={}, player_create={}, routes={}, visible_if_quest={}, subnames={},
+             prefixes={}, item_prefixes={}, rare_spawns={}, spell_groups={})
+# [I] stat points a prefix adds per item level (items col 16, at least 1), split over its stats,
+# by prefixes_filter tier (Excellence on quality-3 items, Polish on 4, Epically on 4..5).
+PREFIX_BUDGET = {'Excellence': 0.5, 'Polish': 0.75, 'Epically': 1.0}
 
 
 def load_server_tables(server):
@@ -108,3 +116,26 @@ def route(tables, route_id, map_id):
     if not data or data.get('map') != map_id or not data['points']:
         return None
     return [(x, y, z, wait / 1000.0) for x, y, z, wait in data['points']], bool(data['loop'])
+
+
+def roll_prefix(tables, entry, rng):
+    """A random prefix id for a dropped item entry, or 0 when it has no item_prefix rows."""
+    choices = (tables.get('item_prefixes') or {}).get(str(entry))
+    return int(choices[int(rng.random() * len(choices)) % len(choices)]) if choices else 0
+
+
+def prefix_stats(tables, prefix_id, raw):
+    """(String_Item name id, [(stat type, value)]) for an item's prefix, or None."""
+    prefix = (tables.get('prefixes') or {}).get(str(prefix_id)) if prefix_id else None
+    if not prefix:
+        return None
+    level = max(1, int((raw or {}).get('16') or 0))
+    stats = prefix['stats']
+    value = max(1, round(level * PREFIX_BUDGET.get(prefix['tier'], 0.5) / len(stats)))
+    return prefix['name'], [(stat, value) for stat in stats]
+
+
+def rare_spawn_present(tables, spawn_id, rng):
+    """zone_creature: is this rare spawn there this time? True for every other spawn."""
+    chance = (tables.get('rare_spawns') or {}).get(str(spawn_id))
+    return chance is None or rng.random() * 100 < chance

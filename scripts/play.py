@@ -127,11 +127,13 @@ class Client:
     def track(self, op, body):
         if op == 0x4D and getattr(self, 'in_world', False):    # map change: load "done" at once
             self.send(0x4E)
-        if op == 0x94 and len(body) == 96 and body[7] == 0 and body[4:6] == b'\x04\x00':
+        if op == 0x94 and len(body) >= 96 and (len(body) - 96) % 8 == 0 and body[7] == 0 and body[4:6] == b'\x04\x00':
             guid = struct.unpack_from('<Q', body)[0]
-            slot, _, _, entry = struct.unpack_from('<4I', body, 8)
+            slot, _, prefix, entry = struct.unpack_from('<4I', body, 8)
             count = struct.unpack_from('<I', body, 8 + 8 * 4)[0]
-            self.bag[guid] = (entry, slot, count)
+            n = struct.unpack_from('<I', body, 8 + 14 * 4)[0]     # random prefix stat pairs
+            pairs = struct.unpack_from(f'<{2 * n}I', body, 8 + 15 * 4) if n else ()
+            self.bag[guid] = (entry, slot, count, prefix, pairs)
         elif op == 0x94 and len(body) >= 8 and body[4:8] == b'\x0a\x04\x00\x00':
             self.last_unit = struct.unpack_from('<Q', body)[0]      # creature guid high word 0x40a
         elif op == 0x9c and len(body) == 8:
@@ -139,7 +141,7 @@ class Client:
         elif op == 0x31c and len(body) == 16:
             slot, guid, count = struct.unpack('<IQI', body)
             if guid in self.bag:
-                self.bag[guid] = (self.bag[guid][0], slot, count)
+                self.bag[guid] = (self.bag[guid][0], slot, count) + self.bag[guid][3:]
 
     def show(self, op, body):
         note = ''
@@ -225,9 +227,11 @@ class Client:
                 note = f'result {r.i32()}'
             elif op == ap.S_SYSTEM_MSG:
                 note = 'kind %#x name %d prefix %d count %d' % struct.unpack('<4I', body[:16])
-            elif op == 0x94 and len(body) == 96 and body[4:6] == b'\x04\x00':
-                entry, slot, count = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0))
+            elif op == 0x94 and len(body) >= 96 and body[4:6] == b'\x04\x00':
+                entry, slot, count, prefix, pairs = self.bag.get(struct.unpack_from('<Q', body)[0], (0, 0, 0, 0, ()))
                 note = f'item {entry} x{count} slot {slot}'
+                if prefix:
+                    note += f' prefix {prefix} stats {list(zip(pairs[::2], pairs[1::2]))}'
             elif op == 0x31c:
                 note = 'slot %d guid %#x count %d' % struct.unpack('<IQI', body)
             elif op == 0x9c:
@@ -306,7 +310,7 @@ class Client:
         counts = {op: seen.count(op) for op in dict.fromkeys(seen)}
         print('# world entry: ' + ', '.join(f'0x{op:04X} x{n}' for op, n in counts.items()))
         print(f'# in world as {name} ({self.hero:#x}); bag: '
-              + ', '.join(f'{e}x{c}@{s}' for e, s, c in sorted(self.bag.values(), key=lambda v: v[1])))
+              + ', '.join(f'{e}x{c}@{s}' for e, s, c, *_ in sorted(self.bag.values(), key=lambda v: v[1])))
 
     def act(self, action):
         kind, _, arg = action.partition(':')
@@ -314,7 +318,7 @@ class Client:
         if kind == 'say':
             self.send(0x420, PacketWriter().u32(3).u64(0).str16(arg).str16('').bytes())
         elif kind == 'use':
-            hits = sorted((s, g) for g, (e, s, _) in self.bag.items() if e == int(arg) and s >= 21)
+            hits = sorted((s, g) for g, (e, s, *_) in self.bag.items() if e == int(arg) and s >= 21)
             if not hits:
                 print(f'   no item {arg} in the bag')
                 return
@@ -348,7 +352,7 @@ class Client:
                                money=int(money or 0))
             for i, spec in enumerate(x for x in items.split(',') if x):
                 entry, _, count = spec.partition('x')
-                hit = min(((s, g, n) for g, (e, s, n) in self.bag.items()
+                hit = min(((s, g, n) for g, (e, s, n, *_) in self.bag.items()
                            if e == int(entry) and s >= 21), default=None)
                 if hit is None:
                     print(f'   no item {entry} in the bag')
@@ -377,7 +381,7 @@ class Client:
             self.send(ap.C_HELLO)
         elif kind == 'ahsell':
             entry, start, buyout, hours, count = (arg.split(':') + ['0', '24', '0'])[:5]
-            hit = min(((s, g) for g, (e, s, _) in self.bag.items() if e == int(entry) and s >= 21),
+            hit = min(((s, g) for g, (e, s, *_) in self.bag.items() if e == int(entry) and s >= 21),
                       default=None)
             if hit is None:
                 print(f'   no item {entry} in the bag')

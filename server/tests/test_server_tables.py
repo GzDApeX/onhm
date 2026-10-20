@@ -132,6 +132,13 @@ class ExtractedDataTests(unittest.TestCase):
         self.assertEqual((mercenary['map'], len(mercenary['points'])), (1, 5))
         self.assertEqual(self.t['visible_if_quest']['3158'], [833, 843])
         self.assertEqual(self.t['subnames']['4'], 'Sheriff')
+        self.assertEqual(self.t['rare_spawns']['23069'], 60.0)           # White Horse
+        self.assertEqual(self.t['spell_groups']['1'], ['Fire Spells', 'Mage_Fire_Main'])
+
+    def test_prefixes(self):
+        self.assertEqual(self.t['prefixes']['8'], dict(name=3511, stats=[11], tier='Excellence', kind='Weapon'))
+        self.assertIn(34, self.t['item_prefixes']['3089'])               # Dusty Squire's Skirt
+        self.assertEqual(len(self.t['item_prefixes']), 396)
 
     @unittest.skipUnless(APK.exists() and IOS, 'APK or iOS tables absent')
     def test_extraction_reproduces_the_file(self):
@@ -241,6 +248,80 @@ class PatrolAndPhaseTests(tc.CreatureCombatTests):
         self.game.refresh_timer.cancel()
         self.assertIn(guid, self.game.creatures)       # the after-quest copy shows
         await self.frames()
+
+
+class PrefixAndRareTests(unittest.TestCase):
+    tables = dict(st.EMPTY, prefixes={'12': dict(name=3536, stats=[11, 12], tier='Excellence', kind='Weapon'),
+                                      '20': dict(name=3600, stats=[15], tier='Epically', kind='Weapon')},
+                  item_prefixes={'3089': [12, 20]}, rare_spawns={'23069': 60.0})
+
+    def test_prefix_roll_and_stats(self):
+        self.assertEqual(st.roll_prefix(self.tables, 3089, Rolls(0.0)), 12)
+        self.assertEqual(st.roll_prefix(self.tables, 3089, Rolls(0.7)), 20)
+        self.assertEqual(st.roll_prefix(self.tables, 1, Rolls(0.0)), 0)
+        # [I] level 7 x 0.5 (Excellence) split over Str and Agi; Epically 1.0 on one stat
+        self.assertEqual(st.prefix_stats(self.tables, 12, {'16': 7}), (3536, [(11, 2), (12, 2)]))
+        self.assertEqual(st.prefix_stats(self.tables, 20, {'16': 30}), (3600, [(15, 30)]))
+        self.assertIsNone(st.prefix_stats(self.tables, 0, {}))
+
+    def test_item_body_carries_prefix_name_and_pairs(self):
+        body = it.build_item_object_create((4 << 32) | 9, 3089, 1, 21, raw={'3': 77}, prefix=(3536, [(11, 2), (12, 2)]))
+        values = struct.unpack(f'<Q{(len(body) - 8) // 4}I', body)[1:]
+        self.assertEqual(values[1:4], (77, 3536, 3089))       # name, prefix name, entry
+        self.assertEqual(values[14:19], (2, 11, 2, 12, 2))     # pair count, (type, value) x2
+        self.assertEqual(len(values), 22 + 4)
+        plain = it.build_item_object_create((4 << 32) | 9, 3089, 1, 21, raw={'3': 77})
+        self.assertEqual(len(plain), 96)                       # unchanged without a prefix
+
+    def test_prefix_stats_count_in_hero_attributes(self):
+        base = hero_stats.compute(1, 7)['attributes'][hero_stats.STRENGTH]
+        self.assertEqual(hero_stats.compute(1, 7, extra_stats=[(11, 2)])['attributes'][hero_stats.STRENGTH], base + 2)
+
+    def test_rare_spawn_chance(self):
+        self.assertTrue(st.rare_spawn_present(self.tables, 23069, Rolls(0.59)))
+        self.assertFalse(st.rare_spawn_present(self.tables, 23069, Rolls(0.6)))
+        self.assertTrue(st.rare_spawn_present(self.tables, 1, Rolls(0.99)))
+
+    def test_spell_group_mask_spans_cols_44_to_47(self):
+        from ocserver.spell_data import group_mask
+        mask = group_mask({'44': 1, '45': 1 << 12, '46': 0, '47': 1 << 3})
+        self.assertTrue(mask >> 0 & 1)          # group 1 "Fire Spells"
+        self.assertTrue(mask >> 44 & 1)         # group 45 "Courage" (col 45 bit 12)
+        self.assertTrue(mask >> 99 & 1)         # group 100 (col 47 bit 3)
+
+
+import test_loot as tl
+
+
+class PrefixedLootFlowTests(tl.CorpseFlowTests):
+    """A table-loot drop with item_prefix rows: the corpse shows it with its prefix, and picking
+    it up keeps the prefix in the database and in the 0x0094 body."""
+    server_tables = dict(st.EMPTY, loot=dict(creature={'7': [1]}),
+                         loot_features={'1': feature([[3, 100.0, 1, 1]])},
+                         prefixes={'12': dict(name=3536, stats=[11, 12], tier='Excellence', kind='Weapon')},
+                         item_prefixes={'3': [12]})
+
+    async def test_kill_leaves_corpse_with_loot_that_can_be_taken(self):
+        game, guid = await self.kill()
+        corpse = game.corpses.corpses[guid]
+        self.assertEqual((corpse['loot']['items'], corpse['loot']['prefixes']), ([3], [12]))
+        self.send(0x300, struct.pack('<QB', guid, 1))
+        op, body = await tg.read_frame(self.reader)
+        self.assertEqual(op, 0x304)
+        self.assertEqual(struct.unpack_from('<I', body, 13 + 8 + 8)[0], 3536)   # item body prefix name
+        self.send(0x301, struct.pack('<Qi', guid, 0))
+        self.assertEqual((await tg.read_frame(self.reader))[0], 0x0ac8)
+        op, body = await tg.read_frame(self.reader)
+        self.assertEqual(op, 0x94)
+        values = struct.unpack(f'<Q{(len(body) - 8) // 4}I', body)[1:]
+        self.assertEqual((values[2], values[14:19]), (3536, (2, 11, 1, 12, 1)))  # level 1 x 0.5 -> 1 each
+        [row] = [r for r in self.db.list_items(self.session.selected_guid) if r['entry_id'] == 3]
+        self.assertEqual(row['prefix'], 12)
+        stats = self.session._hero_stats()
+        self.assertIsNotNone(stats)
+
+    async def test_corpse_despawns_after_its_timer(self):
+        pass
 
 
 if __name__ == '__main__':

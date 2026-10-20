@@ -136,11 +136,15 @@ def _weapon(raw):
     return int(raw.get(COL_DMG_MIN, 0)), int(raw.get(COL_DMG_MAX, 0)), int(raw.get(COL_SPEED, 0))
 
 
-def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, start=None) -> dict:
+def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, start=None,
+            extra_stats=()) -> dict:
     """equipped: equipment slot -> raw item prototype. Returns max_hp, max_resource, resource
     name and the 72 attribute values (ints, or floats for FLOAT_SLOTS)."""
     equipped = equipped or {}
     bonus = item_bonuses(equipped.values())
+    for stat, value in extra_stats:          # random item prefixes (server_tables.prefix_stats)
+        if value > 0:
+            bonus[stat] = bonus.get(stat, 0) + value
     b = lambda stat: bonus.get(stat, 0)
     strength, agility, stamina, wisdom = (
         v + b(t) for v, t in zip(base_primary(klass, level, start), (IT_STR, IT_AGI, IT_STA, IT_WIS)))
