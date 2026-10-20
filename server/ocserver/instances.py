@@ -13,15 +13,14 @@ LocatableObject::LoadFromCreatePacket @0x100122cc4); party members carry theirs 
 member state, and the minimap only draws mates whose instance matches (MapIndicator::
 DrawTeamMemberInMiniMap @0x1003551c0) [C]. Open-world maps use 0.
 
-Dungeons [C data] map_info: col 2 = 2 and col 3 = 4 (dungeon, four players), col 4 the minimum
-level, col 5-7 the position inside, col 8-10 the position outside on the parent map col 11.
-Positions are snapped to the designer's teleport_spot rows (col 2 map, col 3-5 x/y/z, col 6
-facing) within 15 m when one exists (map_info leaves y at 0 or off the ground for some), see
-DUNGEONS below. The client has no portal/area-trigger data or packet for these (SendActiveTrigger
-@0x100062570 has no callers; teleport_spot is only drawn by DlgAreaMap::Init @0x1001b5db4), so
-the entrances are server policy [I]: walking within PORTAL_RADIUS of a dungeon's outside point
-enters it, and walking back to the arrival point inside leaves it. A portal only fires once the
-hero has been more than ARM_DISTANCE away from it (so arriving on one does not bounce back).
+Dungeons [C data] map_info: col 2 = 2 (dungeon), col 3 players (4; Field trials 1), col 4 the
+minimum level, col 5-7 the position inside, col 8-10 the position outside on the parent map
+col 11. The arrival points are the teleport_spot rows the dungeon's area triggers lead to (col 2
+map, col 3-5 x/y/z), see DUNGEONS below (map_info leaves y at 0 or off the ground for some).
+Walking into a dungeon's entrance trigger (staticobject_spawns of a type-102 area trigger, with
+its radius) enters it and its exit triggers leave it: travel.py runs them. The client has no
+trigger packet (SendActiveTrigger @0x100062570 has no callers), so the server watches the
+hero's position as the original server did.
 
 Instances [I]: a group's members share one instance per dungeon (keyed by the group, or the
 hero when alone). Each instance has its own creature set: creatures killed in it stay dead for
@@ -32,7 +31,6 @@ the caller's empty instances now; 0x068A ResetDungeonRespon is u32 code, u8 ok (
 GetErrorMessage(code), HandleResetDungeonRespon @0x100061314) [C].
 """
 import logging
-import math
 from dataclasses import dataclass, field
 
 from .protocol import character as ch
@@ -42,8 +40,6 @@ log = logging.getLogger("ocserver.instances")
 
 LEAVE_MAP_RESP, LOAD_MAP = 0x0050, 0x004D
 C_RESET_INSTANCE, RESET_RESP = 0x0689, 0x068A
-PORTAL_RADIUS = 4.0
-ARM_DISTANCE = 8.0
 EMPTY_SECONDS = 60.0
 
 
@@ -54,14 +50,13 @@ class Dungeon:
     min_level: int
     parent: int
     inside: tuple           # arrival point (x, y, z) on map_id
-    outside: tuple          # entrance / exit point on the parent map
-    portal: bool = True     # reachable by walking into the entrance (not only by GM command)
+    outside: tuple          # where leaving puts you on the parent map
+    portal: bool = True     # has an entrance in the world (not only the GM command)
 
 
-# [C data] map_info + teleport_spot (spot ids in the comments). [I] where noted.
+# [C data] map_info + the teleport_spot rows its triggers lead to (inside / outside spot ids).
 DUNGEONS = {d.map_id: d for d in (
-    # 46 Dungeon_knahswahs; outside: map_info col 8-10 with y from jail_stone (spawn 2819) [I].
-    Dungeon(14, "Knahswahs Jail", 10, 1, (-682.0, 10.0, -2098.0), (-2658.0, 39.2, -570.0)),
+    Dungeon(14, "Knahswahs Jail", 10, 1, (-682.0, 10.0, -2098.0), (-2678.0, 40.0, -582.0)),  # 46 / 45
     Dungeon(15, "Swamp Eye", 20, 1, (-220.0, 40.0, 215.0), (-883.0, -6.0, -1916.0)),     # 43 / 44
     # Same entrance as 15 (the legend version); GM command only [I].
     Dungeon(16, "Swamp Eye Legend", 60, 1, (-220.0, 40.0, 215.0), (-883.0, -6.0, -1916.0), portal=False),
@@ -73,9 +68,13 @@ DUNGEONS = {d.map_id: d for d in (
     Dungeon(26, "Mechanical Dungeon", 56, 6, (-681.0, 34.0, -547.0), (384.0, 72.0, 952.0)),   # 117/116
     Dungeon(29, "The Insane In Arcadian Forest", 63, 1, (-642.0, 0.0, 37.0), (-584.0, 5.0, 106.0)),  # 120/121
     Dungeon(32, "Crazy of Sky-Summit", 61, 13, (181.0, 170.0, -140.0), (-192.0, 30.0, 144.0)),  # 126/125
-    Dungeon(33, "Flame: Fate of Collapse", 61, 13, (-246.0, -10.0, 147.0), (-208.0, -5.0, 69.0)),  # 129/130
+    Dungeon(33, "Flame: Fate of Collapse", 61, 13, (-245.0, -9.0, 126.0), (-214.0, -5.0, 85.0)),  # 127/128
     Dungeon(34, "Flame: Khalin's Rebirth", 62, 1, (290.0, 38.0, 810.0), (-1562.7, 4.1, 287.5)),  # 132/133
-    # map_info has no inside point; 505000 Pirate_island_map_to_dungeon / 505001 back.
+    # A one-player trial off Eternal Frostlund (map_info col 3 = 1).
+    Dungeon(31, "Field trials", 70, 23, (-745.0, 75.0, 31.0), (-817.0, 61.0, -330.0)),      # 123/124
+    # map_info has no inside point; 505000 Pirate_island_map_to_dungeon / 505001 back. Neither
+    # Pirate Island nor Eidolon's Horizon has an entrance trigger (only an exit and a summoning
+    # stone), so travel.py puts one on the outside point [I].
     Dungeon(100, "Pirate Island", 8, 1, (-1974.0, 0.9, -697.4), (-2268.5, 4.1, 32.8)),
 )}
 
@@ -142,22 +141,22 @@ class Instances:
                 instance.empty_timer = None
         session.map_id = map_id
         session.spawn_pos = session.hero_pos = tuple(pos)
-        session.portal_armed = False
         session.send(LOAD_MAP, PacketWriter().u64(guid).u16(map_id).f32(pos[0]).f32(pos[1]).f32(pos[2]).bytes())
         log.info("%s -> map %d%s at %s", session.peer, map_id,
                  f" instance {instance.id}" if instance else "", pos)
 
-    def enter(self, session, dungeon):
+    def enter(self, session, dungeon, pos=None):
         inst = self.instance_for(session, dungeon)
-        self.transfer(session, dungeon.map_id, dungeon.inside, inst)
+        self.transfer(session, dungeon.map_id, pos or dungeon.inside, inst)
         return inst
 
-    def leave(self, session):
+    def leave(self, session, map_id=None, pos=None):
+        """Out of the dungeon: to its outside point, or where an exit trigger leads."""
         inst = getattr(session, "instance", None)
         if inst is None:
             return False
         d = inst.dungeon
-        self.transfer(session, d.parent, d.outside)
+        self.transfer(session, map_id or d.parent, pos or d.outside)
         return True
 
     def _left(self, inst, session):
@@ -182,36 +181,6 @@ class Instances:
             self._left(inst, session)
             session.instance = None
 
-    # -- portals --------------------------------------------------------------------
-    def check_portal(self, session):
-        """Called on hero movement: walking into a dungeon's entrance (or back to its arrival
-        point from inside) moves the hero."""
-        pos = session.hero_pos
-        inst = getattr(session, "instance", None)
-        if inst is not None:
-            target = inst.dungeon.inside
-            points = [(target, None)]
-        else:
-            points = [(d.outside, d) for d in DUNGEONS.values()
-                      if d.portal and d.parent == session.map_id]
-        near = [(p, d) for p, d in points if _flat_dist(pos, p) <= PORTAL_RADIUS]
-        if not getattr(session, "portal_armed", True):
-            if all(_flat_dist(pos, p) > ARM_DISTANCE for p, _ in points):
-                session.portal_armed = True
-            return
-        if not near:
-            return
-        _, dungeon = near[0]
-        if dungeon is None:
-            self.leave(session)
-            return
-        level = session.hero_fields.get(ch.F_LEVEL, 1)
-        if level < dungeon.min_level:
-            session.portal_armed = False
-            session.party.system(f"You must be level {dungeon.min_level} to enter {dungeon.name}.")
-            return
-        self.enter(session, dungeon)
-
     def on_reset_request(self, session):
         """0x0689: reset the caller's (group's) instances that nobody is in."""
         k = self.key(session)
@@ -226,11 +195,6 @@ class Instances:
                     inst.empty_timer.cancel()
                 self.reset(inst)
         session.send(RESET_RESP, PacketWriter().u32(0).u8(1).bytes())
-
-
-def _flat_dist(a, b):
-    """Distance on the ground plane (x, z): the client's y follows the terrain."""
-    return math.hypot(a[0] - b[0], a[2] - b[2])
 
 
 def find_dungeon(text):

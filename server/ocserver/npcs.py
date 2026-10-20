@@ -138,6 +138,9 @@ class Npcs:
         npc = self.near(guid)
         if npc is None:
             return
+        if kind == proto.GOSSIP_KIND_SCRIPT and self.s.travel.gossip_script(npc, link):
+            self.s.send(0x0517, proto.build_gossip(guid, 0))
+            return
         target = menu + link if kind == proto.GOSSIP_KIND_MENU and link > 0 and menu else 0
         if target not in self.menus:
             log.info('%s gossip %#x link=%d kind=%d menu=%d not modelled; closing',

@@ -175,6 +175,7 @@ class Gameplay:
         self.caster.reset()
         self.crafting.reset()
         self.gathering.reset()
+        self.s.travel.reset()
 
     def close(self):
         self.reset()
@@ -329,6 +330,7 @@ class Gameplay:
         self.npcs.refresh()
         self.quests.refresh()
         self.gathering.refresh()
+        self.s.travel.refresh()
         self.refresh_timer = self.s.server.loop.call_later(3, self.refresh)
 
     @staticmethod
@@ -452,6 +454,8 @@ class Gameplay:
             return self.crafting.cast(entry)          # recipes: crafting.py
         if entry in GATHER_SPELLS and is_node_guid(target):
             return self.gathering.cast(entry, target)  # gather nodes: gathering.py
+        if self.s.travel.is_summon(entry):
+            return self.s.travel.cast_summon(entry, target)   # summoning stones: travel.py
         if self.book:
             return self.caster.cast(entry, target)
         if entry not in self.known or entry not in SUPPORTED:

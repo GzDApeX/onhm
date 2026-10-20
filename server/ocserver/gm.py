@@ -79,6 +79,7 @@ class GMCommands:
             self.reply('Training: .dummies places every dummy around you.', t)
             self.reply('Gathering: .node [ore|herb] places a gather node beside you.', t)
             self.reply('Travel: .tele <x> <y> <z> | .tele <npc or creature name> | .tele home', t)
+            self.reply('Portals: .travel lists the area triggers on this map; .travel <spot id or name> goes to a teleport spot.', t)
             self.reply("Dungeons: .dungeon lists them; .dungeon <id or name> enters your or your group's instance; .dungeon leave.", t)
         elif page == 'items':
             self.reply('Bag: .bag lists slots; .delete <slot> [count] removes items, saved across relog.', t)
@@ -448,6 +449,28 @@ class GMCommands:
         inst = f"  instance {self.s.instance.id}" if getattr(self.s, "instance", None) else ""
         self.reply(f"map {self.s.map_id}{inst}  x {x:.1f}  y {y:.1f}  z {z:.1f}", t)
 
+    def cmd_travel(self, args, t):
+        """.travel | .travel <teleport spot id or name> - area triggers and teleport spots"""
+        travel = self.s.travel
+        data = travel.data
+        if not args:
+            here = sorted(data.triggers.get(self.s.map_id, ()), key=lambda tr: math.dist(self.s.hero_pos, tr['pos']))
+            if not here:
+                self.reply(f'No area triggers on map {self.s.map_id}.', t)
+            for tr in here[:8]:
+                spot = data.spots.get(tr['spot']) or {}
+                dest = spot.get('name') or tr['name']
+                x, y, z = tr['pos']
+                self.reply(f"{tr['name']} at ({x:.0f}, {y:.0f}, {z:.0f}) r {tr['radius']:g}, "
+                           f"{math.dist(self.s.hero_pos, tr['pos']):.0f} m -> {dest}", t)
+            return
+        spot = data.find_spot(' '.join(args))
+        if spot is None:
+            raise ValueError('no such teleport spot')
+        if not travel.go_spot(spot):
+            raise ValueError('refused')
+        self.reply(f"Travelling to {data.spots[spot]['name']}.", t)
+
     def cmd_dungeon(self, args, t):
         """.dungeon | .dungeon <map id or name> | .dungeon leave | .dungeon entrance <id> - instances"""
         from .instances import DUNGEONS, Instances, find_dungeon
@@ -465,7 +488,7 @@ class GMCommands:
             d = find_dungeon(' '.join(args[1:]))
             if d is None:
                 raise ValueError('no such dungeon; .dungeon lists them')
-            instances.transfer(self.s, d.parent, d.outside)
+            self.s.travel.go(d.parent, d.outside)
             return
         d = find_dungeon(' '.join(args))
         if d is None:

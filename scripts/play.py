@@ -25,6 +25,11 @@ Actions (run in order; after each, frames are printed until the server goes quie
   invite:NAME       invite to a team (0x0406); accept / decline answers an invite (0x0408);
                     leave (0x040A), kick:GUID (0x040D), leader:GUID (0x040E), GUID hex
   A map change (0x004D, e.g. after 'say:.dungeon 14') is answered with 0x004E automatically.
+  walk:X:Y:Z        report the hero at X Y Z (0x0224 MoveInfo): walks into area triggers
+  bus:FROM:TO       ask a teleporter for the price from stop FROM to TO (0x022F, teleport_spot
+                    ids; FROM -1 = the hero's zone); busok:FROM:TO confirms and pays (0x0231)
+  gossip:GUID:LINK[:KIND[:MENU]]  choose a gossip option (0x0518; kind 2 = a script link)
+  summonok / summonno  answer a summon request (0x068C); stones: cast:SPELL:GUID (0 = all)
   ah                tap an auctioneer (0x0806; the server answers 0x0811 when one is in range)
   ahsell:ENTRY:START[:BUYOUT[:HOURS[:COUNT]]]  list the first bag stack of ENTRY (prices in
                     copper, HOURS 12/24/48, COUNT 0 = whole stack)
@@ -212,6 +217,15 @@ class Client:
             elif op == 0x4d:
                 r.u64()
                 note = f'map {r.u16()} at ({r.f32():.1f}, {r.f32():.1f}, {r.f32():.1f})'
+            elif op == 0x230:
+                note = 'from %d to %d costs %d' % struct.unpack('<III', body[:12])
+            elif op == 0x68b:
+                note = f'{r.str16()} summons you to map {r.u32()} ({r.f32():.1f}, {r.f32():.1f}, {r.f32():.1f})'
+            elif op == 0x68d:
+                note = f'{r.u64():#x} {r.str16()} -> {r.u64():#x} {r.str16()} code {r.u32():#x}'
+            elif op == 0x502:
+                r.u64()
+                note = 'at (%.1f, %.1f, %.1f)' % struct.unpack_from('<fff', body, 8)
             elif op == 0xa77:
                 r.u32()
                 note = r.str16() + ' added you as a friend'
@@ -404,6 +418,17 @@ class Client:
                 self.send(ap.C_BID, ap.build_bid(aid, amount))
             else:
                 self.send(ap.C_BUYOUT if kind == 'ahbuy' else ap.C_CANCEL_REQ, ap.build_id(aid))
+        elif kind == 'walk':
+            x, y, z = (float(v) for v in arg.split(':'))
+            self.send(0x224, struct.pack('<Qfff', self.hero, x, y, z) + bytes(16))
+        elif kind in ('bus', 'busok'):
+            a, _, b = arg.partition(':')
+            self.send(0x22F if kind == 'bus' else 0x231, struct.pack('<II', int(a) & 0xFFFFFFFF, int(b)))
+        elif kind == 'gossip':
+            guid, link, gkind, menu = (arg.split(':') + ['2', '0'])[:4]
+            self.send(0x518, struct.pack('<QIII', int(guid, 16), int(link), int(gkind), int(menu)))
+        elif kind in ('summonok', 'summonno'):
+            self.send(0x68C, bytes([kind == 'summonok']))
         elif kind == 'raw':
             op, _, data = arg.partition(':')
             self.send(int(op, 16), bytes.fromhex(data))

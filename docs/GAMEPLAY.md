@@ -461,18 +461,49 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   the new map). The hero ObjectCreate carries the instance id (the u64 after the map,
   LocatableObject +0x108), as does each team member state. Dungeons come from map_info (type 2,
   4 players: col 4 min level, col 5-7 inside, col 8-10 outside on parent map col 11) snapped to
-  the teleport_spot landing points (`DUNGEONS`). The client has no portal/area-trigger data or
-  packet, so entrances are server policy [I]: walking within 4 m of a dungeon's outside point
-  enters it (level-gated), walking back to the arrival point inside leaves it; a portal fires
-  only after you have been 8 m away from it. A group shares one instance per dungeon (alone,
-  you get your own); inside, every non-NPC spawn of the map appears (minus script helpers, the
+  the teleport_spot rows their triggers lead to (`DUNGEONS`; Field trials 31 is a one-player
+  trial off Frostlund). Entrances and exits are the game's own area triggers (see Travel below):
+  walking into one enters the dungeon (level-gated by map_info col 4) or leaves it. A group
+  shares one instance per dungeon (alone, you get your own); inside, every non-NPC spawn of the map appears (minus script helpers, the
   12-creature limit still applies) and kills stay dead for the whole instance; it resets 60 s
   after the last player leaves (or at once with the team window's reset, 0x0689 -> 0x068A).
   Leaving or logging out inside puts you at the entrance. GM: `.dungeon` lists, `.dungeon <id or
   name>` enters your (group's) instance, `.dungeon leave`, `.dungeon entrance <id>` stands you at
-  its entrance. **Not yet checked in the real client**: that the client loads a dungeon map from
-  0x0050 + 0x004D mid-game and comes back to the world; whether the entrance points match the
-  visible portals; dungeon creatures (scripted bosses have no AI here).
+  its entrance. Checked in the real client: loading a dungeon map mid-game and coming back.
+  **Not yet checked in the real client**: walking into the visible portals (travel.py);
+  dungeon creatures (scripted bosses have no AI here).
+- Travel (`server/ocserver/travel.py`, data `data/catalog/travel.json` from
+  `game_data.build_travel`, tests `test_travel.py`; every address in the module docstring):
+  * Area triggers [C data]: staticobject_proto type 102 objects are invisible triggers; their
+    spawns (staticobject_spawns col 15 = radius) sit on the scene's portals. 51 of them move the
+    hero (to main city / to highforest, Under Realm <-> Frostlund, moor <-> temple, every dungeon
+    entrance and exit, the Palace well, Caligula's king, Eidolon's scenes, the Amusement Park);
+    the rest are quest/race/script triggers. Their scripts (proto col 8 -> the APK `scripts`
+    table, graphml files) are not shipped, so `TRIGGER_SPOTS` pairs each with the teleport_spot
+    of the same name / map pair [I]. The client never reports them (SendActiveTrigger has no
+    callers), so the server fires one when the hero steps inside its radius (and within 10 m
+    vertically); arriving, logging in or teleporting inside one does not fire it. A spot on a
+    dungeon map enters its instance, one on the dungeon's own map moves you inside it, others
+    leave it. Eidolon's Horizon and Pirate Island have no entrance trigger (only an exit and a
+    stone): a 4 m one on their outside point stands in [I].
+  * Teleporters [C]: creatures with flag 0x2000000 (56 "X Teleporter" templates, 55 spawned)
+    open the area map in teleport mode; each zone's stop is the teleport_spot with col 7 = 0 inside it. Tapping a
+    zone sends 0x022F (stop of your zone, stop of the zone), the server answers 0x0230 (from, to,
+    copper) and the client asks "Are you sure you want to go to %s? It will cost you %s."; yes
+    sends 0x0231 and the server charges and moves you (same map: 0x0502; other map: 0x0050 +
+    0x004D). Price: the cheapest t_bus_route path, legs summed (col 3) [I]; free while the bag
+    holds the col 4 item 7559 One-Month Teleport Pass [I]. A teleporter must stand within 15 m.
+  * Gossip teleports: only the Orc Teleporter 1879 (West Land) uses gossip script links
+    (0x0518 kind 2): Tear Coast / Swamp of Wyrms / Great Desert go to spots 4 / 5 / 21 [I].
+  * Summoning stones [C]: 12 type-105 "callstone" objects beside dungeon entrances (jail_stone,
+    swamp_stone, ...; server-spawned static objects, guid 0x12 << 32 | 0x400000 + spawn id).
+    Tapping one opens DlgSummon with the team; summoning casts the stone's spell (proto col 12,
+    effect 37 "Summon Team Member", col 11 the lowest level) at a member or 0 for all. Each member
+    gets 0x068B "<name> summons you to <zone>." and answers 0x068C; 0x068D tells the caster (code
+    0 answered, 0xa003 refused, 0xa017 level too low). Accepting puts you beside the stone.
+  * GM: `.travel` lists the triggers on your map, `.travel <spot id or name>` goes to a spot.
+    Headless: `play.py ... walk:X:Y:Z`, `bus:FROM:TO`, `busok:FROM:TO`, `summonok`/`summonno`,
+    `gossip:GUID:LINK`.
 - Mail (`server/ocserver/mail.py`, wire in `protocol/mail.py`, tests `test_mail.py`): letters
   between characters, online or offline, saved in `character_mail` (schema v9). All requests are
   C2S 0x050E and all replies S2C 0x050F with a sub-op first (MailSystem::HandleMailPacket

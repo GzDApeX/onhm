@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from . import (auction, gm, groups, hero_stats, instances, loot, mail, menu_replies, npcs, progression,
-               quests, server_tables, social, talents)
+               quests, server_tables, social, talents, travel)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -65,7 +65,7 @@ class WorldSession:
         self.social = social.Social(self)
         self.party = groups.Party(self)
         self.instance = None                       # instances.Instance while in a dungeon
-        self.portal_armed = True
+        self.travel = travel.Travel(self)          # area triggers, teleporters, summoning stones
         self.gameplay = None
         if self.cfg.gameplay_enabled and getattr(server, 'gameplay_data', None):
             from .gameplay import Gameplay
@@ -114,6 +114,7 @@ class WorldSession:
         self.handlers.update(auction.handlers(self))
         self.handlers.update(groups.handlers(self))
         self.handlers.update(instances.handlers(self))
+        self.handlers.update(travel.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -294,7 +295,6 @@ class WorldSession:
         self.leave_world()       # a select while in the world saves the previous hero first
         self.selected_guid = guid
         self.selected_row = row
-        self.portal_armed = False       # may log in standing on a dungeon entrance
         # New characters are stored with map_id 0, which is not a map_info.tbl row; use the
         # configured spawn (a graveyard point read from tables/map_graveyard.tbl).
         saved = (row["x"], row["y"], row["z"])
@@ -377,6 +377,7 @@ class WorldSession:
                     prefix=self.item_prefix(item)))
             self.world_ready = True
         if self.world_ready:
+            self.travel.arrived()   # standing in a trigger on arrival does not fire it
             self.social.enter()     # 0x0522 friends list after the hero exists (needs Hero)
             groups.Groups.of(self.server).entered(self)     # party frames (0x0410)
         self.send(0x0056, world.build_first_push_to_world(1))
@@ -440,8 +441,7 @@ class WorldSession:
         pos = (r.f32(), r.f32(), r.f32())
         if self.selected_guid is not None and guid == character.wire_guid(self.selected_guid) and all(math.isfinite(v) for v in pos):
             self.hero_pos = pos
-            if self.world_ready:
-                instances.Instances.of(self.server).check_portal(self)
+            self.travel.moved()
 
     # -- hero stats ---------------------------------------------------------
     def _hero_stats(self, level: int | None = None) -> dict:

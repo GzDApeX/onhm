@@ -382,6 +382,88 @@ def build_gather(zone_object, ios, object_loot):
     return dict(kinds=kinds, zones=zones_out, points=points)
 
 
+# Area triggers (staticobject_proto type 102) that move the hero, and the teleport_spot each one
+# sends you to. [I data] pairing: a trigger is named after its destination spot ("caligula_
+# skygarden_to_king" -> spot 65 of that name) or forms a map/dungeon pair with it
+# ("knahswahs_map_to_dungeon" -> 46 Dungeon_knahswahs), and every destination lies outside the
+# radius of the trigger that leads back. The original scripts (APK `scripts` table, col 1 the
+# graphml file named by proto col 8) are not shipped, so this table stands in for them.
+TRIGGER_SPOTS = {
+    181: 35, 180: 36,                   # to main city (map 1 -> 13) / to highforest (13 -> 1)
+    206: 43, 205: 44,                   # Swamp Eye: map -> dungeon 15, dungeon -> map 1
+    209: 46, 208: 45,                   # Knahswahs Jail 14
+    220: 48, 219: 49,                   # Eristar Temple 17
+    284: 53, 285: 54,                   # Sailen: The Lower City 18
+    307: 60, 306: 61,                   # Sailen: The Palace 19
+    309: 63, 308: 62,                   # the Palace's well path <-> well (inside 19)
+    332: 65, 331: 64,                   # Caligula Skygarden: to / leave the king (map 20)
+    336: 74, 337: 72, 338: 75,          # Eidolon's Horizon 22: scene 2 -> scene 1 right/left, -> boss 3
+    364: 71, 365: 73,                   # Eidolon's Horizon: scene 2 back left/right -> scene 2 start
+    350: 77,                            # Eidolon's Horizon -> map 4
+    406: 99, 407: 100,                  # Under Realm (6) <-> Eternal Frostlund (23)
+    414: 101, 415: 102,                 # Frostlund: moor <-> temple
+    435: 114, 434: 115, 439: 115,       # Mechanical Pyramid 25 (in, out, out after the boss)
+    437: 117, 436: 116, 444: 118, 445: 116,   # Mechanical Dungeon 26 (in, out, to the boss, boss out)
+    465: 120, 477: 121,                 # The Insane In Arcadian Forest 29
+    498: 123, 499: 124,                 # Field trials 31 (from / to Frostlund 23)
+    522: 126, 523: 125,                 # Crazy of Sky-Summit 32 (from / to map 13)
+    524: 127, 525: 128,                 # Flame: Fate of Collapse 33
+    543: 132, 544: 133, 559: 133,       # Flame: Khalin's Rebirth 34 (in, out, boss out)
+    541: 122, 545: 131,                 # Amusement Park 30 (from / to High Forest)
+    500347: 505001,                     # Pirate Island 100 -> map 1
+}
+TRIGGER_TYPE, STONE_TYPE = 102, 105     # [C] Hero::StartInteractive: type 105 (0x69) opens DlgSummon
+SUMMON_EFFECT = 37                      # spell_effect col 7 "Summon Team Member"
+MAP_IDS = frozenset(range(1, 37)) | {100}   # protocol/world.MAP_IDS
+
+
+def build_travel(ios, scripts=None):
+    """travel.json (travel.py): teleport spots, the bus network, area triggers and summoning stones.
+
+    [C data] teleport_spot: col1 name, col2 map, col3..5 x/y/z, col6 facing, col7 1 = not a bus
+    stop. DlgAreaMap::Init @0x1001b5db4 maps every zone to the spot with col 7 == 0 inside it;
+    that is the "bus" stop the area map offers when a teleporter NPC (creature flag 0x2000000)
+    is tapped (Hero::StartInteractive -> DlgAreaMap::ShowMapTeleport()). t_bus_route: col1/col2
+    two stops, col3 the price in copper [I: per leg, summed over the cheapest path], col4 item
+    7559 "One-Month Teleport Pass" ("All teleports within 30 days are paid" [I: free with it]).
+    staticobject_spawns: col1 proto, col2 map, col3..5 x/y/z, col7 facing, col15 trigger radius
+    [I data: 1.5..300 on triggers, 0 on decor]. staticobject_proto: col1 type, col3 display,
+    col8 script id (the APK's `scripts` table names it), col12 the spell a stone casts, col17 its
+    range in cm. A stone's spell (its first effect: spell_new col 33) is effect 37 "Summon Team
+    Member", whose col 11 is the lowest level that can be summoned [I data: Swamp Eye 20,
+    Knahswahs Jail 10, Pirate Island 8, matching map_info col 4]."""
+    spots = {}
+    for r in ios('teleport_spot'):
+        if r['2'] in MAP_IDS and r['1']:
+            spots[str(r['id'])] = dict(name=r['1'], map=r['2'], pos=[round(r[k], 3) for k in '345'],
+                                       facing=round(r['6'], 4), bus=r['7'] == 0)
+    routes = [[r['1'], r['2'], r['3']] for r in ios('t_bus_route')
+              if str(r['1']) in spots and str(r['2']) in spots]
+    passes = sorted({r['4'] for r in ios('t_bus_route') if r['4']})
+    protos = {r['id']: r for r in ios('staticobject_proto')}
+    names = {r['id']: r['1'] for r in ios('String_StaticObject_en')}
+    summon = {r['id']: r['11'] for r in ios('spell_effect') if r['7'] == SUMMON_EFFECT}
+    effects = {r['id']: summon[r['33']] for r in ios('spell_new') if r['33'] in summon}
+    levels = {r['id']: r['4'] for r in ios('map_info')}
+    triggers, stones = [], []
+    for r in ios('staticobject_spawns'):
+        p = protos.get(r['1'])
+        if p is None or r['2'] not in MAP_IDS:
+            continue
+        pos = [round(r[k], 3) for k in '345']
+        if p['1'] == TRIGGER_TYPE and r['1'] in TRIGGER_SPOTS and r['15'] > 0:
+            spot = TRIGGER_SPOTS[r['1']]
+            triggers.append(dict(id=r['id'], proto=r['1'], name=names.get(p['4'], ''), map=r['2'], pos=pos,
+                                 radius=round(r['15'], 3), spot=spot,
+                                 script=(scripts or {}).get(p['8'], '')))
+        elif p['1'] == STONE_TYPE and p['12'] in effects:
+            stones.append(dict(id=r['id'], proto=r['1'], name=names.get(p['4'], ''), map=r['2'], pos=pos,
+                               facing=round(r['7'], 4), display=p['3'], spell=p['12'],
+                               range_cm=p['17'], level=effects[p['12']]))
+    return dict(spots=spots, routes=routes, pass_items=passes, triggers=triggers, stones=stones,
+                dungeon_levels={str(k): v for k, v in levels.items() if v})
+
+
 def write_json(out, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.tmp')
@@ -401,6 +483,16 @@ def main():
     write_json(out, data)
     write_json(out.with_name('npcs.json'), build_npc_data(args.assets))
     write_json(out.with_name('quests.json'), build_quest_data(args.assets))
+    def ios(name):
+        return parse_ftable(read_gbmp_zip_entry(Path(args.assets) / 'tables.bin', 'tables/' + name + '.tbl'))[1]
+    scripts = {}
+    if args.apk_tables:
+        scripts = {r['id']: r['1'] for r in parse_ftable(read_gbmp_zip_entry(
+            Path(args.apk_tables), 'tables/scripts.tbl'))[1]}
+    travel = build_travel(ios, scripts)
+    write_json(out.with_name('travel.json'), travel)
+    print(f"Travel: {len(travel['spots'])} teleport spots, {len(travel['triggers'])} area triggers, "
+          f"{len(travel['stones'])} summoning stones")
     if args.apk_tables:
         tables = build_server_tables(args.apk_tables, args.assets)
         write_json(out.with_name('server_tables.json'), tables)

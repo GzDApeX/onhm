@@ -337,30 +337,37 @@ class InstanceTests(World):
         self.a.chat(".dungeon 14")
         self.assertNotEqual((await self.enter_map(self.a, 14))[1], inst_a)
 
-    async def test_portal_enters_and_level_gate(self):
+    async def test_trigger_enters_and_level_gate(self):
+        # Knahswahs Jail: the real map_to_dungeon trigger (spawn 2820, radius 6) and its exit.
         s = self.session(self.a)
         jail = instances.DUNGEONS[14]
-        reg = instances.Instances.of(self.server)
-        s.map_id, s.hero_pos, s.portal_armed = 1, jail.outside, True
-        reg.check_portal(s)                                          # level 1 < 10
+        travel = s.travel
+        door = next(tr for tr in travel.data.triggers[1] if tr['id'] == 2820)
+        away = (door['pos'][0] + 30, door['pos'][1], door['pos'][2])
+        s.map_id, s.hero_pos = 1, away
+        travel.arrived()
+        s.hero_pos = tuple(door['pos'])
+        travel.moved()                                               # level 1 < 10
         self.assertEqual(chat_line(await self.a.until(0x421))[5],
                          "You must be level 10 to enter Knahswahs Jail.")
         s.hero_fields[3] = 10
-        reg.check_portal(s)                                          # disarmed until away
+        travel.moved()                                               # still inside: no refire
         self.assertIsNone(s.instance)
-        s.hero_pos = (jail.outside[0] + 20, jail.outside[1], jail.outside[2])
-        reg.check_portal(s)
-        s.hero_pos = jail.outside
-        reg.check_portal(s)
+        s.hero_pos = away
+        travel.moved()
+        s.hero_pos = tuple(door['pos'])
+        travel.moved()
         self.assertEqual((await self.enter_map(self.a, 14))[0], 14)
-        # Arriving on the exit point does not leave; walking away and back does.
-        reg.check_portal(s)
+        self.assertEqual(s.instance.dungeon, jail)
+        # Arriving does not fire the exit; walking into the exit trigger (2821) leaves to spot 45.
+        exit_ = next(tr for tr in travel.data.triggers[14] if tr['id'] == 2821)
+        travel.moved()
         self.assertIsNotNone(s.instance)
-        s.hero_pos = (jail.inside[0] + 20, jail.inside[1], jail.inside[2])
-        reg.check_portal(s)
-        s.hero_pos = jail.inside
-        reg.check_portal(s)
-        self.assertEqual((await self.enter_map(self.a, 1))[0], 1)
+        s.hero_pos = tuple(exit_['pos'])
+        travel.moved()
+        map_id, inst_id, pos = await self.enter_map(self.a, 1)
+        self.assertEqual((map_id, inst_id, [round(v) for v in pos]), (1, 0, [-2678, 40, -582]))
+        self.assertIsNone(s.instance)
 
     async def test_reset_request(self):
         self.a.chat(".dungeon 14")
