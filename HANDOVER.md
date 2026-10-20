@@ -2,7 +2,12 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, travel merged (area triggers into/out of every dungeon and between maps,
+Last update: 2026-10-20, testing_v0.4 built and running in PlayCover (`../ipas/testing_v0.4.ipa`:
+v0.3 + the APK icon kit `../apk-2.5.1-patch/icons-gbmp/` + `re/tools/patch_asset_manifest.py`, which
+writes the new manifest's SHA-256 into the client (it rejects any other manifest) and puts the
+loading-screen texts into English; pack local headers must say GBMP). First launch copies about 2.9 GB to
+the container's Application Support/ONHMAssetSets/<manifest sha> (the old v0.3 set is still there).
+Admin site: item catalog with the restored icons, guide rewritten. Icons in game not checked yet; before that travel merged (area triggers into/out of every dungeon and between maps,
 teleporter NPCs with the area-map "bus" prices, summoning stones; checked headless, not yet in the
 client); before that quest marks fixed (purple only on daily/repeatable quests) and class/race-only
 quests limited to their class/race (docs/GAMEPLAY.md "Quests"; not yet checked in the client); before that Android client built (`../ipas/onhm-android-v0.1.apk`, docs/ANDROID.md;
