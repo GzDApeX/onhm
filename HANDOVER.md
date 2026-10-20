@@ -2,7 +2,9 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, APK 2.5.1 third pass merged (docs only: docs/APK_2.5.1.md "Third pass";
+Last update: 2026-10-20, APK icon patch kit merged (docs/APK_2.5.1.md "Blank icons on iOS":
+157 item/spell icons blank on iOS restored from the APK; built in ../apk-2.5.1-patch/icons/, not
+installed yet); before that 2026-10-20, APK 2.5.1 third pass merged (docs only: docs/APK_2.5.1.md "Third pass";
 the 2.5.1 client speaks our exact protocol, its other assets are not better than iOS); before that
 APK server tables merged (real loot tables, start kits for new
 characters, creature patrol routes, quest phasing; checked headless; APK loot also checked in the real client 2026-10-20);
@@ -14,6 +16,13 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**APK icon patch (merged 2026-10-20, `scripts/apk_icon_patch.py`):** 131 items (VIP pets/cards,
+zongzi, certificates, O&C knowledge cards, festival gift bags; ids 516xxx) and 26 spells (VIP
+mounts, fashion, zongzi buffs) have no icon on iOS; vendors, quests 500002-500012 and the APK loot
+tables hand them out. The kit in `../apk-2.5.1-patch/icons/` (tables.bin, icons.bin,
+ONHMAssetManifest.json) fills them from the APK. **Not installed or checked in the client yet**
+(main session). Also: the APK's 512x512 terrain masks are rejected by iOS LoadMSK (128x128 only);
+UI swf files on iOS are a superset of the APK's.
 **APK 2.5.1 dive (merged 2026-10-20, docs only, docs/APK_2.5.1.md "Third pass", scripts
 `apk_compare.py` and `apk_opcodes.py`):** libgame.so is the original 2014 CN UC build and its
 packet tables match `protocol/opcodes.py` (299 S2C handlers, 161 C2S senders; only the iOS
