@@ -72,7 +72,8 @@ Short answer: **2.5.1 is not newer than our iOS client in anything that matters.
 (`libgame.so`) is the original 2014 Chinese UC/9game build (hdyzx.cn web API, UC SDK login, file
 dates up to 2014-05) and its data tables are a 2026 community snapshot that is a subset of ours.
 The only things worth taking are the server-side tables (done, see above), the spell-tome prices,
-higher-resolution terrain masks, and confirmation that the protocol and the navmesh are the same.
+the icons of 157 items/spells that are blank on iOS (patch kit below), and the confirmation that
+the protocol and the navmesh are the same.
 
 Tools: `scripts/apk_compare.py` (pack/entry/table diffs; reads GBMP/FBMP zips, deflate and LZMA)
 and `scripts/apk_opcodes.py` (decodes libgame.so's packet tables). Full extract (3.2 GB) in
@@ -91,13 +92,13 @@ Run `python3 -I scripts/apk_compare.py packs <apk ocdata> <iOS ONHMAssets>` for 
 | `sounds/sound.bin` (one 483 MB pack) vs iOS `sounds/*.bin` (61 packs) | identical: same 3,904 wav/mpc files, same CRCs | no |
 | `model_phy.bin` | identical, plus 3 tiny 40-byte `.phy` iOS lacks | no |
 | `res/model.bin` | same models; APK `.bdae` hold only `little_endian_not_quantized.bdae`, iOS ones add a `_64` variant for arm64. The extra 2,463 `.phy` are copies of model_phy.bin | **no** (32-bit only, would break arm64) |
-| `res/res.bin` | APK = ETC1 textures only (`format.ini` = `etc`); iOS = universal pack (PVRTC in `texture/`, plus `_etc`, `_atc`, `_dds` copies). All 8,268 APK textures equal the iOS `texture_etc/` ones; 51 were replaced by the repacker with uncompressed RGBA upscales (`res.bin.bak` has the originals: chests, mechanical dungeon props, leaves, water) | no (51 upscales at most) |
+| `res/res.bin` | APK = ETC1 textures only (`format.ini` = `etc`); iOS = universal pack (PVRTC in `texture/`, plus `_etc`, `_atc`, `_dds` copies). All 8,268 APK textures equal the iOS `texture_etc/` ones; 51 were re-encoded by the repacker as uncompressed (header format 277/274 instead of ETC1 310; `res.bin.bak` has the originals: chests, mechanical dungeon props, leaves, water), mostly at the iOS size; about 6 are 512 where iOS has 256 | no |
 | `res/effects_max_fx.bin` | same effects; APK bdae again 32-bit only | no |
-| `icons.bin` | iOS icons are 100x100, APK 50x50. 383 APK-only icons (`*_lotto` lottery frames, pet/gem lotto, festival gift bags, `vip_#`), **none referenced by our iOS tables**; 41 iOS-only (lv75 gems, eggs, lava coffers, dragon knight) | only if we add the lotto/gift items |
-| `UI.bin` (IGM.swf, LGM.swf, store.swf) | APK IGM.swf 442 KB (2014-05), iOS 500 KB (rebuilt 2026-10 with ONHM buttons, Discord/QQ, personal loot art) | no, iOS is newer |
+| `icons.bin` | iOS icons are 100x100, APK 50x50. 383 APK-only icons (`*_lotto` lottery frames, pet/gem lotto, festival gift bags, `vip_#`); 41 iOS-only (lv75 gems, eggs, lava coffers, dragon knight). **87 of the APK-only icons belong to items and spells whose icon is blank on iOS**, see "Blank icons" below | **yes**, patch kit below |
+| `UI.bin` (IGM.swf, LGM.swf, store.swf) | APK IGM.swf 442 KB (2014-05), iOS 500 KB (rebuilt 2026-10). `scripts/swf_names.py` (exports, frame labels, instance and text-field names): iOS IGM has 119 names the APK lacks (graphics settings page, FPS/view range, DPS meter, reroll, Boss Drop List, World Boss Boost) and the APK only 10 older atlas exports and "Wi-Fi Only"; LGM differs by the login fields and Discord/QQ/KOOK buttons; store.swf identical | no, iOS is newer |
 | `string.bin` | iOS is a superset (3,518 vs 3,423 UI keys; 0 APK-only). APK has no ar/tr | no |
 | `init.bin` | shaders and splash screens only (repacker splash art, KR rating table) | no |
-| `world_split/*` | same 37 maps, same entry lists, **navmesh tiles identical** on every map. Differences: terrain blend masks `.msk` and shadow maps `.shw` are **512x512 on Android vs 128x128 on iOS** (raw 8-bit, 256 KB vs 16 KB per tile); 3 `city/items/*.itm` tiles place more props (0x27/0x14/0x22 vs 0x25/0x0f/0x0a objects) | **maybe**: sharper terrain blending and shadows, if the iOS loader takes 512x512 (test one map, e.g. land1) |
+| `world_split/*` | same 37 maps, same entry lists, **navmesh tiles identical** on every map. Differences: terrain blend masks `.msk` and shadow maps `.shw` are **512x512 on Android vs 128x128 on iOS** (raw 8-bit, 256 KB vs 16 KB per tile); 3 `city/items/*.itm` tiles place more props (0x27/0x14/0x22 vs 0x25/0x0f/0x0a objects) | **no** without a binary patch: iOS `STerrainTile::LoadMSK()` @0x1000a57a4 only accepts 0x4000-byte (128x128) .msk files (the 256/512 branches are still there but gated) and skips anything else |
 
 `python3 -I scripts/apk_compare.py worlds <apk world_split> <iOS world_split>` gives the per-map
 counts. The pathing work (navmesh extracted from iOS packs) needs no change.
@@ -126,6 +127,29 @@ vendor items -59, quests -3, and the matching String_* rows. What 2.5.1 has that
 - The `[U]` entries in docs/GAMEPLAY.md are packet fields; the APK data does not touch them, and
   the APK code reads the same packets with the same readers (no extra log strings naming them).
 
+### Blank icons on iOS: patch kit (2026-10-20)
+131 itemdisplayinfo rows (col 5) and 26 spell_new rows (col 10) have an **empty icon name on
+iOS**, while the APK names one that only the APK's icons.bin has. They are the China event and
+VIP items, all with ids 516xxx: VIP pets (Cool Kevin, UCsquirrel, Tinfrog, Mamegoma, Kylinbaby,
+Whitebearbaby), VIP day/week/month cards, Dragon Boat festival zongzi and its ingredients, Duanwu
+EXP box, summer speed/wisdom certificates, the horse whip/halter/saddle set, 34 "O&C knowledge
+card"s, mid-autumn mooncakes and gift bags, Halloween and Christmas gift items; spells: VIP mounts
+(Big Frog, Panda, Fire Kylin), Beast Nian, Brown Bear Spirit, Halloween Broom, zongzi buffs,
+summer certificates, fashion outfits. They are reachable: 10 iOS vendor rows sell them, 11 quests
+(500002-500012) reward them, 10 recipes make them and 80 rows of the APK `loot_feature_items`
+(which the server now uses) can drop them.
+
+`python3 -I scripts/apk_icon_patch.py <apk ocdata> <iOS ONHMAssets> <out>` builds patched copies
+outside the bundle (built: `../apk-2.5.1-patch/icons/`): `tables.bin` with the 157 icon names
+filled in (appended to each table's string pool; strings are u32 offset + u16 length, no NUL),
+`icons.bin` with the 87 icons added under `ui/icons/item|spell/` (lower-cased, like every iOS
+icon; the client lower-cases lookups, e.g. 237 iOS rows name `icon_junk_Hardalligator.png`) and
+upscaled 50 -> 100 px with `sips`, and `ONHMAssetManifest.json` with the two files' new sizes and
+sha256. Every other entry is byte-identical (CRC-checked), and both tables parse. **Not yet
+installed or checked in the client** (installing is the main session's job): replace
+`ONHMAssets/tables.bin`, `ONHMAssets/icons.bin` and `ONHMAssetManifest.json`, then look at e.g.
+`.spawn 516873` (zongzi) in the bag.
+
 ### Code: libgame.so vs the iOS binary
 - **Same protocol.** `python3 -I scripts/apk_opcodes.py <libgame.so>` decodes
   `CGameSession::InitPacketHandlerTable` (0x56aa48): 299 S2C handlers, every one at the same
@@ -146,6 +170,11 @@ vendor items -59, quests -3, and the matching String_* rows. What 2.5.1 has that
   GetLobbyInfo, GetConsumedInfo, GetWorldsInfo, UnlockCharacterSlot, TransferCoins, UCGetServerInfo
   (beta/gold server), against `iphone_subscription_player.php` (`res/raw/data.txt`:
   live.hdyzx.cn / web.dev.hdyzx.cp.9game.cn). Same path our server answers.
+- Features iOS lacks: none. The dialog classes are the same 169 on both sides except
+  `DlgStoreCover` (APK) / `DlgPersonalLoot` (iOS). The 24 classes with no name at all in the iOS
+  binary (`CWebShopFacade`, `LottoItemInfoSub`, `LootEleItem`, `QuestItemGroup`, `GladiatorInfo`,
+  `MountDef`, ...) are UI helpers of dialogs both clients have (inlined on iOS), plus Android/UC
+  glue and `CCheatParser`.
 - Strings about the original server: none new beyond the above. The `scripts` table's
   `.graphml` AI files are not in the APK in any form.
 
@@ -156,8 +185,7 @@ vendor items -59, quests -3, and the matching String_* rows. What 2.5.1 has that
 2. **Spell-tome prices**: if tomes are sold anywhere, take items col 8/9 for 6800-7123 from the APK
    (server-side price override; the iOS client shows its own col 8, so this needs a client table
    patch or a server-side check that the client accepts).
-3. **Try the 512x512 terrain masks on iOS**: rebuild one map's `effective_mobile_layer.bin` with the
-   APK's `.msk`/`.shw` for land1 and check it in PlayCover. Pure visual gain if the loader accepts it.
-4. Optional: the 51 upscaled textures from res.bin (uncompressed RGBA, would need conversion to
-   the iOS PVRTC entries) and the lotto/gift icons, only if those items get added.
+3. **Install the blank-icon patch** (below): a client asset change only, built and checked.
+4. Not worth it: 512x512 terrain masks (needs a patch of the 0x4000 size checks in
+   `STerrainTile::LoadMSK()` @0x1000a57a4 and more texture memory), the 51 re-encoded textures.
 Nothing else in the APK (sounds, models, UI, strings, navmesh) improves on the iOS assets.
