@@ -74,6 +74,25 @@ def rezip(src, dst, replace, add):
             zi = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_STORED
             z.writestr(zi, data)
+    restamp(src, dst)
+
+
+def restamp(src, dst):
+    """The client's packs carry "GBMP" instead of "PK\\3\\4" on every local file header and the
+    client refuses a pack without it ("资源准备失败", resource preparation failed, seen in
+    testing_v0.4). zipfile writes PK, so copy the source's magic onto each local header."""
+    with open(src, 'rb') as f:
+        magic = f.read(4)
+    if magic == b'PK\x03\x04':
+        return
+    with zipfile.ZipFile(dst) as z:
+        offsets = [i.header_offset for i in z.infolist()]
+    with open(dst, 'r+b') as f:
+        for off in offsets:
+            f.seek(off)
+            assert f.read(4) == b'PK\x03\x04', off
+            f.seek(off)
+            f.write(magic)
 
 
 def upscale(png, tmp):

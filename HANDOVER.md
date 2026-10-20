@@ -2,7 +2,8 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, Android client built (`../ipas/onhm-android-v0.1.apk`, docs/ANDROID.md;
+Last update: 2026-10-20, quest marks fixed (purple only on daily/repeatable quests) and class/race-only
+quests limited to their class/race (docs/GAMEPLAY.md "Quests"; not yet checked in the client); before that Android client built (`../ipas/onhm-android-v0.1.apk`, docs/ANDROID.md;
 not yet run on a device); before that gathering moved onto the real Ore_Point spawns with APK zone pools and node
 loot; before that APK prefixes/rare spawns/spell groups merged (random item prefixes with
 schema v11 `items.prefix`, zone_creature rare spawn chances, talent modifiers over all four

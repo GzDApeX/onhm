@@ -80,7 +80,7 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual((rewards[0][0], choices[0][0]), (1, 5))     # [C] slot groups
         body = quest.build_quest_details(GIVER, 6, quest.STATUS_AVAILABLE, (166, 168, 167), 240,
                                          rewards, choices)
-        expected = (struct.pack('<QIIII', GIVER, 6, 0, 0, 4) + struct.pack('<3I', 166, 168, 167)
+        expected = (struct.pack('<QIIII', GIVER, 6, 0, 0, 5) + struct.pack('<3I', 166, 168, 167)
                     + bytes(4 * 24) + struct.pack('<iI', 240, 1) + build_merchandise_item(1, BREAD, raw, 1)
                     + struct.pack('<I', 1) + build_merchandise_item(5, BREAD, raw, 2) + bytes(8))
         self.assertEqual(body, expected)
@@ -319,7 +319,7 @@ class QuestFlowTests(unittest.IsolatedAsyncioTestCase):
         game.quests.quests[9]['prev'] = 0                             # two offers -> a list
         await self.spawn_giver()
         self.send(0x442, struct.pack('<QI', GIVER, 0))
-        self.assertEqual(await self.expect(0x453), quest.build_quest_list([(4, 6, 2, 166), (4, 9, 2, 200)]))
+        self.assertEqual(await self.expect(0x453), quest.build_quest_list([(5, 6, 2, 166), (5, 9, 2, 200)]))
         self.send(0x442, struct.pack('<QI', GIVER, 9))               # picked from the list
         self.assertEqual(struct.unpack_from('<QII', await self.expect(0x455), 0)[1], 9)
         self.send(0x446, struct.pack('<QI', GIVER, 6))
@@ -385,7 +385,7 @@ class CraftingChainTests(QuestFlowTests):
         mastoo, lonlken, wakye = GIVER, GIVER + 1, GIVER + 2
         hero = self.guid & 0xffffffff
         await self.spawn_giver()
-        self.assertEqual((await self.status(mastoo), await self.status(lonlken)), (4, 0))
+        self.assertEqual((await self.status(mastoo), await self.status(lonlken)), (quest.STATUS_AVAILABLE, 0))
         self.send(0x446, struct.pack('<QI', mastoo, 682))
         log = quest.build_quest_log(7593, 168, 169, False, [('collect', GRENADINE, 0, 2, 173),
                                     ('collect', FUR, 0, 2, 174), ('collect', BRONZE, 0, 2, 175)],
@@ -418,7 +418,7 @@ class CraftingChainTests(QuestFlowTests):
         # Carrying the smith's letter, Lonlken offers "A Letter to Lonlken"; it is done at once.
         self.assertEqual(await self.status(lonlken), quest.STATUS_AVAILABLE)
         self.send(0x442, struct.pack('<QI', lonlken, 0))
-        self.assertEqual(struct.unpack_from('<QIIII', await self.expect(0x455)), (lonlken, 685, 0, 0, 4))
+        self.assertEqual(struct.unpack_from('<QIIII', await self.expect(0x455)), (lonlken, 685, 0, 0, quest.STATUS_AVAILABLE))
         self.send(0x446, struct.pack('<QI', lonlken, 685))
         self.assertEqual(struct.unpack_from('<II', await self.expect(0x456)), (685, 0))
         await self.frames()
@@ -459,6 +459,38 @@ class CraftingChainTests(QuestFlowTests):
         self.assertEqual(self.session.hero_fields[68], 23)
         self.assertEqual(self.session.hero_fields[77], 20)
 
+
+
+class QuestMarkTests(QuestFlowTests):
+    """Head marks by quest kind and class/race-only quests (quests.tbl cols 7, 8, 14)."""
+    test_offer_accept_kill_turn_in = None
+    test_low_level_list_and_relog_restores_log = None
+    offered = {}
+
+    async def offer(self, **quests):
+        self.offered = {int(q[1:]): extra for q, extra in quests.items()}
+        q = self.game.quests
+        q.quests = {k: dict(quest_row(k, kills=[[WOLF, 1]]), **extra) for k, extra in self.offered.items()}
+        q.starters = q.finishers = {EDGAR: list(self.offered)}
+        await self.spawn_giver()
+        return await self.status()
+
+    async def test_daily_quests_get_the_purple_mark(self):
+        self.assertEqual(await self.offer(q20=dict(flags=2)), quest.STATUS_AVAILABLE_SPECIAL)
+
+    async def test_ordinary_quests_get_the_normal_mark(self):
+        self.assertEqual(await self.offer(q20=dict(flags=8)), quest.STATUS_AVAILABLE)
+
+    async def test_other_class_quests_are_not_offered(self):
+        self.assertEqual(self.session.selected_row['class'], 1)              # Warrior
+        self.assertEqual(await self.offer(q21=dict(classes=4)), quest.STATUS_NONE)      # Mage only
+
+    async def test_own_class_and_race_quests_are_offered(self):
+        self.assertEqual(self.session.selected_row['race'], 0)
+        self.assertEqual(await self.offer(q22=dict(classes=2 | 16, races=3)), quest.STATUS_AVAILABLE)
+
+    async def test_other_race_quests_are_not_offered(self):
+        self.assertEqual(await self.offer(q23=dict(races=12)), quest.STATUS_NONE)
 
 if __name__ == '__main__':
     unittest.main()

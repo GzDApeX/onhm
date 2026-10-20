@@ -21,8 +21,15 @@ from .packet import PacketReader, PacketWriter
 STATUS_NONE = 0
 STATUS_LOW_LEVEL = 1
 STATUS_INCOMPLETE = 3
-STATUS_AVAILABLE = 4
-STATUS_COMPLETE = 6
+# [C] Creature::GetHeadIconName @0x100104148: 4 ui_head_questavailable_special (the purple mark),
+# 5 ui_head_questavailable, 6 ui_head_questfinished_special, 7 ui_head_questfinished. The special
+# marks are for daily/repeatable quests (quests.tbl col 14 flags 2/4) [I].
+STATUS_AVAILABLE_SPECIAL = 4
+STATUS_AVAILABLE = 5
+STATUS_COMPLETE_SPECIAL = 6
+STATUS_COMPLETE = 7
+ACCEPT_STATUSES = (STATUS_AVAILABLE_SPECIAL, STATUS_AVAILABLE)
+COMPLETE_STATUSES = (STATUS_COMPLETE_SPECIAL, STATUS_COMPLETE)
 
 GOAL_KILL, GOAL_COLLECT = 'kill', 'collect'
 OBJECTIVES = 4           # [C] QuestLog::Init @0x1000f4218 reads exactly 4 objective blocks
@@ -139,7 +146,7 @@ def build_quest_details(giver: int, entry: int, status: int, texts, money: int =
       i32 money [C] -> IGM::SetupQuestDlg reward money
       4 item lists [C] (u32 count + records); the dialog groups items by slot, not by list.
     texts: the String_Quest ids for this status, in wire order (3, 4 or 2 ids)."""
-    want = {STATUS_INCOMPLETE: 4, STATUS_AVAILABLE: 3, 5: 3, STATUS_COMPLETE: 2, 7: 2}
+    want = {STATUS_INCOMPLETE: 4, **{st: 3 for st in ACCEPT_STATUSES}, **{st: 2 for st in COMPLETE_STATUSES}}
     texts = list(texts)
     if want.get(status) != len(texts):
         raise ValueError('wrong text count for this quest status')
@@ -148,7 +155,7 @@ def build_quest_details(giver: int, entry: int, status: int, texts, money: int =
     w = PacketWriter().u64(giver).u32(entry).u32(0).u32(0).u32(status)
     for text in texts:
         w.u32(text)
-    if status in (STATUS_INCOMPLETE, STATUS_COMPLETE, 7):
+    if status in (STATUS_INCOMPLETE, *COMPLETE_STATUSES):
         w.u32(0)                     # CreatureAnimation id: none
     for _ in range(DIALOG_SKIPPED_U32):
         w.u32(0)

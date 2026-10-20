@@ -783,7 +783,15 @@ Full layouts with addresses are in `server/ocserver/protocol/quest.py`. Summary 
   SendSetCanAcceptQuest (dialog closed, empty), 0x0446 SendAcceptQuest (u64, u32 quest), 0x0447
   SendFinishQuest (u64, u32 quest, i32 chosen reward, -1 = none; [U] index vs item slot),
   0x0448 SendDestroyQuest (u32 log slot, u32 quest).
-- 0x0454 status list (u8 count, per unit u64 + u32 status). Status 5/7 are [U] variants of 4/6.
+- 0x0454 status list (u8 count, per unit u64 + u32 status). Head marks [C] Creature::GetHeadIconName
+  @0x100104148: 1 questlowLevel, 3 questunfinished, 4 questavailable_special (purple), 5
+  questavailable, 6 questfinished_special, 7 questfinished. The server sends 4/6 for daily and
+  repeatable quests (quests.tbl col 14 flags 2/4, [I data] from the "(Daily)"/"(Repeatable)" titles)
+  and 5/7 for the rest. Before 2026-10-20 every quest got 4/6, so all marks were purple.
+- Class/race quests: quests.tbl col 8 class mask and col 7 race mask, bit 1 << id, 0 = all ([I data]:
+  Warrior/Mage/Ranger/Monk Trainer quests 650..653 have 2/4/8/16; the Human/Elf start quest 19
+  has race mask 3). Other classes' and races' quests are neither shown nor accepted (quests.py
+  `for_hero`).
 - 0x0455 Hero::HandleGetQuests @0x1001374d0: u64 giver, u32 quest, 2 x u32 [U], u32 status,
   String_Quest ids (3 for status 3/4/5, plus a 4th and an animation id for 3; 2 + animation for
   6/7), 24 x u32 [U] skipped, i32 money, 4 item lists (u32 count, per item u64 + Item body).
