@@ -7,12 +7,15 @@ Last update: 2026-10-20, bag sizes and auto-sort (`storage.py`, tests `test_stor
 bank 24, gem bank 24; existing characters' bags grow in 6-slot steps to cover their items), bag
 upgrades (0x0310 -> 0x0311) charge the table's money (gem-priced steps 66+ refused: no gem currency
 yet), and the sort button (0x032A) packs the bag by class/subclass/quality with 0x0314 swaps then
-0x032B. No stack merging yet. Not checked in the client yet; before that testing_v0.4 built and running in PlayCover (`../ipas/testing_v0.4.ipa`:
+0x032B. No stack merging yet. **Checked in the client (v0.4, XPTest):** the bag shows 2 pages (18 slots
+to cover its items) instead of 10, and the sort button sorted 10 items ("Auto-sort Complete").
+A client that pressed sort before this fix keeps waiting for 0x032B until it is restarted.
+Restored icons checked too: Cool Kevin 516767 shows its icon in the bag; before that testing_v0.4 built and running in PlayCover (`../ipas/testing_v0.4.ipa`:
 v0.3 + the APK icon kit `../apk-2.5.1-patch/icons-gbmp/` + `re/tools/patch_asset_manifest.py`, which
 writes the new manifest's SHA-256 into the client (it rejects any other manifest) and puts the
 loading-screen texts into English; pack local headers must say GBMP). First launch copies about 2.9 GB to
 the container's Application Support/ONHMAssetSets/<manifest sha> (the old v0.3 set is still there).
-Admin site: item catalog with the restored icons, guide rewritten. Icons in game not checked yet; before that travel merged (area triggers into/out of every dungeon and between maps,
+Admin site: item catalog with the restored icons, guide rewritten. Icons checked in game (Cool Kevin); before that travel merged (area triggers into/out of every dungeon and between maps,
 teleporter NPCs with the area-map "bus" prices, summoning stones; checked headless, not yet in the
 client); before that quest marks fixed (purple only on daily/repeatable quests) and class/race-only
 quests limited to their class/race (docs/GAMEPLAY.md "Quests"; not yet checked in the client); before that Android client built (`../ipas/onhm-android-v0.1.apk`, docs/ANDROID.md;
