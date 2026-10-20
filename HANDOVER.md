@@ -64,6 +64,7 @@ moved the hero. Dungeon entrance checked: Knahswahs 2820 entered map 14 instance
 level-63 message showed at the Insane in Arcadian entrance). But the arrival point is 7.5 m from the exit
 2821 along +z, the hero's only facing, so the first step forward left again. Fixed: travel.py
 `away_from_trigger` now faces arrivals away from a trigger within 20 m (hero create facing vector).
+Checked after the fix (afeeff1): entering again, the hero faced into the jail and walking forward stayed inside.
 Summoning stones still unchecked in the client.
 **Not yet checked in the real client (need these):** walking into a visible portal (does the portal
 art sit on the trigger? does the map change play?); tapping a teleporter NPC: the area map in
