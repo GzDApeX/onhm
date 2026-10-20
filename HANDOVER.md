@@ -55,6 +55,11 @@ stone. GM `.travel` (list triggers here / go to a spot). **Checked headless (loc
 into "to main city" -> map 13, back -> map 1 at out_main_city; Swamp Eye refused at level 1, entered
 at 25 (instance 1), its exit trigger -> map 1; Silent Town teleporter: Cliffwatch 45c (same map),
 Vega Square 3893c (map 4); Ann at jail_stone summoned Bob (accept -> moved beside it).
+**Travel checked in the real client (v0.4, XPTest, 2026-10-20 17:08):** walking into High Forest's
+"to main city" trigger 2131 at (-913.6, 63.7, -320.9) loaded map 13 at (-285, 1.5, 345), and walking
+into "to highforest" 2652 there returned to map 1 at (-915, 60, -293), outside the trigger (no
+ping-pong). From the Mac, `.tele -913.6 63.7 -299` puts you 1 m outside it; walk south. Dungeon
+entrances, teleporter NPCs and summoning stones are still unchecked in the client.
 **Not yet checked in the real client (need these):** walking into a visible portal (does the portal
 art sit on the trigger? does the map change play?); tapping a teleporter NPC: the area map in
 teleport mode, the price box, being moved; tapping a stone: DlgSummon lists the team, the summon
