@@ -2,8 +2,12 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, APK server tables merged (real loot tables, start kits for new
-characters, creature patrol routes, quest phasing; checked headless, not yet in the real client);
+Last update: 2026-10-20, APK icon patch kit merged (docs/APK_2.5.1.md "Blank icons on iOS":
+157 item/spell icons blank on iOS restored from the APK; built in ../apk-2.5.1-patch/icons/, not
+installed yet); before that 2026-10-20, APK 2.5.1 third pass merged (docs only: docs/APK_2.5.1.md "Third pass";
+the 2.5.1 client speaks our exact protocol, its other assets are not better than iOS); before that
+APK server tables merged (real loot tables, start kits for new
+characters, creature patrol routes, quest phasing; checked headless; APK loot also checked in the real client 2026-10-20);
 before that 2026-10-19, world audit merged (creatures spawn by creature_proto col 6 reaction, not
 by name; docs/WORLD_AUDIT.md); before that creature pathing merged (creatures walk around walls; checked headless on
 the real map data, not yet in the real client); before that groups and dungeon instances, the auction
@@ -12,6 +16,21 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**APK icon patch (merged 2026-10-20, `scripts/apk_icon_patch.py`):** 131 items (VIP pets/cards,
+zongzi, certificates, O&C knowledge cards, festival gift bags; ids 516xxx) and 26 spells (VIP
+mounts, fashion, zongzi buffs) have no icon on iOS; vendors, quests 500002-500012 and the APK loot
+tables hand them out. The kit in `../apk-2.5.1-patch/icons/` (tables.bin, icons.bin,
+ONHMAssetManifest.json) fills them from the APK. **Not installed or checked in the client yet**
+(main session). Also: the APK's 512x512 terrain masks are rejected by iOS LoadMSK (128x128 only);
+UI swf files on iOS are a superset of the APK's.
+**APK 2.5.1 dive (merged 2026-10-20, docs only, docs/APK_2.5.1.md "Third pass", scripts
+`apk_compare.py` and `apk_opcodes.py`):** libgame.so is the original 2014 CN UC build and its
+packet tables match `protocol/opcodes.py` (299 S2C handlers, 161 C2S senders; only the iOS
+rebuild's own opcodes are missing), so an Android client needs no server changes. Sounds, models,
+UI, strings and navmesh are identical to or older than iOS. Possibly useful: spell tomes 6800-7123
+have real prices in 2.5.1 (iOS: 1 copper), and world_split terrain masks/shadows are 512x512 vs
+128x128 on iOS (untested swap). Full extract in `../apk-2.5.1-full/`. REA's Ghidra provider is
+broken on this Mac (no application.properties in ~/tools/ghidra_12.1.4_PUBLIC).
 **APK server tables (merged 2026-10-20, `server_tables.py`, data `server/data/catalog/server_tables.json`
 from `game_data --apk-tables`, tests `test_server_tables.py`, docs/GAMEPLAY.md "Loot", "Patrols",
 "Quest phasing", "New characters", "Server tables from the APK"):** the Android 2.5.1 APK's
@@ -29,7 +48,9 @@ walk their way_points patrol route (creature_spawns col 26); 225 NPC spawns with
 (col1 after quest, col2 until quest turned in). **Checked headless (local server, 2026-10-20):** a
 new warrior spawned at the pci point with Rookie gear worn; a killed Timber Wolf dropped 2 copper +
 Broken Tooth Fragment (its Beast_1 row), both picked up; Wandering Rogue spawn 4644 walked route 583
-in order. **Not yet checked in the real client:** the new start point and gear on screen, stacked
+in order. **Real client (testing_v0.3, 2026-10-20):** `.mob 975` Goblin dropped exactly its APK row
+("Random test": item 6611 Essence of Soul Signet, no money), bind prompt shown, picked up.
+**Not yet checked in the real client:** the new start point and gear on screen, stacked
 loot counts in the loot window, patrol walking, phased NPCs appearing after a turn-in.
 **World audit (merged 2026-10-19, docs/WORLD_AUDIT.md, tests in test_gameplay/test_npcs/test_combat):**
 hostile spawns were picked by an English name regex (wolf|boar|...), so 10k+ shipped rows never
@@ -205,8 +226,10 @@ has no item durability (owner, 2026-10-19), so gear is done with this.
 **Login screen (2026-10-19, `re/tools/patch_login_buttons.py`):** `../ipas/testing_v0.2.ipa` (already
 UTF-8 fixed for the phone, ad-hoc signed) hides the QQ/Discord/KOOK buttons and the "节点"
 server-node button on the login screen. It repoints three dead hide-by-name blocks in DlgLogin::Init
-and makes ShowServerButton pass false. Built from `build/v0.1` + the patch, display name testing_v0.2.
-Not yet checked on screen (the SSD dropped mid-install; reinstalling).
+and makes ShowServerButton pass false. v0.2 still showed "节点" because DlgLogin::Show also calls
+IsUnifiedCTotalTarget; `../ipas/testing_v0.3.ipa` patches that call too. **v0.3 checked on screen
+2026-10-20: the social buttons and the node button are gone.** It's installed in PlayCover now. Only the
+main session installs builds there.
 **Android APK 2.5.1 (2026-10-19):** see `docs/APK_2.5.1.md`. Its server-side tables are now used
 (see "APK server tables" above); zone_creature, zone_object, item_prefix, spell_group are not yet.
 
