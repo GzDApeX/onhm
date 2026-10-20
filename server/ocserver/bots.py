@@ -17,15 +17,24 @@ Policy [I]:
   * Bots stand in a fan behind the master (FORMATION) and walk to their spot at run speed once the
     master is more than FOLLOW_SLACK from it, checked every TICK seconds. After a map change or
     dungeon entry they appear beside the master again.
+  * Combat (ROUTINES, one per class; spells from the class start kit): a bot attacks the master's
+    target once that creature is fighting (it chases the master or was hit), else any creature
+    chasing the master within ASSIST_RANGE. It walks into its range (melee or ranged), casts with
+    the spell's own cast time and visual (0x024A/0x024B from the bot), and the hit lands through
+    Gameplay.hit, so XP, loot and quests work as for the hero's hits. A monk bot first heals the
+    master below HEAL_BELOW of max HP. Damage per cast is 8 + 2 x level (the hero's simple
+    formula, slightly lower). Creatures still only attack the master (no threat yet).
 """
 import logging
 import math
+import time
 
 from . import groups as gr
 from . import server_tables
 from .protocol import character as ch, world
 from .protocol import item as it
 from .protocol.combat import build_creature_move
+from .protocol import spell as sp
 from .protocol import team as tp
 
 log = logging.getLogger(__name__)
@@ -38,6 +47,15 @@ TICK = 0.5
 FOLLOW_SLACK = 2.5                  # metres off its spot before a bot walks
 FORMATION = ((-2.5, -2.0), (2.5, -2.0), (0.0, -4.0))    # (right, forward) metres per bot slot
 HP_PER_LEVEL = 60                   # [I] until bot stats use hero_stats
+ASSIST_RANGE = 30.0                 # [I] metres from the master
+HEAL_BELOW = 0.7                    # [I] monk heals the master under 70 % HP
+MELEE, RANGED = 2.2, 16.0           # [I] attack ranges in metres
+# class -> (attack spell, range, heal spell or 0)  [C data] start-kit spells (player_create)
+ROUTINES = {1: (10258, MELEE, 0),          # Warrior: Swift Strike
+            2: (10000, RANGED, 0),         # Mage: Fireball (2.5 s cast)
+            3: (10716, RANGED, 0),         # Ranger: Rapid Shot
+            4: (10588, RANGED, 10473)}     # Monk: Arrow of Faith; Rapid Healing
+GLOBAL_COOLDOWN = 1.5               # [I] seconds between a bot's casts
 
 
 def bot_guid(serial):
@@ -123,6 +141,98 @@ class Bot(gr.Member):
         right, forward = FORMATION[self.slot % len(FORMATION)]
         # right-hand vector of facing (fx, fz) is (fz, -fx)
         return (x + right * fz + forward * fx, y, z - right * fx + forward * fz)
+
+    # -- combat -------------------------------------------------------------------
+    casting = False
+    ready_at = 0.0
+
+    def game(self):
+        g = self.master.gameplay if self.online else None
+        return g if g is not None and not g.closed and not g.combat.hero_dead else None
+
+    def enemy(self, game):
+        """The master's target once it fights, else the nearest creature chasing the master."""
+        mobs = game.creatures
+        mob = mobs.get(game.target)
+        if mob is not None and mob['hp'] > 0 and mob.get('ai') == 'chase':
+            return game.target
+        hero = self.master.hero_pos
+        chasing = [(math.dist(m['pos'], hero), g) for g, m in mobs.items()
+                   if m.get('ai') == 'chase' and m['hp'] > 0 and math.dist(m['pos'], hero) <= ASSIST_RANGE]
+        return min(chasing)[1] if chasing else 0
+
+    def spell(self, entry):
+        info = self.master.gameplay.spells.get(entry) or {}
+        row = info.get('raw') or {}
+        return (max(0, min(5000, int(row.get('16', 0) or 0))), info.get('visual_id', 0),
+                float(row.get('39', 0) or 0))
+
+    def cast(self, entry, target, point, done):
+        duration, visual, speed = self.spell(entry)
+        s = self.master
+        s.send(0x024a, sp.build_spell_start(self.guid, entry, duration, visual, target, point))
+        self.casting = True
+
+        def complete():
+            self.casting = False
+            self.ready_at = time.monotonic() + GLOBAL_COOLDOWN
+            game = self.game()
+            if game is None or (target != ch.wire_guid(s.selected_guid) and target not in game.creatures):
+                return
+            s.send(0x024b, sp.build_spell_go(self.guid, entry, visual, target, point, speed))
+            delay = math.dist(self.pos, point) / speed if speed > 0 else 0
+            if delay > 0:
+                s.server.loop.call_later(min(delay, 3.0), done, game)
+            else:
+                done(game)
+        s.server.loop.call_later(duration / 1000, complete) if duration else complete()
+
+    def fight(self):
+        """One combat step; False when there is nothing to do (the bot just follows)."""
+        game = self.game()
+        if game is None or self.casting or self.master.map_id != self.map_id:
+            return bool(self.casting)
+        attack, reach, heal = ROUTINES.get(self.klass, ROUTINES[1])
+        now = time.monotonic()
+        f = self.master.hero_fields
+        hero = ch.wire_guid(self.master.selected_guid)
+        if heal and f.get(ch.F_MAX_HP) and f.get(ch.F_HP, 0) < HEAL_BELOW * f[ch.F_MAX_HP]:
+            if math.dist(self.pos, self.master.hero_pos) > RANGED:
+                self.walk(self.master.hero_pos, RANGED * 0.8)
+            elif now >= self.ready_at:
+                amount = 10 + 3 * self.level
+                self.cast(heal, hero, self.master.hero_pos,
+                          lambda g: g.heal_hero(heal, amount, healer=self.guid))
+            return True
+        target = self.enemy(game)
+        if not target:
+            return False
+        mob = game.creatures[target]
+        if math.dist(self.pos, mob['pos']) > reach:
+            self.walk(mob['pos'], reach * 0.8)
+        elif now >= self.ready_at:
+            amount = 8 + 2 * self.level
+            self.cast(attack, target, mob['pos'], lambda g: g.hit(attack, target, amount, attacker=self.guid))
+        return True
+
+    def walk(self, goal, short=0.0):
+        """Walk towards `goal`, stopping `short` metres before it."""
+        d = math.dist(self.pos, goal)
+        if d <= short:
+            return
+        k = (d - short) / d
+        dest = tuple(p + (g - p) * k for p, g in zip(self.pos, goal))
+        speed = self.master.cfg.run_speed
+        self.master.send(0x0096, build_creature_move(self.guid, self.pos, dest, speed))
+        # the client walks it there; no casting before it arrives
+        self.ready_at = max(self.ready_at, time.monotonic() + (d - short) / max(speed, 0.1))
+        self.pos = dest
+
+    def tick(self):
+        if not (self.online and self.shown):
+            return
+        if not self.fight():
+            self.follow()
 
     def follow(self):
         if not (self.online and self.shown) or self.master.map_id != self.map_id:
@@ -217,7 +327,7 @@ class Bots:
         for bots in list(self.by_master.values()):
             for bot in bots:
                 try:
-                    bot.follow()
+                    bot.tick()
                 except Exception:                       # one bad bot must not stop the rest
-                    log.exception('bot %s follow failed', bot.name)
+                    log.exception('bot %s tick failed', bot.name)
         self._start()

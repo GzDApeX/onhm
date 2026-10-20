@@ -53,6 +53,45 @@ class BotFlowTests(tq.QuestFlowTests):
         bot.follow()                                      # already on its spot: no move
         self.assertNotIn(0x96, [op for op, _ in await self.frames()])
 
+    async def test_bot_attacks_what_fights_the_hero(self):
+        await self.chat('.bot add warrior Grim')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        wolf = self.game.add_creature(tq.WOLF)
+        await self.frames()
+        mob = self.game.creatures[wolf]
+        bot.tick()
+        self.assertNotIn(0x24a, [op for op, _ in await self.frames()])   # not fighting yet: no attack
+        self.game.combat.aggro(wolf)
+        self.game.target = wolf
+        bot.tick()                                        # walks into melee range first
+        self.assertIn(0x96, [op for op, _ in await self.frames()])
+        self.assertLess(__import__('math').dist(bot.pos, mob['pos']), bots.MELEE)
+        bot.ready_at = 0                                  # skip the walking time
+        before = mob['hp']
+        bot.tick()
+        frames = await self.frames()
+        ops = [op for op, _ in frames]
+        self.assertIn(0x24a, ops)
+        self.assertIn(0x24b, ops)
+        start = next(b for op, b in frames if op == 0x24a)
+        self.assertEqual(struct.unpack_from('<QI', start), (bot.guid, 10258))     # Swift Strike
+        log = next(b for op, b in frames if op == 0x256)
+        attacker, victim = struct.unpack_from('<QQ', log)
+        self.assertEqual((attacker, victim), (bot.guid, wolf))
+        self.assertLess(mob['hp'], before)
+
+    async def test_monk_heals_a_hurt_master(self):
+        from ocserver.protocol import character as ch
+        await self.chat('.bot add monk Sera')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        top = self.session.hero_fields[ch.F_MAX_HP]
+        self.session.gm.set_fields({ch.F_HP: top // 3})
+        await self.frames()
+        bot.tick()
+        frames = await self.frames()
+        self.assertEqual(struct.unpack_from('<QI', next(b for op, b in frames if op == 0x24a)), (bot.guid, 10473))
+        self.assertGreater(self.session.hero_fields[ch.F_HP], top // 3)
+
     async def test_group_limit_and_remove(self):
         for klass in ('warrior', 'mage', 'monk'):
             await self.chat(f'.bot add {klass}')

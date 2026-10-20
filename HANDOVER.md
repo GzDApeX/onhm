@@ -6,8 +6,12 @@ Last update: 2026-10-20, party bots step 1 (`bots.py`, tests `test_bots.py`): `.
 <warrior|mage|ranger|monk> [name]` makes a server-controlled Player (guid 0x20a7e00000n, sent with the hero
 create packet: [C] SpawnUnit builds a Player for any other 0x20a guid) wearing its class start kit, adds
 it to your group (party frames), and it follows you (0x0096) and reappears after map/dungeon changes;
-`.bot remove [name|all]`, `.bot list`; bots leave when you log out. No combat yet. Checked headless;
-in-client look not checked yet. Ideas from mod-playerbots / BloogBot, no code taken; before that bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
+`.bot remove [name|all]`, `.bot list`; bots leave when you log out. **Seen in the client:** Elowen the
+mage shows as a robed player with a staff, name over head, and in the party frames. Step 2, combat:
+bots attack the master's target once it fights (else whatever chases the master within 30 m) with
+their class's first spell (Swift Strike / Fireball / Rapid Shot / Arrow of Faith, real cast times and
+visuals); a monk heals the master below 70 % HP (Rapid Healing). Creatures still only attack the
+master (no threat/tanking yet). Combat checked headless only. Ideas from mod-playerbots / BloogBot, no code taken; before that bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
 120 slots (10 pages); now each character has stored sizes from storage_upgrade (bag 12, gem bag 12,
 bank 24, gem bank 24; existing characters' bags grow in 6-slot steps to cover their items), bag
 upgrades (0x0310 -> 0x0311) charge the table's money (gem-priced steps 66+ refused: no gem currency

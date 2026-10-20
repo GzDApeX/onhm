@@ -516,18 +516,21 @@ class Gameplay:
             complete()
         return True
 
-    def heal_hero(self, entry, amount, crit=False):
-        """Heal the hero and show the green number (0x0256 DAMAGE_HEAL; [U] crit heal code)."""
+    def heal_hero(self, entry, amount, crit=False, healer=0):
+        """Heal the hero and show the green number (0x0256 DAMAGE_HEAL; [U] crit heal code).
+        `healer`: the unit shown as the caster (a party bot, bots.py); default the hero."""
         if self.closed or not self.s.world_ready or self.combat.hero_dead:
             return
         hero = ch.wire_guid(self.s.selected_guid)
         before = self.s.hero_fields.get(ch.F_HP, 100)
         value = min(self.s.hero_fields.get(ch.F_MAX_HP, 100), before + amount)
         self.s.gm.set_fields({ch.F_HP: value})
-        self.s.send(0x0256, spell.build_spell_damage_log(hero, hero, entry, spell.DAMAGE_HEAL,
+        self.s.send(0x0256, spell.build_spell_damage_log(healer or hero, hero, entry, spell.DAMAGE_HEAL,
                                                          value - before, hero))
 
-    def hit(self, entry, target, amount, result=spell.DAMAGE_HIT):
+    def hit(self, entry, target, amount, result=spell.DAMAGE_HIT, attacker=0):
+        """`attacker`: the unit dealing it (a party bot, bots.py); the log's source stays the
+        hero, which the client needs to draw the number."""
         mob = self.creatures.get(target)
         if self.closed or not self.s.world_ready or mob is None:
             return
@@ -540,7 +543,7 @@ class Gameplay:
         self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
         # Floating damage number (HandleSpellDamageLog); the hero is the source.
         self.s.send(0x0256, spell.build_spell_damage_log(
-            hero, target, entry, result, before - mob['hp'], hero))
+            attacker or hero, target, entry, result, before - mob['hp'], hero))
         if dummy and mob['hp'] == 1 and not mob.get('refilling'):
             mob['refilling'] = True
             self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
