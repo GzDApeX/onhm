@@ -2,7 +2,10 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
+Last update: 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
+(item 10946, 1 per rune; docs/ROADMAP.md). Bag/bank steps priced in runes now take Hero Emblems
+(storage.py). The emblem count still has to be reported as the client's rune balance (items-economy
+workstream), until then the client blocks those buttons itself; before that seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
 after 2 s, the "enter?" box takes you in; 18-entry table from the binary, level-gated), and entering any
 dungeon (queue or walking in) fills a short group to tank/healer/2 dps with bots at the dungeon's level;
 those auto bots leave when you come out (`.bot auto off|on`, config `bots_auto_fill`). Epic drop rates

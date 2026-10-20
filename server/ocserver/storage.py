@@ -7,7 +7,7 @@ gem bank 364. The bag UI shows capacity / 12 pages, so the old fixed 120 slots m
 
 [C data] storage_upgrade (storage_upgrade.json, game_data.build_storage_upgrades): col1 storage
 type (0 bag, 1 bank), col2 which of its two kinds (0 items, 1 gems), col7 size before, col3 size
-after, col4 currency (5 = gems, else money), col5 price. The smallest "before" per kind is the
+after, col4 currency (5 = runes: paid in Hero Emblems, see HERO_EMBLEM; else money), col5 price. The smallest "before" per kind is the
 start size: bag 12, gem bag 12, bank 24, gem bank 24 [I: that start sizes are the first rows].
 [C] DlgStorageBox::DoUpgradeStorage @0x1002ce9f0 sends 0x0310 (CGameSession::SendItemStorageUpgrade
 @0x10004afd8): u32 col1, u32 col2, u32 col3. HandleItemStorageUpgradeResp @0x10004fce0 reads
@@ -29,7 +29,10 @@ log = logging.getLogger(__name__)
 
 BAG, BANK = 0, 1
 KIND_NAMES = ('bag', 'gem_bag', 'bank', 'gem_bank')
-GEM_CURRENCY = 5
+GEM_CURRENCY = 5                       # [C data] storage_upgrade col 4: priced in runes
+# Owner rule (2026-10-20): no pay-to-win, no runes. Rune prices are paid in Hero Emblems
+# (item 10946), one emblem per rune [I].
+HERO_EMBLEM = 10946
 BAG_SLOTS = BAG_END - BAG_START        # 120: the bag slot range the client accepts [C] IsBagSlot
 STEP = 6                               # [C data] every bag upgrade adds 6 slots
 SORT_DONE = 0x032B
@@ -124,12 +127,18 @@ class Storage:
             log.info('%s storage upgrade %s %d -> %d refused (no such step)', self.s.peer,
                      KIND_NAMES[index], current, wanted)
             return
-        if row['currency'] == GEM_CURRENCY:
-            # [I] no gem currency yet; the client checks the hero's gems first, so this only
-            # answers a stale request.
-            log.info('%s storage upgrade %s needs %d gems: not supported', self.s.peer, KIND_NAMES[index], row['price'])
-            return
         if self.s.gameplay is None:
+            return
+        if row['currency'] == GEM_CURRENCY:
+            have = sum(r['count'] for r in self.s.db.list_items(self.s.selected_guid)
+                       if r['entry_id'] == HERO_EMBLEM and BAG_START <= r['slot'] < BAG_END)
+            if have < row['price']:
+                log.info('%s storage upgrade %s: %d emblems < %d', self.s.peer, KIND_NAMES[index], have, row['price'])
+                return
+            self.s.gameplay.quests._take_items({HERO_EMBLEM: row['price']})
+            set_size(self.s.db, self.s.selected_guid, index, wanted)
+            self.s.send(0x0311, build_upgrade_resp(storage_type, kind, wanted))
+            log.info('%s %s %d -> %d for %d Hero Emblems', self.s.peer, KIND_NAMES[index], current, wanted, row['price'])
             return
         money = self.s.gameplay.npcs.money()
         if money < row['price']:

@@ -82,6 +82,20 @@ class StorageFlowTests(tq.QuestFlowTests):
             self.assertNotIn(0x311, dict(await self.frames()))
         self.assertEqual(self.session.storage.sizes(), [12, 12, 24, 24])
 
+    async def test_rune_steps_take_hero_emblems(self):
+        self.fresh()
+        with self.db._lock:
+            self.db.conn.execute("INSERT INTO character_storage VALUES (?, 60, 12, 24, 24)", (self.hero,))
+            self.db.conn.commit()
+        self.server.item_catalog[storage.HERO_EMBLEM] = dict(raw={})
+        self.send(0x310, struct.pack('<III', 0, 0, 66))          # 29 runes -> 29 emblems
+        self.assertNotIn(0x311, dict(await self.frames()))      # none in the bag yet
+        self.db.add_item(self.hero, storage.HERO_EMBLEM, 30)
+        self.send(0x310, struct.pack('<III', 0, 0, 66))
+        self.assertEqual(dict(await self.frames())[0x311], storage.build_upgrade_resp(0, 0, 66))
+        left = sum(r['count'] for r in self.db.list_items(self.hero) if r['entry_id'] == storage.HERO_EMBLEM)
+        self.assertEqual(left, 1)
+
     async def test_sort_packs_the_bag_in_order(self):
         for row in self.db.list_items(self.hero):
             if row['slot'] >= BAG_START:
