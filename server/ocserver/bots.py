@@ -11,6 +11,9 @@ How the client sees a bot [C]:
   * Group: a bot is a groups.Member, so the party frames, invites and kill sharing just work.
 
 Policy [I]:
+  * `.bot clear` / `.bot stop`: clear mode. The tank bot (else the first damage bot) pulls the
+    nearest hostile creature within PULL_RANGE of the master whenever no fight is on and everyone
+    is above REST_BELOW HP; the master only has to keep up (creatures load around the master).
   * `.bot add <warrior|mage|ranger|monk> [name]` (GM) makes a bot of the master's level and race
     with its class's start kit worn; `.bot remove [name|all]`, `.bot list`. At most
     groups.MAX_MEMBERS - 1 bots; they live only while the master is logged in.
@@ -69,8 +72,24 @@ def party_for(master_class, present=()):
         elif ROLE_OF.get(k) == 'dps':
             want.remove(next(d for d in DPS if d in want)) if any(d in want for d in DPS) else None
     return want[:3]
-NAMES = {1: ('Brannoc', 'Hilde', 'Torvald'), 2: ('Elowen', 'Mirabel', 'Quill'),
-         3: ('Fenna', 'Ashby', 'Rook'), 4: ('Oswin', 'Sera', 'Tamsin')}
+# [I] looks: a race from the master's side (Human/Elf, Orc/Undead; Mendel with Mendel), a
+# random gender and appearance bytes (fields 34, 35, 36, 37, 79 like a created hero) kept inside
+# values every race has art for (8 bodies x 8 faces in texture/avatar, 5 hair styles and 6 hair
+# colours seen on live heroes), and a name that fits race and gender.
+FACTIONS = ({0, 1}, {2, 3}, {7})
+LOOKS = ((1, 8), (1, 8), (1, 5), (1, 6), (1, 1))
+NAMES = {
+    (0, 0): ('Aldric', 'Bram', 'Cedric', 'Edmund', 'Gareth', 'Hal', 'Roland', 'Tobias'),
+    (0, 1): ('Adela', 'Brienne', 'Clara', 'Elinor', 'Greta', 'Isolde', 'Maren', 'Rosalind'),
+    (1, 0): ('Aelar', 'Caelum', 'Elandor', 'Faelar', 'Ithil', 'Lorien', 'Saelis', 'Thalion'),
+    (1, 1): ('Aerith', 'Elowen', 'Ilyana', 'Lirael', 'Mirabel', 'Nymeria', 'Sylvi', 'Thalia'),
+    (2, 0): ('Durgash', 'Grukk', 'Korgath', 'Morgash', 'Rokhar', 'Thrag', 'Urzog', 'Zugdar'),
+    (2, 1): ('Agra', 'Druka', 'Garna', 'Kezra', 'Murla', 'Shagra', 'Urga', 'Zarna'),
+    (3, 0): ('Corvin', 'Dravek', 'Malric', 'Morten', 'Sevrin', 'Vorath', 'Wendel', 'Yorick'),
+    (3, 1): ('Ashra', 'Calyx', 'Morwen', 'Nyx', 'Sable', 'Vesna', 'Wraith', 'Zelda'),
+    (7, 0): ('Bao', 'Jin', 'Kai', 'Long', 'Ming', 'Shen', 'Tao', 'Wen'),
+    (7, 1): ('Ai', 'Hua', 'Lan', 'Lian', 'Mei', 'Ning', 'Xia', 'Yue'),
+}
 TICK = 0.5
 FOLLOW_SLACK = 2.5                  # metres off its spot before a bot walks
 FORMATION = ((-2.5, -2.0), (2.5, -2.0), (0.0, -4.0))    # (right, forward) metres per bot slot
@@ -87,6 +106,8 @@ ROUTINES = {1: (10258, MELEE, 0),          # Warrior: Swift Strike
             4: (10588, RANGED, 10473)}     # Monk: Arrow of Faith; Rapid Healing
 GLOBAL_COOLDOWN = 1.5               # [I] seconds between a bot's casts
 AREA_COUNT = 3                      # [I] enemies inside an area spell before a dps uses it
+PULL_RANGE = 40.0                   # [I] clear mode: pull creatures this close to the master
+REST_BELOW = 0.6                    # [I] clear mode: wait for everyone above 60 % HP
 THREAT_MULT = {1: 3.0}              # [I] warrior bots hold aggro
 HEAL_THREAT = 0.5                   # [I] threat per point healed, on every creature in the fight
 REVIVE_AFTER = 10.0                 # [I] seconds out of combat before a dead bot gets up
@@ -94,6 +115,13 @@ REVIVE_AFTER = 10.0                 # [I] seconds out of combat before a dead bo
 
 def threat_mult(bot):
     return THREAT_MULT.get(bot.klass, 1.0) if bot is not None else 1.0
+
+
+def look(master_race, rng):
+    """(race, gender, five appearance bytes) for a bot on the master's side."""
+    side = next((f for f in FACTIONS if master_race in f), {master_race})
+    race = rng.choice(sorted(side))
+    return race, rng.randint(0, 1), tuple(rng.randint(lo, hi) for lo, hi in LOOKS)
 
 
 def bot_guid(serial):
@@ -111,7 +139,7 @@ class Bot(gr.Member):
         self.name = name
         self.klass = klass
         row = master.selected_row
-        self.race, self.gender = row['race'], (serial % 2)
+        self.race, self.gender, self.looks = look(row['race'], random.Random(serial * 7919 + row['race']))
         self.cooldowns = {}             # spell id -> monotonic ready time
         self.setup(level or brain.place_level(master))
         self.slot = 0
@@ -179,6 +207,7 @@ class Bot(gr.Member):
              ch.F_HP: self.hp, ch.F_MAX_HP: self.max_hp, ch.F_RESOURCE: 100, ch.F_MAX_RESOURCE: 100,
              ch.F_WALK_SPEED: ch.f32_bits(self.master.cfg.walk_speed),
              ch.F_RUN_SPEED: ch.f32_bits(self.master.cfg.run_speed)}
+        f.update(zip(ch.F_APPEARANCE, self.looks))
         return f
 
     def show(self):
@@ -395,11 +424,39 @@ class Bot(gr.Member):
         self.cast_spell(spell, target, mob['pos'], lambda g: g.hit(spell.id, target, amount, attacker=self.guid))
         return True
 
+    def puller(self):
+        """Clear mode: is this the bot that pulls (the tank bot, else the first damage bot)?"""
+        mine = [b for b in Bots.of(self.master.server).mine(self.master) if b.alive]
+        tanks = [b for b in mine if b.klass == TANK]
+        dps = [b for b in mine if b.klass != HEALER]
+        return (tanks or dps or [None])[0] is self
+
+    def pull(self, game):
+        """Clear mode: once the fight is over and everyone is above REST_BELOW, attack the
+        nearest hostile creature within PULL_RANGE of the master (its pack follows by aggro)."""
+        if any(m.get('ai') == 'chase' for m in game.creatures.values()):
+            return False
+        if any(p[1] < REST_BELOW * p[2] for p in self.party()):
+            return False                      # rest: the healer tops up meanwhile
+        hero = self.master.hero_pos
+        targets = [(math.dist(m['pos'], hero), g) for g, m in game.creatures.items()
+                   if m['hp'] > 0 and not m.get('passive') and not game.is_dummy(m)
+                   and m.get('ai') != 'evade' and math.dist(m['pos'], hero) <= PULL_RANGE]
+        if not targets:
+            return False
+        target = min(targets)[1]
+        game.combat.aggro(target)
+        game.combat.add_threat(target, self.guid, 1)
+        log.info('%s bot %s pulls %s', self.master.peer, self.name, game.creatures[target]['name'])
+        return True
+
     def fight(self):
         """One combat step; False when there is nothing to do (the bot just follows)."""
         game = self.game()
         if game is None or self.casting or self.master.map_id != self.map_id:
             return bool(self.casting)
+        if Bots.of(self.master.server).clearing(self.master) and self.puller() and self.pull(game):
+            return True
         if not any(self.book.values()):
             return self.fight_simple(game)
         now = time.monotonic()
@@ -528,6 +585,7 @@ class Bots:
     def __init__(self, server):
         self.server = server
         self.by_master = {}         # master wire guid -> [Bot]
+        self.clear_mode = set()     # master wire guids whose bots pull on their own
         self.serial = 0
         self.timer = None
 
@@ -541,7 +599,7 @@ class Bots:
     def mine(self, session):
         return self.by_master.get(ch.wire_guid(session.selected_guid), [])
 
-    def add(self, session, klass, name=None):
+    def add(self, session, klass, name=None, level=None):
         groups = gr.Groups.of(self.server)
         me = ch.wire_guid(session.selected_guid)
         group = groups.group_of(me)
@@ -554,12 +612,16 @@ class Bots:
             raise ValueError('only the group leader can add bots')
         if group.full():
             raise ValueError('your group is full')
-        taken = {b.name for b in self.mine(session)}
-        name = name or next((n for n in NAMES[klass] if n not in taken), f'Bot{self.serial + 1}')
-        if any(m.name.lower() == name.lower() for m in group.members.values()):
+        taken = {m.name.lower() for m in group.members.values()}
+        if name and name.lower() in taken:
             raise ValueError(f'{name} is already in your group')
         self.serial += 1
-        bot = Bot(session, self.serial, klass, name)
+        bot = Bot(session, self.serial, klass, name or '')
+        if not name:
+            pool = [n for n in NAMES.get((bot.race, bot.gender), ()) if n.lower() not in taken]
+            bot.name = random.Random(self.serial).choice(pool) if pool else f'Bot{self.serial}'
+        if level is not None:
+            bot.setup(level)
         bot.slot = len(self.mine(session))
         bot.pos = bot.spot()
         self.by_master.setdefault(me, []).append(bot)
@@ -568,6 +630,13 @@ class Bots:
         self._start()
         log.info('%s added bot %s (class %d, level %d)', session.peer, name, klass, bot.level)
         return bot
+
+    def clearing(self, session):
+        return ch.wire_guid(session.selected_guid) in self.clear_mode
+
+    def set_clearing(self, session, on):
+        me = ch.wire_guid(session.selected_guid)
+        (self.clear_mode.add if on else self.clear_mode.discard)(me)
 
     def fill_party(self, session):
         """`.bot party`: add the bots that make tank + healer + 2 dps around the master."""
@@ -593,6 +662,7 @@ class Bots:
         log.info('%s removed bot %s', session.peer, bot.name)
 
     def remove_all(self, session):
+        self.set_clearing(session, False)
         for bot in list(self.mine(session)):
             self.remove(session, bot)
         self.by_master.pop(ch.wire_guid(session.selected_guid), None)

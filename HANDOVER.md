@@ -2,7 +2,10 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, smarter party bots (`bot_brain.py`): bots take the dungeon's level inside one
+Last update: 2026-10-20, bots look like real players (a race from the master's side, random gender,
+appearance bytes in ranges every race has art for, race/gender names) and `.bot clear` / `.bot stop`: the
+tank bot (else the first damage bot) pulls the nearest hostile creature within 40 m of the master whenever
+no fight is on and everyone is above 60 % HP. Not checked in the client yet; before that smarter party bots (`bot_brain.py`): bots take the dungeon's level inside one
 (75th-percentile creature level: Knahswahs 20, Eristar 40...; `.bot party` there, or existing bots re-level
 on entry), wear the best class/level gear from the item catalog (armour type per class; col 15 item level,
 col 16 required level or the item level capped at 70), and cast their real spellbook (SpellBook.kit with

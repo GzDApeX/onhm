@@ -269,6 +269,27 @@ class BotFlowTests(tq.QuestFlowTests):
         start = next(b for op, b in await self.frames() if op == 0x24a)
         self.assertEqual(struct.unpack_from('<QI', start), (sera.guid, 911))
 
+    async def test_clear_mode_pulls_the_nearest_enemy_after_resting(self):
+        from ocserver.protocol import character as ch
+        await self.chat('.bot add mage')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        wolf = self.game.add_creature(tq.WOLF)
+        await self.frames()
+        bot.tick()
+        self.assertIsNone(self.game.creatures[wolf].get('ai'))      # not clearing: leaves it alone
+        frames = await self.chat('.bot clear')
+        self.assertTrue(any(b'clearing' in body for op, body in frames if op == 0x421))
+        top = self.session.hero_fields[ch.F_MAX_HP]
+        self.session.gm.set_fields({ch.F_HP: top // 4})               # hurt: rest first
+        bot.tick()
+        self.assertIsNone(self.game.creatures[wolf].get('ai'))
+        self.session.gm.set_fields({ch.F_HP: top})
+        bot.tick()
+        self.assertEqual(self.game.creatures[wolf].get('ai'), 'chase')
+        self.assertIn(bot.guid, self.game.creatures[wolf]['threat'])
+        await self.chat('.bot stop')
+        self.assertFalse(bots.Bots.of(self.server).clearing(self.session))
+
     async def test_group_limit_and_remove(self):
         for klass in ('warrior', 'mage', 'monk'):
             await self.chat(f'.bot add {klass}')
