@@ -276,7 +276,7 @@ class Gathering:
             log.info('%s node pickup failed: %s', self.s.peer, exc)
             return
         if not self.s.inventory_initialized:
-            self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.s.selected_guid)))
+            self.s.send(0x0ac8, self.s.inventory_header())
             self.s.inventory_initialized = True
         self.s.send(0x0094, build_item_object_create(item['guid'], entry, count, item['slot'], raw=raw))
         node['loot'][slot] = None

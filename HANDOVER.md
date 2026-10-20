@@ -2,7 +2,12 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, testing_v0.4 built and running in PlayCover (`../ipas/testing_v0.4.ipa`:
+Last update: 2026-10-20, bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
+120 slots (10 pages); now each character has stored sizes from storage_upgrade (bag 12, gem bag 12,
+bank 24, gem bank 24; existing characters' bags grow in 6-slot steps to cover their items), bag
+upgrades (0x0310 -> 0x0311) charge the table's money (gem-priced steps 66+ refused: no gem currency
+yet), and the sort button (0x032A) packs the bag by class/subclass/quality with 0x0314 swaps then
+0x032B. No stack merging yet. Not checked in the client yet; before that testing_v0.4 built and running in PlayCover (`../ipas/testing_v0.4.ipa`:
 v0.3 + the APK icon kit `../apk-2.5.1-patch/icons-gbmp/` + `re/tools/patch_asset_manifest.py`, which
 writes the new manifest's SHA-256 into the client (it rejects any other manifest) and puts the
 loading-screen texts into English; pack local headers must say GBMP). First launch copies about 2.9 GB to

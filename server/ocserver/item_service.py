@@ -28,7 +28,8 @@ def spawn_item(world, db, catalog, target, entry, count):
         if session.selected_guid == character['guid'] and session.world_ready:
             try:
                 if not getattr(session, 'inventory_initialized', False):
-                    session.send(0x0ac8, build_inventory_init(wire_guid(character['guid'])))
+                    session.send(0x0ac8, session.inventory_header() if hasattr(session, 'inventory_header')
+                                 else build_inventory_init(wire_guid(character['guid'])))
                     session.inventory_initialized = True
                 session.send(0x0094, build_item_object_create(
                     item['guid'], entry, count, item['slot'], raw=catalog[entry].get('raw')))

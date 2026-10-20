@@ -154,7 +154,7 @@ class Crafting:
         self.g.quests._take_items(dict(recipe['reagents']))
         item = self.s.db.add_item(self.s.selected_guid, recipe['product'], recipe['count'])
         if not self.s.inventory_initialized:
-            self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.s.selected_guid)))
+            self.s.send(0x0ac8, self.s.inventory_header())
             self.s.inventory_initialized = True
         catalog = getattr(self.s.server, 'item_catalog', {})
         self.s.send(0x0094, build_item_object_create(item['guid'], recipe['product'], recipe['count'], item['slot'],

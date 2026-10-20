@@ -467,6 +467,14 @@ def build_travel(ios, scripts=None):
                 dungeon_levels={str(k): v for k, v in levels.items() if v})
 
 
+def build_storage_upgrades(assets):
+    """storage_upgrade.json (storage.py): [C data] storage_upgrade col1 type (0 bag, 1 bank),
+    col2 kind (0 items, 1 gems), col7 size before, col3 after, col4 currency (5 gems), col5 price."""
+    rows = parse_ftable(read_gbmp_zip_entry(Path(assets) / 'tables.bin', 'tables/storage_upgrade.tbl'))[1]
+    return [dict(id=r['id'], type=r['1'], kind=r['2'], to=r['3'], currency=r['4'], price=r['5'], **{'from': r['7']})
+            for r in sorted(rows, key=lambda r: r['id'])]
+
+
 def write_json(out, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.tmp')
@@ -486,6 +494,7 @@ def main():
     write_json(out, data)
     write_json(out.with_name('npcs.json'), build_npc_data(args.assets))
     write_json(out.with_name('quests.json'), build_quest_data(args.assets))
+    write_json(out.with_name('storage_upgrade.json'), build_storage_upgrades(args.assets))
     def ios(name):
         return parse_ftable(read_gbmp_zip_entry(Path(args.assets) / 'tables.bin', 'tables/' + name + '.tbl'))[1]
     scripts = {}

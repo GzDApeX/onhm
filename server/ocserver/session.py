@@ -84,6 +84,8 @@ class WorldSession:
             0x0420: self.on_chat,
             0x0319: self.on_equip_item,
             0x0313: self.on_swap_item,
+            0x0310: lambda p: self.storage.on_upgrade(p),
+            0x032A: lambda p: self.storage.on_sort(p),
             0x0318: self.on_destroy_item,
             0x031B: self.on_use_item,
             0x0224: self.on_player_state,
@@ -368,7 +370,7 @@ class WorldSession:
             from .protocol.item import build_item_object_create, build_inventory_init
             inventory = self.db.list_items(self.selected_guid)
             if inventory:
-                self.send(0x0ac8, build_inventory_init(g))
+                self.send(0x0ac8, self.inventory_header())
                 self.inventory_initialized = True
             for item in inventory:
                 self.send(0x0094, build_item_object_create(
@@ -559,6 +561,18 @@ class WorldSession:
         if self.gameplay and self.world_ready:
             slot, guid, *_ = parse_use_item(payload)
             self.gameplay.crafting.use_item(slot, guid)
+
+    def inventory_header(self):
+        """0x0AC8 body with this hero's bag/bank sizes (storage.py)."""
+        from .protocol.item import build_inventory_init
+        return build_inventory_init(character.wire_guid(self.selected_guid), self.storage.sizes())
+
+    @property
+    def storage(self):
+        from .storage import Storage
+        if getattr(self, '_storage', None) is None or self._storage.s is not self:
+            self._storage = Storage(self)
+        return self._storage
 
     def on_swap_item(self, payload: bytes):
         # 0x0313 drag between slots (bag <-> bag, bag <-> equipment).

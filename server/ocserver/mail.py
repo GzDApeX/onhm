@@ -147,7 +147,7 @@ class Mail:
         del items[i]
         self.s.db.update_mail(row["id"], items=items)
         if not self.s.inventory_initialized:
-            self.s.send(0x0ac8, build_inventory_init(ch.wire_guid(self.guid)))
+            self.s.send(0x0ac8, self.s.inventory_header())
             self.s.inventory_initialized = True
         raw = (getattr(self.s.server, "item_catalog", {}).get(entry) or {}).get("raw")
         self.s.send(0x0094, build_item_object_create(item["guid"], entry, count, item["slot"], raw=raw))

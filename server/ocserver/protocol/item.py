@@ -61,18 +61,18 @@ def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None
     return struct.pack(f'<Q{len(fields)}I', guid, *fields)
 
 
-def build_inventory_init(hero_guid):
+def build_inventory_init(hero_guid, sizes=(BAG_END - BAG_START, 0, 0, 0)):
     """0x0ac8: [C] HandleGetItemStorage @0x10002b0ac reads hero guid, then
     ItemStorage::LoadFromCreatePacket @0x100121498 reads u32 x4 capacity
-    fields (+0xef8,+0xefc,+0xf00,+0xf04), u32 item count, item records.
-    [C] FindFreeInventorySubSlot @0x100120dd0 uses +0xef8 as capacity.
-    [I] Grant 120 normal inventory slots (21..140, IsBagSlot @0x100120aa8).
-    [U] Other capacities are zero; zero records, individual 0x94s follow.
+    fields (+0xef8 bag, +0xefc gem bag, +0xf00 bank, +0xf04 gem bank), u32 item count,
+    item records. [C] FindFreeInventorySubSlot @0x100120dd0 uses them as capacities and the
+    bag UI shows bag / 12 pages. Sizes come from storage.py (the storage_upgrade table).
+    Zero records here; individual 0x94s follow.
     This is sent before replay so CleanStorage cannot erase newly created items.
     """
     if hero_guid >> 32 != 0x20a:
         raise ValueError('expected hero guid')
-    return struct.pack('<Q5I', hero_guid, BAG_END - BAG_START, 0, 0, 0, 0)
+    return struct.pack('<Q5I', hero_guid, *sizes, 0)
 
 
 # ---------------------------------------------------------------- equipping

@@ -102,7 +102,7 @@ class CraftingFlowTests(tq.QuestFlowTests):
             (0x24a, spell.build_spell_start(self.guid, BOOTS_RECIPE, 0, 139, self.guid, pos)),
             (0x9c, build_object_remove(flux['guid'])),                          # smallest stack first
             (0x31c, build_item_count(bronze['slot'], bronze['guid'], 1)),
-            (0xac8, build_inventory_init(self.guid)),                       # the bag was empty at login
+            (0xac8, build_inventory_init(self.guid, self.session.storage.sizes())),                       # the bag was empty at login
             (0x94, build_item_object_create(boots['guid'], BOOTS, 1, boots['slot'],
                                             raw=self.server.item_catalog[BOOTS]['raw'])),
             (0x9e, world.build_value_update(self.guid, {77: 300 + SKILL_GAIN})),

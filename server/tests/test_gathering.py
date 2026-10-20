@@ -209,7 +209,7 @@ class GatherFlowTests(tq.QuestFlowTests):
         frames = await self.frames()
         bronze = next(r for r in self.db.list_items(hero) if r['entry_id'] == BRONZE)
         self.assertEqual(bronze['count'], expected[0][1])
-        self.assertEqual(frames, [(0xac8, build_inventory_init(self.guid)),
+        self.assertEqual(frames, [(0xac8, build_inventory_init(self.guid, self.session.storage.sizes())),
                                   (0x94, build_item_object_create(bronze['guid'], BRONZE, expected[0][1], bronze['slot'],
                                                                   raw=catalog[BRONZE]['raw'])),
                                   (0x302, loot.build_loot_item_remove(node, 0, self.guid)),

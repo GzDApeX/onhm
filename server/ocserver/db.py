@@ -128,6 +128,8 @@ class Database:
         with self._lock:
             # Outside the numbered SCHEMA so branches adding versions do not collide.
             self.conn.executescript(TALENT_TABLE)
+            from .storage import STORAGE_TABLE
+            self.conn.executescript(STORAGE_TABLE)
 
     def _migrate(self):
         with self._lock:
@@ -336,7 +338,11 @@ class Database:
         from .protocol.item import BAG_START, BAG_END
         with self._lock:
             used = {r["slot"] for r in self.list_items(character_guid)}
-            return next((s for s in range(BAG_START, BAG_END) if s not in used), None)
+            # storage.py: the bag's capacity (the whole range until its first use stores one)
+            row = self.conn.execute("SELECT bag FROM character_storage WHERE character_guid = ?",
+                                    (character_guid,)).fetchone()
+            end = min(BAG_END, BAG_START + row[0]) if row else BAG_END
+            return next((s for s in range(BAG_START, end) if s not in used), None)
 
     def add_item(self, character_guid, entry_id, count=1, prefix=0):
         """Atomically reserve a bag slot and globally unique high-word-4 guid."""
