@@ -129,8 +129,12 @@ class Group:
             if m is not skip:
                 m.send(opcode, payload)
 
-    def create_packet(self):
-        return tp.build_create(self.leader, self.loot_method, self.loot_quality, self.infos())
+    def create_packet(self, viewer=None):
+        """The member list for `viewer`, without the viewer itself: the client draws every
+        listed member in its three mate frames (DlgTeam), so listing the hero put the player's
+        own name in the party frames (seen with bots, 2026-10-20) [I]."""
+        return tp.build_create(self.leader, self.loot_method, self.loot_quality,
+                               [i for i in self.infos() if viewer is None or i.guid != viewer.guid])
 
     def full(self):
         return len(self.members) >= MAX_MEMBERS
@@ -165,9 +169,9 @@ class Groups:
         self.by_member[member.guid] = group
         if len(group.members) == 2:          # new group: the leader gets the whole list too
             for m in group.members.values():
-                m.send(tp.CREATE, group.create_packet())
+                m.send(tp.CREATE, group.create_packet(m))
         else:
-            member.send(tp.CREATE, group.create_packet())
+            member.send(tp.CREATE, group.create_packet(member))
             group.broadcast(tp.MEMBER_ADD, tp.build_member_add(member.info()), skip=member)
         group.sent = {g: m.info() for g, m in group.members.items()}
         self._start()
@@ -209,7 +213,7 @@ class Groups:
         if isinstance(member, PlayerMember):
             member.s = session
         session.party.member = member
-        member.send(tp.CREATE, group.create_packet())
+        member.send(tp.CREATE, group.create_packet(member))
         self.push(group, force=True)
 
     def left(self, session):
@@ -248,8 +252,10 @@ class Groups:
             if force or group.sent.get(guid) != info:
                 changed.append(info)
                 group.sent[guid] = info
-        if changed:
-            group.broadcast(tp.UPDATE, tp.build_update(members=changed))
+        for m in group.members.values():
+            others = [i for i in changed if i.guid != m.guid]
+            if others:
+                m.send(tp.UPDATE, tp.build_update(members=others))
 
     # -- kills -----------------------------------------------------------------------
     def nearby(self, session):

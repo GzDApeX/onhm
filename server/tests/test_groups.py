@@ -171,13 +171,16 @@ class World(unittest.IsolatedAsyncioTestCase):
 
 
 class PartyTests(World):
-    async def test_invite_accept_builds_the_same_list_for_both(self):
+    async def test_invite_accept_lists_the_others_for_each(self):
         mine, theirs = await self.group_up()
-        self.assertEqual(mine, theirs)
+        # Each list leaves out its receiver: the client draws every listed member in the party
+        # frames, so its own hero must not be in it.
+        self.assertEqual(mine[:3], theirs[:3])
         leader, method, quality, members = mine
         self.assertEqual((leader, method, quality), (self.a.guid, 0, 3))
-        self.assertEqual([m[:2] for m in members], [(self.a.guid, "Ann"), (self.b.guid, "Bob")])
-        self.assertEqual(members[0][2:], (self.session(self.a).map_id, 0, 1, 100, 100, 1))
+        self.assertEqual([m[:2] for m in members], [(self.b.guid, "Bob")])
+        self.assertEqual([m[:2] for m in theirs[3]], [(self.a.guid, "Ann")])
+        self.assertEqual(theirs[3][0][2:], (self.session(self.a).map_id, 0, 1, 100, 100, 1))
 
     async def test_decline_and_errors(self):
         self.a.invite("bob")
@@ -232,8 +235,8 @@ class PartyTests(World):
         await self.b.until(0x4D)
         self.b.send(0x4E)
         _, _, _, members = read_create(await self.b.until(tp.CREATE))
-        self.assertEqual([m[0] for m in members], [self.a.guid, self.b.guid])
-        self.assertEqual(members[1][-1], 1)                              # online again
+        self.assertEqual([m[0] for m in members], [self.a.guid])         # Bob's list: the others
+        self.assertEqual(members[0][-1], 1)                              # Ann online
 
     async def test_team_chat_reaches_the_group(self):
         self.b.send(0x420, PacketWriter().u32(chat.TEAM).u64(0).str16("x").str16("").bytes())

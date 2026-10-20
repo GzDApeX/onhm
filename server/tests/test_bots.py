@@ -19,6 +19,15 @@ class GuidTests(unittest.TestCase):
         self.assertFalse(bots.is_bot_guid(0x20a00000001))
 
 
+class PartyTests(unittest.TestCase):
+    def test_party_is_tank_healer_and_two_dps(self):
+        self.assertEqual(bots.party_for(1), [4, 2, 3])          # warrior tanks: monk, mage, ranger
+        self.assertEqual(bots.party_for(4), [1, 2, 3])          # monk heals: warrior, mage, ranger
+        self.assertEqual(bots.party_for(2), [1, 4, 3])          # mage: warrior, monk, ranger
+        self.assertEqual(bots.party_for(1, [4]), [2, 3])
+        self.assertEqual(bots.party_for(1, [2, 3]), [4])
+
+
 class BotFlowTests(tq.QuestFlowTests):
     givers = []
     test_offer_accept_kill_turn_in = None
@@ -138,6 +147,21 @@ class BotFlowTests(tq.QuestFlowTests):
         self.assertTrue(bot.alive)
         self.assertEqual(bot.hp, bot.max_hp)
         self.assertIn(0x502, [op for op, _ in await self.frames()])
+
+    async def test_bot_party_fills_the_group_without_the_hero_in_its_own_frames(self):
+        frames = await self.chat('.bot party')
+        self.assertEqual(sorted(b.klass for b in bots.Bots.of(self.server).mine(self.session)), [2, 3, 4])
+        creates = [b for op, b in frames if op == tp.CREATE]
+        self.assertTrue(creates)
+        from ocserver.protocol.packet import PacketReader
+        r = PacketReader(creates[0])                            # sent when the first bot joins
+        self.assertEqual(r.u64(), self.guid)                    # the hero leads
+        r.u32(); r.u32(); r.str16()
+        self.assertEqual(r.u32(), 1)                            # ... but is not in its own list
+        self.assertNotEqual(r.u64(), self.guid)
+        self.assertEqual(len([op for op, _ in frames if op == tp.MEMBER_ADD]), 2)
+        frames = await self.chat('.bot party')
+        self.assertTrue(any(b'already' in body for op, body in frames if op == 0x421))
 
     async def test_group_limit_and_remove(self):
         for klass in ('warrior', 'mage', 'monk'):

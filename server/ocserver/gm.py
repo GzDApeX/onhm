@@ -472,11 +472,16 @@ class GMCommands:
         self.reply(f"Travelling to {data.spots[spot]['name']}.", t)
 
     def cmd_bot(self, args, t):
-        """.bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list - party bots"""
+        """.bot party | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list - party bots"""
         from .bots import Bots, CLASSES
         bots = Bots.of(self.s.server)
         sub = args[0].lower() if args else 'list'
-        if sub == 'add' and len(args) in (2, 3) and args[1].lower() in CLASSES:
+        if sub == 'party':
+            added = bots.fill_party(self.s)
+            names = {1: 'tank', 4: 'healer', 2: 'damage', 3: 'damage'}
+            self.reply(', '.join(f"{b.name} ({names[b.klass]})" for b in added) + ' joined your group.'
+                       if added else 'Your group already has its tank, healer and damage.', t)
+        elif sub == 'add' and len(args) in (2, 3) and args[1].lower() in CLASSES:
             bot = bots.add(self.s, CLASSES[args[1].lower()], args[2].capitalize() if len(args) == 3 else None)
             self.reply(f"{bot.name} the {args[1].lower()} joined your group.", t)
         elif sub == 'remove':

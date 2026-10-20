@@ -27,18 +27,19 @@ Policy [I]:
   * Threat (combat.py): creatures hit whoever has the most threat. A warrior bot's damage counts
     THREAT_MULT x and it goes after creatures that are hitting someone else first (tanking); heals
     add half their amount to every creature fighting the master.
-  * HP and death: creature swings use the hero's melee formula against the bot (no defence
-    rolls); HP shows on the bot's bar and party frame. At 0 the bot dies (0x0507 UnitDead), drops
+  * HP and death: a bot has a hero's max HP and defence for its class, level and kit
+    (hero_stats.compute); creature swings roll miss/dodge/parry/block like against the hero; HP shows on the bot's bar and party frame. At 0 the bot dies (0x0507 UnitDead), drops
     out of every threat table and stands still; REVIVE_AFTER seconds after the fight ends (no
     creature chasing the master) it gets up with full HP (0x0502 PlayerRevive). The master's own
     death ends the fight for all (creatures evade).
 """
 import logging
 import math
+import random
 import time
 
 from . import groups as gr
-from . import server_tables
+from . import hero_stats, server_tables
 from .protocol import character as ch, world
 from .protocol import item as it
 from .protocol.combat import (MELEE_RESULT, UNIT_DEAD, build_creature_move, build_melee_result,
@@ -50,12 +51,27 @@ log = logging.getLogger(__name__)
 
 BOT_LOW_BASE = 0x7E000000           # [I] bot guids: 0x20a << 32 | BOT_LOW_BASE + n (no DB row)
 CLASSES = {'warrior': 1, 'mage': 2, 'ranger': 3, 'monk': 4}
+TANK, HEALER = 1, 4
+DPS = (2, 3)
+# [I] a dungeon group: one tank, one healer, two damage dealers; the master fills one place
+ROLE_OF = {1: 'tank', 4: 'healer', 2: 'dps', 3: 'dps'}
+
+
+def party_for(master_class, present=()):
+    """The classes to add so the group is tank + healer + 2 dps, given the master's class and
+    the bots already there (warrior tank, monk healer, mage and ranger damage)."""
+    want = [TANK, HEALER, *DPS]
+    for k in (master_class, *present):
+        if k in want:
+            want.remove(k)
+        elif ROLE_OF.get(k) == 'dps':
+            want.remove(next(d for d in DPS if d in want)) if any(d in want for d in DPS) else None
+    return want[:3]
 NAMES = {1: ('Brannoc', 'Hilde', 'Torvald'), 2: ('Elowen', 'Mirabel', 'Quill'),
          3: ('Fenna', 'Ashby', 'Rook'), 4: ('Oswin', 'Sera', 'Tamsin')}
 TICK = 0.5
 FOLLOW_SLACK = 2.5                  # metres off its spot before a bot walks
 FORMATION = ((-2.5, -2.0), (2.5, -2.0), (0.0, -4.0))    # (right, forward) metres per bot slot
-HP_PER_LEVEL = 60                   # [I] until bot stats use hero_stats
 ASSIST_RANGE = 30.0                 # [I] metres from the master
 HEAL_BELOW = 0.7                    # [I] monk heals the master under 70 % HP
 MELEE, RANGED = 2.2, 16.0           # [I] attack ranges in metres
@@ -91,7 +107,12 @@ class Bot(gr.Member):
         row = master.selected_row
         self.race, self.gender = row['race'], (serial % 2)
         self.level = master.hero_fields.get(ch.F_LEVEL, row['level'])
-        self.max_hp = self.hp = HP_PER_LEVEL * self.level + 100
+        self.worn = self.wear()
+        kit = server_tables.player_create(server_tables.load_server_tables(master.server), self.race, klass)
+        # the same formulas as a hero of this class, level and gear (hero_stats.py)
+        self.stats = hero_stats.compute(klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},
+                                        start=kit['stats'] if kit else None)
+        self.max_hp = self.hp = self.stats['max_hp']
         self.slot = 0
         self.pos = tuple(master.hero_pos)
         self.map_id = master.map_id
@@ -121,6 +142,10 @@ class Bot(gr.Member):
 
     # -- the client's view --------------------------------------------------------
     def equipment(self):
+        return it.equip_block(self.worn)
+
+    def wear(self):
+        """slot -> (entry, raw): the class start kit's equippable items."""
         kit = server_tables.player_create(server_tables.load_server_tables(self.master.server),
                                           self.race, self.klass) or {}
         catalog = getattr(self.master.server, 'item_catalog', {})
@@ -132,7 +157,7 @@ class Bot(gr.Member):
             slot = it.equip_slot_for(raw, set(worn))
             if slot is not None:
                 worn[slot] = (entry, raw)
-        return it.equip_block(worn)
+        return worn
 
     def fields(self):
         f = {ch.F_LEVEL: self.level, ch.F_GENDER: self.gender, ch.F_RACE: self.race,
@@ -255,11 +280,14 @@ class Bot(gr.Member):
         self.master.send(0x009e, world.build_value_update(self.guid, {ch.F_HP: self.hp}))
 
     def take_swing(self, mob_guid, mob, rng=None):
-        from .combat import melee_damage
+        from .combat import defend, melee_damage
         if not self.alive:
             return
-        amount = min(self.hp, melee_damage(mob['level']))
-        self.master.send(MELEE_RESULT, build_melee_result(mob_guid, self.guid, 0, amount))
+        result, amount = defend(melee_damage(mob['level']), self.stats['attributes'], rng or random)
+        amount = min(self.hp, amount)
+        self.master.send(MELEE_RESULT, build_melee_result(mob_guid, self.guid, result, amount))
+        if amount == 0:
+            return
         self.set_hp(self.hp - amount)
         if self.hp == 0:
             self.die(mob_guid)
@@ -373,6 +401,17 @@ class Bots:
         self._start()
         log.info('%s added bot %s (class %d, level %d)', session.peer, name, klass, bot.level)
         return bot
+
+    def fill_party(self, session):
+        """`.bot party`: add the bots that make tank + healer + 2 dps around the master."""
+        present = [b.klass for b in self.mine(session)]
+        added = []
+        for klass in party_for(session.selected_row['class'], present):
+            try:
+                added.append(self.add(session, klass))
+            except ValueError:
+                break
+        return added
 
     def remove(self, session, bot):
         bot.hide()

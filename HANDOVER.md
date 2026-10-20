@@ -2,7 +2,12 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, party bots step 1 (`bots.py`, tests `test_bots.py`): `.bot add
+Last update: 2026-10-20, party frames no longer list the player themself (each member's 0x0410/0x0411
+lists only the others; the client drew every listed member), `.bot party` fills the group to tank +
+healer + 2 dps around your class (warrior tank, monk healer, mage/ranger dps), and bots get a hero's
+max HP and defence rolls for their class/level/kit (hero_stats.compute). First dungeon run with bots
+(Knahswahs, XPTest 10 + warrior + monk): the bots followed into the instance, fought, and the party was
+wiped by Human Prisoner Capo 2690 (level 20 boss); bots revived after; before that party bots step 1 (`bots.py`, tests `test_bots.py`): `.bot add
 <warrior|mage|ranger|monk> [name]` makes a server-controlled Player (guid 0x20a7e00000n, sent with the hero
 create packet: [C] SpawnUnit builds a Player for any other 0x20a guid) wearing its class start kit, adds
 it to your group (party frames), and it follows you (0x0096) and reappears after map/dungeon changes;
