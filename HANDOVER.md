@@ -2,7 +2,9 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, APK icon patch kit merged (docs/APK_2.5.1.md "Blank icons on iOS":
+Last update: 2026-10-20, APK prefixes/rare spawns/spell groups merged (random item prefixes with
+schema v11 `items.prefix`, zone_creature rare spawn chances, talent modifiers over all four
+spell-group mask words; checked headless, not in the real client); before that APK icon patch kit merged (docs/APK_2.5.1.md "Blank icons on iOS":
 157 item/spell icons blank on iOS restored from the APK; built in ../apk-2.5.1-patch/icons/, not
 installed yet); before that 2026-10-20, APK 2.5.1 third pass merged (docs only: docs/APK_2.5.1.md "Third pass";
 the 2.5.1 client speaks our exact protocol, its other assets are not better than iOS); before that
@@ -16,6 +18,18 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**APK prefixes, rare spawns, spell groups (merged 2026-10-20, `server_tables.py`, `loot.py`,
+`protocol/item.py`, `spell_data.group_mask`, tests in `test_server_tables.py`, docs/GAMEPLAY.md
+"Random item prefixes", "Rare spawns", "Server tables from the APK"):** gear from the loot tables
+with item_prefix rows drops with a random prefix ("<item> of the Earth"): saved in `items.prefix`
+(schema v11), sent in the item body (prefix name id + stat pairs; client readers [C]), counted in
+hero stats when worn; amounts [I] (item level x 0.5/0.75/1.0 by tier). zone_creature rare mounts
+and pets appear with their % chance. spell_group showed spell_new col 44..47 are one 128-bit mask:
+talent modifiers now compare all of it (344 modifier ranks instead of 235). c_skills and config are
+useless (docs/APK_2.5.1.md). **Checked headless (local server):** a prefixed Dusty Squire's Boots
+replays at login as 104 bytes with prefix name 3558 and (Str, 4). **Not yet checked in the real
+client:** the prefixed name and the extra tooltip line; the boosted talents in combat. Mail and
+the auction house drop an item's prefix (they store entry/count only): follow-up.
 **APK icon patch (merged 2026-10-20, `scripts/apk_icon_patch.py`):** 131 items (VIP pets/cards,
 zongzi, certificates, O&C knowledge cards, festival gift bags; ids 516xxx) and 26 spells (VIP
 mounts, fashion, zongzi buffs) have no icon on iOS; vendors, quests 500002-500012 and the APK loot
