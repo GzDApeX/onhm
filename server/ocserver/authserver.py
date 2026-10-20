@@ -169,6 +169,41 @@ class AuthService:
             "expire": str(int(time.time()) + self.cfg.token_ttl_seconds),
         }
 
+    # --- Android 2.5.1 client: platform login (docs/ANDROID.md) -------------------------------
+    # The repack auto-logs in: DlgLogin::Update (libgame 0x5d17bc) keeps a random `install_id` in
+    # its local config and calls Game::SendUCGetLogin(install_id, install_id), which GETs
+    # UC_HOST?action=<platform action>&ggi=<ggi>&code=<install_id>&sid=<install_id>
+    # (GLXWebComponent::SendGetLogin 0xab45f0; the action comes from a per-platform table:
+    # getlogin / getmiuilogin / get91login / getoppologin; this build sends getmiuilogin).   [C]
+    # HandleGetLogin (0xac8440) reads status/msg/uid/access_token/osp_token/token_expired/
+    # lobby_token (asString). WebSession::HandleUCGetLogin (0x5303d8) needs status "0" and a
+    # non-empty access_token, then FinishAuthenticateUCsid sets the world Logon's account = uid
+    # and token = access_token. token_expired is in minutes (x60; 0 -> 600 s).               [C]
+    PLATFORM_LOGIN_ACTIONS = ("getlogin", "getmiuilogin", "get91login", "getoppologin")
+
+    @staticmethod
+    def android_account(code: str) -> str:
+        """Stable account name for one Android install (install_id -> 'android_<id>')."""
+        clean = "".join(ch for ch in code if ch.isalnum() or ch in "-_")[:48]
+        return f"android_{clean}" if clean else ""
+
+    def platform_login(self, qs: dict) -> tuple[int, dict]:
+        action = qs.get("action", ["getmiuilogin"])[0]
+        code = qs.get("code", [""])[0] or qs.get("sid", [""])[0]
+        gluid = self.android_account(code)
+        if not gluid:
+            return 200, {"status": "502", "msg": "missing code", "action": action}
+        token = secrets.token_hex(32)
+        with self._lock:
+            self.db.upsert_account_token(gluid, token, self.cfg.default_account_level)
+        log.info("android login ok action=%s gluid=%r ggi=%s", action, gluid,
+                 qs.get("ggi", [""])[0])
+        return 200, {
+            "status": "0", "msg": "", "action": action,
+            "uid": gluid, "access_token": token, "osp_token": token, "lobby_token": token,
+            "token_expired": str(max(1, self.cfg.token_ttl_seconds // 60)),
+        }
+
     def verifytoken(self, qs: dict) -> tuple[int, dict]:
         return 200, {"status": "0", "msg": "", "error": "0"}
 
@@ -241,6 +276,7 @@ class AuthService:
             "getconsumedinfo": self.getconsumedinfo,
             "getusercharacter": self.getusercharacter,
             "getusercharactor": self.getusercharacter,
+            **{a: self.platform_login for a in self.PLATFORM_LOGIN_ACTIONS},
         }.get(action)
         if handler is None:
             log.warning("web-api UNHANDLED action=%r qs=%s -> returning status:0 stub", action, qs)

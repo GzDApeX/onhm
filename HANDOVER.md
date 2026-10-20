@@ -2,7 +2,8 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, gathering moved onto the real Ore_Point spawns with APK zone pools and node
+Last update: 2026-10-20, Android client built (`../ipas/onhm-android-v0.1.apk`, docs/ANDROID.md;
+not yet run on a device); before that gathering moved onto the real Ore_Point spawns with APK zone pools and node
 loot; before that APK prefixes/rare spawns/spell groups merged (random item prefixes with
 schema v11 `items.prefix`, zone_creature rare spawn chances, talent modifiers over all four
 spell-group mask words; checked headless, not in the real client); before that APK icon patch kit merged (docs/APK_2.5.1.md "Blank icons on iOS":
@@ -19,6 +20,24 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Android client (merged 2026-10-20, docs/ANDROID.md, `scripts/build_android.sh`, tools in
+`re/tools/android/`, tests `AndroidPlatformLoginTests` + `test_android_tools.py`):**
+`../ipas/onhm-android-v0.1.apk` (3.0 GB) is the 2.5.1 repack pointed at 192.168.0.26 (world 7011,
+web 8080). Install: `adb install -r ../ipas/onhm-android-v0.1.apk`, or copy it to the phone and open
+it (allow unknown apps); uninstall any original copy first (same package, other signature). The
+phone needs **32-bit ARM support** (libgame.so is armeabi-v7a only: Pixel 7+ and some 2024+ phones
+can't run it) and Android 7+. What changed: the "Jiagu" layer is an OnDev shell whose dex key is
+bound to the signing cert, so the real dex is decrypted offline and shipped as classes.dex (the
+shell's appComponentFactory removed); the UC SDK was already stripped by the repackers (no UC
+servers, no bypass needed); conf.bin's game.conf `server1`/`UC_HOST` retargeted (other servers and
+the repackers' platform logins removed); repacked entry by entry, zipaligned, signed v2+v3 with
+`../android-work/onhm-debug.keystore` (keep it: updates must use the same key). Login is automatic
+per install: `GET ?action=getmiuilogin&code=<install_id>`, which the server now answers
+(account `android_<install_id>`; no username screen, so characters don't carry over from iOS).
+S2C handler table 299/299 identical to iOS 2.2.2, Logon same layout (proto 119), character list
+same. **Unchecked:** never run (no device on the Mac; the SDK's emulator image is 64-bit only and
+Apple Silicon can't run 32-bit ARM), other C2S/S2C payload layouts. First run: watch the PC log
+for `android login ok` then `Logon account='android_…' proto=119`.
 **APK prefixes, rare spawns, spell groups (merged 2026-10-20, `server_tables.py`, `loot.py`,
 `protocol/item.py`, `spell_data.group_mask`, tests in `test_server_tables.py`, docs/GAMEPLAY.md
 "Random item prefixes", "Rare spawns", "Server tables from the APK"):** gear from the loot tables
@@ -256,7 +275,8 @@ main session installs builds there.
 
 ## Next ideas (not started)
 Showing other players' models to each other (needed for groups to look right), guilds, a nightly DB
-backup on the PC (needs the owner's OK: it adds a scheduled task), and an Android build.
+backup on the PC (needs the owner's OK: it adds a scheduled task), and a real-device run of the
+Android build.
 
 ## Environment (memory doesn't carry between Claude accounts, so it's recorded here)
 - Repo: GzDApeX/onhm (private), checked out at `/Volumes/Krys SSD/GameDev/ONHM/woc`. Server is
@@ -265,6 +285,7 @@ backup on the PC (needs the owner's OK: it adds a scheduled task), and an Androi
   `sh scripts/deploy.sh` pushes main and triggers the PC's "OAC Server AutoUpdate" task, which
   tests and restarts (it won't run on battery). Log: `C:\OAC_SERVER\repo\windows\logs_server.out`.
   Admin: http://192.168.0.26:8090/admin/items.
+- Android: `../ipas/onhm-android-v0.1.apk` (rebuild: `sh scripts/build_android.sh`, see docs/ANDROID.md).
 - iPhone: `../ipas/testing_v0.1-utf8.ipa`, installed by the owner with iloader (not testing_v0.1.ipa,
   see "Phone build").
 - Mac test client: PlayCover with `../ipas/testing_v0.1.ipa` (ad-hoc signed, points at the PC).

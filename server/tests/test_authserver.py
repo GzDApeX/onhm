@@ -173,6 +173,42 @@ class AuthenticatedReadTests(AuthServerTestBase):
         self.assertFalse(client_accepts_authenticated(obj, consumedinfo=True))
 
 
+class AndroidPlatformLoginTests(AuthServerTestBase):
+    """Android 2.5.1: GET ?action=getmiuilogin&ggi=..&code=<install_id>&sid=<install_id>."""
+
+    def setUp(self):
+        super().setUp()
+        self.svc = AuthService(self.cfg, self.db, self.key)
+        self.qs = {"action": ["getmiuilogin"], "ggi": ["51141"],
+                   "code": ["1760918400123456789"], "sid": ["1760918400123456789"]}
+
+    def test_response_passes_handle_uc_get_login(self):
+        code, obj = self.svc.web_api("getmiuilogin", self.qs)
+        self.assertEqual(code, 200)
+        self.assertEqual(obj["status"], "0")       # atoi(status) == 0
+        self.assertTrue(obj["access_token"])        # empty access_token -> ReturnToLogin
+        self.assertEqual(obj["uid"], "android_1760918400123456789")
+        self.assertTrue(all_leaf_values_are_strings(obj))
+        self.assertGreater(int(obj["token_expired"]), 0)
+
+    def test_same_install_same_account_and_world_logon_token(self):
+        _, first = self.svc.web_api("getmiuilogin", self.qs)
+        _, second = self.svc.web_api("getmiuilogin", self.qs)
+        self.assertEqual(first["uid"], second["uid"])
+        acct = self.db.get_account(second["uid"])
+        self.assertEqual(acct["token"], second["access_token"])  # Logon(uid, access_token) matches
+
+    def test_every_platform_action_and_sid_fallback(self):
+        for action in AuthService.PLATFORM_LOGIN_ACTIONS:
+            _, obj = self.svc.web_api(action, {"action": [action], "sid": ["abc"]})
+            self.assertEqual((obj["status"], obj["uid"]), ("0", "android_abc"), action)
+
+    def test_missing_code_rejected_and_odd_chars_dropped(self):
+        _, obj = self.svc.web_api("getmiuilogin", {"action": ["getmiuilogin"]})
+        self.assertNotEqual(obj["status"], "0")
+        self.assertEqual(AuthService.android_account("a b/c'd;"), "android_abcd")
+
+
 class HttpEndToEndTests(AuthServerTestBase):
     def setUp(self):
         super().setUp()
