@@ -85,6 +85,9 @@ class WorldSession:
             0x0319: self.on_equip_item,
             0x0313: self.on_swap_item,
             0x0310: lambda p: self.storage.on_upgrade(p),
+            0x0A07: lambda p: self.dungeon_queue.on_join(p),
+            0x0A0C: lambda p: self.dungeon_queue.on_confirm(p),
+            0x0A0D: lambda p: self.dungeon_queue.on_quit(p),
             0x032A: lambda p: self.storage.on_sort(p),
             0x0318: self.on_destroy_item,
             0x031B: self.on_use_item,
@@ -571,6 +574,13 @@ class WorldSession:
         """0x0AC8 body with this hero's bag/bank sizes (storage.py)."""
         from .protocol.item import build_inventory_init
         return build_inventory_init(character.wire_guid(self.selected_guid), self.storage.sizes())
+
+    @property
+    def dungeon_queue(self):
+        from .dungeon_queue import DungeonQueue
+        if getattr(self, '_dungeon_queue', None) is None:
+            self._dungeon_queue = DungeonQueue(self)
+        return self._dungeon_queue
 
     @property
     def storage(self):
