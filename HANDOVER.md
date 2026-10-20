@@ -2,7 +2,9 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, quest marks fixed (purple only on daily/repeatable quests) and class/race-only
+Last update: 2026-10-20, travel merged (area triggers into/out of every dungeon and between maps,
+teleporter NPCs with the area-map "bus" prices, summoning stones; checked headless, not yet in the
+client); before that quest marks fixed (purple only on daily/repeatable quests) and class/race-only
 quests limited to their class/race (docs/GAMEPLAY.md "Quests"; not yet checked in the client); before that Android client built (`../ipas/onhm-android-v0.1.apk`, docs/ANDROID.md;
 not yet run on a device); before that gathering moved onto the real Ore_Point spawns with APK zone pools and node
 loot; before that APK prefixes/rare spawns/spell groups merged (random item prefixes with
@@ -21,6 +23,31 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Travel (merged 2026-10-20, `travel.py`, data `server/data/catalog/travel.json` from
+`game_data.build_travel`, tests `test_travel.py`, docs/GAMEPLAY.md "Travel" and "Dungeon instances"):**
+the game's portals are invisible static objects (staticobject_proto type 102) with a radius in
+staticobject_spawns col 15; 51 of them move the hero (every dungeon entrance/exit, main city <->
+High Forest, Under Realm <-> Frostlund, moor <-> temple, Palace well, Caligula's king, Eidolon's
+scenes, Amusement Park). Their scripts (APK `scripts` table -> graphml) aren't shipped, so each is
+paired with the teleport_spot it names [I]. The server fires one when the hero walks into it
+(never on arrival/login); dungeon spots enter the instance (level-gated), exits leave it. The
+invented 4 m portals are gone except for Eidolon's Horizon and Pirate Island, which have no
+entrance trigger. Field trials (map 31, level 70, solo) added. Teleporter NPCs (creature flag
+0x2000000, 55 spawns) open the area map in teleport mode: 0x022F -> 0x0230 price (cheapest
+t_bus_route path, legs summed [I]; free with the One-Month Teleport Pass 7559 [I]) -> 0x0231 pays and
+moves. Orc Teleporter 1879's gossip links go to Tear Coast/Dragon Swamp/Great Desert. The 12
+summoning stones beside dungeons are spawned (type 105 opens DlgSummon); summoning sends members
+0x068B, they answer 0x068C, the caster hears 0x068D (refused / level too low), accept = beside the
+stone. GM `.travel` (list triggers here / go to a spot). **Checked headless (local server):** walk
+into "to main city" -> map 13, back -> map 1 at out_main_city; Swamp Eye refused at level 1, entered
+at 25 (instance 1), its exit trigger -> map 1; Silent Town teleporter: Cliffwatch 45c (same map),
+Vega Square 3893c (map 4); Ann at jail_stone summoned Bob (accept -> moved beside it).
+**Not yet checked in the real client (need these):** walking into a visible portal (does the portal
+art sit on the trigger? does the map change play?); tapping a teleporter NPC: the area map in
+teleport mode, the price box, being moved; tapping a stone: DlgSummon lists the team, the summon
+prompt on the other player; the Orc Teleporter's gossip links. Open: the price rule, Pirate
+Island/Eidolon's real entry, quest/script triggers (not travel) still do nothing, the old SandBox
+`<teleport=...>` gossip tags (0x0510/0x0511) aren't served.
 **Android client (merged 2026-10-20, docs/ANDROID.md, `scripts/build_android.sh`, tools in
 `re/tools/android/`, tests `AndroidPlatformLoginTests` + `test_android_tools.py`):**
 `../ipas/onhm-android-v0.1.apk` (3.0 GB) is the 2.5.1 repack pointed at 192.168.0.26 (world 7011,
