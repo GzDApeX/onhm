@@ -230,7 +230,10 @@ zone pools and caps from the APK's zone_object (Tear Coast: 80 of 215 points, Br
 shared by everyone on the server, and yield the APK's static-object loot (Bronze Metal: 2-4 Bronze
 Mineral, no Flux). Anyone can gather; profession skill rises only with a profession. The nearest
 point to the human start is ~208 m west, around (-205, 8, 39): `.tele -205 8.4 39.4`. Checked
-headless on a local server (5 nodes appeared there). **Not yet checked in the real client.**
+headless on a local server (5 nodes appeared there). **Checked in the real client (v0.3, 2026-10-20):**
+no ore in town any more; at `.tele -200 8.4 39.4` (Cliff Passage Valley) a Bronze Metal node stood on
+Ore_Point 1902, Gather Mine gave 4 Bronze Mineral and no Flux, Pick All took it and the node vanished.
+Don't teleport onto the point itself: the hero ends up inside the rock and taps miss.
 
 **Deploy restarts no longer crash a client in the world (merged + deployed 2026-10-19, `handover.py`,
 tests in `test_handover.py`, cause with addresses in docs/WINDOWS_SETUP.md "Restart handover"):**
