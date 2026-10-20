@@ -11,7 +11,10 @@ mage shows as a robed player with a staff, name over head, and in the party fram
 bots attack the master's target once it fights (else whatever chases the master within 30 m) with
 their class's first spell (Swift Strike / Fireball / Rapid Shot / Arrow of Faith, real cast times and
 visuals); a monk heals the master below 70 % HP (Rapid Healing). Creatures still only attack the
-master (no threat/tanking yet). Combat checked headless only. Ideas from mod-playerbots / BloogBot, no code taken; before that bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
+master (no threat/tanking yet). **Combat checked in the client (17:58):** with Elowen (mage) and Oswin
+(monk) in the party, attacking a `.mob 975` goblin made both cast at it (0x024A from the bots: Fireball
+10000, Arrow of Faith 10588; Oswin's hit logged as attacker 0x20a7e000002 for 10). Next: threat (creatures
+attacking bots, warrior tanking), bot HP/death, mana/rest, bots in group dungeons. Ideas from mod-playerbots / BloogBot, no code taken; before that bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
 120 slots (10 pages); now each character has stored sizes from storage_upgrade (bag 12, gem bag 12,
 bank 24, gem bank 24; existing characters' bags grow in 6-slot steps to cover their items), bag
 upgrades (0x0310 -> 0x0311) charge the table's money (gem-priced steps 66+ refused: no gem currency
