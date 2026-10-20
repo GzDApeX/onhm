@@ -60,6 +60,7 @@ S_SUMMON_REQUEST, C_SUMMON_ACCEPT, S_SUMMON_RESULT = 0x068B, 0x068C, 0x068D
 SUMMON_OK, SUMMON_REFUSED, SUMMON_LEVEL = 0, 0xA003, 0xA017
 STONE_TYPE = 105                 # [C] static object type 0x69: DlgSummon
 FLAG_TELEPORTER = 0x2000000      # [C] creature+0x630 bit 25 -> ShowMapTeleport
+ARRIVAL_CLEAR = 20.0             # [I] face away from a trigger this close to the arrival point
 TELEPORTER_REACH = 15.0          # [I] the NPC must be this close when a teleport is asked/paid
 STONE_REACH = 10.0               # [I] the caster must stand this close to the stone
 SUMMON_SECONDS = 120.0           # [I] how long a summon request stays valid
@@ -155,6 +156,7 @@ class Travel:
         self.within = set()          # ids of the triggers the hero is standing in
         self.stones_shown = {}       # guid -> stone row
         self.summon = None           # pending request: dict(map, pos, caster, name, until)
+        self.arrival_facing = None   # facing for the next hero create (away_from_trigger)
 
     @property
     def data(self):
@@ -180,6 +182,23 @@ class Travel:
         if new and not self.dead():
             self.fire(new[0])
 
+    def away_from_trigger(self, map_id, pos):
+        """[I] A unit vector from the nearest trigger within ARRIVAL_CLEAR of `pos` towards `pos`.
+        The hero is always created facing +z, and some arrival spots sit just outside the way
+        back (Knahswahs Jail 14: 7.5 m from exit 2821, radius 6, straight ahead along +z), so
+        the first step forward left the dungeon again (seen in the client, 2026-10-20)."""
+        near = [(math.hypot(pos[0] - t['pos'][0], pos[2] - t['pos'][2]), t)
+                for t in self.data.triggers.get(map_id, ())]
+        near = [(d, t) for d, t in near if 0 < d <= ARRIVAL_CLEAR]
+        if not near:
+            return None
+        d, t = min(near, key=lambda dt: dt[0])
+        return ((pos[0] - t['pos'][0]) / d, 0.0, (pos[2] - t['pos'][2]) / d)
+
+    def take_arrival_facing(self):
+        facing, self.arrival_facing = self.arrival_facing, None
+        return facing or (0.0, 0.0, 1.0)
+
     def dead(self):
         game = self.s.gameplay
         return bool(game and game.combat.hero_dead)
@@ -203,6 +222,7 @@ class Travel:
         s = self.s
         registry = Instances.of(s.server)
         inst = getattr(s, 'instance', None)
+        self.arrival_facing = self.away_from_trigger(map_id, pos)
         dungeon = DUNGEONS.get(map_id)
         if inst is not None and inst.dungeon.map_id == map_id:
             return self.local(pos)

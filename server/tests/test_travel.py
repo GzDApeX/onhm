@@ -53,6 +53,25 @@ class DataTests(unittest.TestCase):
         self.assertIn(507296, self.data.summon_spells)
 
 
+class ArrivalFacingTests(unittest.TestCase):
+    def setUp(self):
+        self.t = travel.Travel.__new__(travel.Travel)
+        data = travel.TravelData(__import__('json').loads(travel.DEFAULT_PATH.read_text()))
+        self.t.s = type('S', (), {'server': type('Srv', (), {'travel_data': data})()})()
+
+    def test_knahswahs_arrival_faces_away_from_the_exit(self):
+        # Arrival 7.5 m from exit 2821 (radius 6) along +z, the hero's default facing: the
+        # first step forward walked straight back out (seen in the client).
+        dx, dy, dz = self.t.away_from_trigger(14, (-682.0, 10.0, -2098.0))
+        self.assertLess(dz, -0.9)
+        self.assertAlmostEqual(dx * dx + dz * dz, 1.0, places=6)
+
+    def test_open_arrivals_keep_the_default(self):
+        self.assertIsNone(self.t.away_from_trigger(13, (-285.0, 1.5, 345.0)))
+        self.t.arrival_facing = None
+        self.assertEqual(self.t.take_arrival_facing(), (0.0, 0.0, 1.0))
+
+
 class TravelWorld(World):
     gameplay = True
     enter_map = InstanceTests.enter_map

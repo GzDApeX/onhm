@@ -58,8 +58,13 @@ Vega Square 3893c (map 4); Ann at jail_stone summoned Bob (accept -> moved besid
 **Travel checked in the real client (v0.4, XPTest, 2026-10-20 17:08):** walking into High Forest's
 "to main city" trigger 2131 at (-913.6, 63.7, -320.9) loaded map 13 at (-285, 1.5, 345), and walking
 into "to highforest" 2652 there returned to map 1 at (-915, 60, -293), outside the trigger (no
-ping-pong). From the Mac, `.tele -913.6 63.7 -299` puts you 1 m outside it; walk south. Dungeon
-entrances, teleporter NPCs and summoning stones are still unchecked in the client.
+ping-pong). From the Mac, `.tele -913.6 63.7 -299` puts you 1 m outside it; walk south.
+Teleporter checked too: Silence Teleporter 1853 opened the route map, stop 30 TC-Crystal Camp cost 508 and
+moved the hero. Dungeon entrance checked: Knahswahs 2820 entered map 14 instance 1 (level 10 gate; the
+level-63 message showed at the Insane in Arcadian entrance). But the arrival point is 7.5 m from the exit
+2821 along +z, the hero's only facing, so the first step forward left again. Fixed: travel.py
+`away_from_trigger` now faces arrivals away from a trigger within 20 m (hero create facing vector).
+Summoning stones still unchecked in the client.
 **Not yet checked in the real client (need these):** walking into a visible portal (does the portal
 art sit on the trigger? does the map change play?); tapping a teleporter NPC: the area map in
 teleport mode, the price box, being moved; tapping a stone: DlgSummon lists the team, the summon

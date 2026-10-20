@@ -363,7 +363,8 @@ class WorldSession:
                 g, self.map_id, *pos, name=r["name"], fields=fields,
                 equip=self._equip_block(), attributes=hero_stats.pack_attributes(stats["attributes"]),
                 quests=self.gameplay.quests.log_records() if self.gameplay else (),
-                instance=self.instance.id if self.instance is not None else 0))
+                instance=self.instance.id if self.instance is not None else 0,
+                facing=self.travel.take_arrival_facing()))
             # Spell book + tutorials-complete + skill bar; without it the HUD stays hidden.
             self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
         if self.cfg.send_hero_object:
