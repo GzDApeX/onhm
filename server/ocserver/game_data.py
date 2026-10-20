@@ -194,6 +194,7 @@ def build_quest_data(assets):
 
 
 LOOT_OWNERS = {1: 'creature', 2: 'item', 3: 'object'}   # [I data] loot col 2
+ORE_POINT = 52      # [C data] staticobject_proto 52 "Ore_Point": the gather node markers
 
 
 def build_server_tables(apk_tables, assets):
@@ -333,7 +334,52 @@ def build_server_tables(apk_tables, assets):
     return dict(source='Android 2.5.1 tables.bin', loot=loot, loot_features=features,
                 player_create=create, routes=routes, visible_if_quest=visible, subnames=subnames,
                 rare_spawns=rare, prefixes=prefixes,
-                item_prefixes=item_prefixes, spell_groups=groups)
+                item_prefixes=item_prefixes, spell_groups=groups,
+                gather=build_gather(apk('zone_object'), ios, loot['object']))
+
+
+def build_gather(zone_object, ios, object_loot):
+    """Gather nodes (gathering.py). staticobject_spawns places 1411 "Ore_Point" markers (proto 52,
+    col1 proto, col2 map, col3..5 x/height/z, col7 facing) on maps 1, 4, 6, 9, 19, 20, 23; nothing
+    else in the spawn table is an ore or herb. The APK's zone_object says what grows on them per
+    zone: row id = zones id, col1..6 static-object protos, col7..12 their weights, col13 how many
+    are up at once (always fewer than the zone's points: Tear Coast 71 has 220 points and 80,
+    21 Bronze Metal 132 : 49 Marcasite 167). zones col3 map, col4/col6/col8/col10 the box
+    x-min/z-min/x-max/z-max (that reading puts every Ore_Point in a pooled zone; the others leave
+    hundreds out). A point in two pooled zones goes to the smaller. [I data] throughout."""
+    protos = {r['id']: r for r in ios('staticobject_proto')}
+    names = {r['id']: r['1'] for r in ios('String_StaticObject_en')}
+    zones = {r['id']: r for r in ios('zones')}
+    pools = {}
+    for r in zone_object:
+        pool = [[r[str(c)], r[str(c + 6)]] for c in range(1, 7)
+                if r[str(c)] in protos and r[str(c + 6)] > 0 and str(r[str(c)]) in object_loot]
+        zone = zones.get(r['id'])
+        if pool and zone and r['13'] > 0:
+            box = [zone['4'], zone['6'], zone['8'], zone['10']]
+            pools[r['id']] = dict(map=zone['3'], box=box, max=r['13'], pool=pool)
+
+    def area(zid):
+        x0, z0, x1, z1 = pools[zid]['box']
+        return abs(x1 - x0) * abs(z1 - z0)
+    points = []
+    for r in ios('staticobject_spawns'):
+        if r['1'] != ORE_POINT:
+            continue
+        inside = [zid for zid, z in pools.items() if z['map'] == r['2']
+                  and min(z['box'][0], z['box'][2]) <= r['3'] <= max(z['box'][0], z['box'][2])
+                  and min(z['box'][1], z['box'][3]) <= r['5'] <= max(z['box'][1], z['box'][3])]
+        if inside:
+            points.append([r['id'], r['2'], min(inside, key=area),
+                           round(r['3'], 3), round(r['4'], 3), round(r['5'], 3), round(r['7'], 4)])
+    used = {p for z in pools.values() for p, _ in z['pool']}
+    # staticobject_proto: col1 type (1 cast, 5 cast if known), col3 display, col4 name string,
+    # col12 gather spell (2 Gather Mine, 1 Gather Normal), col16 respawn seconds, col17 range cm.
+    kinds = {str(p): dict(name=names.get(protos[p]['4'], ''), type=protos[p]['1'], display=protos[p]['3'],
+                          spell=protos[p]['12'] or 1, respawn=protos[p]['16'] or 120, range_cm=protos[p]['17'])
+             for p in sorted(used)}
+    zones_out = {str(zid): dict(map=z['map'], max=z['max'], pool=z['pool']) for zid, z in pools.items()}
+    return dict(kinds=kinds, zones=zones_out, points=points)
 
 
 def write_json(out, data):

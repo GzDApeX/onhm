@@ -2,7 +2,8 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, APK prefixes/rare spawns/spell groups merged (random item prefixes with
+Last update: 2026-10-20, gathering moved onto the real Ore_Point spawns with APK zone pools and node
+loot; before that APK prefixes/rare spawns/spell groups merged (random item prefixes with
 schema v11 `items.prefix`, zone_creature rare spawn chances, talent modifiers over all four
 spell-group mask words; checked headless, not in the real client); before that APK icon patch kit merged (docs/APK_2.5.1.md "Blank icons on iOS":
 157 item/spell icons blank on iOS restored from the APK; built in ../apk-2.5.1-patch/icons/, not
@@ -203,18 +204,14 @@ spawn point (respawned 11:48:30). Kills that give 0 XP (grey mobs) log nothing; 
 `spawned creature` refill or `respawned` lines. The client crashed once when the server restarted
 under it (WebSession::HandleConsumedInfo -> ReturnToLogin, null +0x258): a client-side race, not
 from these packets.
-**Gathering (merged 2026-10-19, `gathering.py`, `protocol/staticobject.py`, tests in
-`test_gathering.py`, docs/GAMEPLAY.md "Gathering"):** gather nodes are static objects (0x0094,
-guid high 0x12). A hero with Primary Foundry 1394 gets two "Bronze Metal" ore nodes (proto 132,
-model ore_main01_d) within the spawn radius; Primary Garment 1392 gets "Black Flower" herb nodes
-(proto 139) for Grenadine. Tapping casts Gather Mine 2 (3.5 s cast bar) at the node; the server
-then sends SpellGo + 0x0304 LootPrizes (2-4 Bronze Mineral 5192, 60% 1-2 Flux 5426), pickups go
-to the bag, an empty node turns "opened" (0x009F) and leaves after 3 s; a new one comes after
-120 s. +10 profession skill per gather [I]. Poor Fur 5199 drops from beasts for leatherworkers
-(1393). `.node [ore|herb]` places one 3 m away. Checked headless on the real data (local server).
-**Checked in game (2026-10-19, XPTest):** `.node ore` showed the crystal ore rock; tapping it
-(sometimes twice: the first tap can miss the model) cast Gather Mine, the Loot window listed Bronze
-Mineral x3 + Flux x2, Pick All put both in the bag and the node vanished.
+**Gathering (rewritten 2026-10-20, `gathering.py`, tests in `test_gathering.py`, docs/GAMEPLAY.md
+"Gathering"):** the owner saw ore with Flux appearing at random spots beside the hero. That was the
+old invented placement. Nodes now grow only on the game's 1411 "Ore_Point" spawn markers, with the
+zone pools and caps from the APK's zone_object (Tear Coast: 80 of 215 points, Bronze 21 : Marcasite 49),
+shared by everyone on the server, and yield the APK's static-object loot (Bronze Metal: 2-4 Bronze
+Mineral, no Flux). Anyone can gather; profession skill rises only with a profession. The nearest
+point to the human start is ~208 m west, around (-205, 8, 39): `.tele -205 8.4 39.4`. Checked
+headless on a local server (5 nodes appeared there). **Not yet checked in the real client.**
 
 **Deploy restarts no longer crash a client in the world (merged + deployed 2026-10-19, `handover.py`,
 tests in `test_handover.py`, cause with addresses in docs/WINDOWS_SETUP.md "Restart handover"):**

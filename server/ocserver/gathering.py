@@ -1,38 +1,33 @@
-"""Gather nodes: ore and herb static objects near the hero that a hero with the matching
-profession gathers into the loot window. Wire layouts and client addresses: protocol/staticobject.py
-(create, tap -> gather spell cast, loot routing, SOUpdateState) and protocol/loot.py (0x0304
-LootPrizes, 0x0301 pickup, 0x0302 item removed).
+"""Gather nodes: ore (and the few herb/chest) static objects on the game's own gather points, shared
+by every hero on the server, gathered into the loot window. Wire layouts and client addresses:
+protocol/staticobject.py (create, tap -> gather spell cast, loot routing, SOUpdateState) and
+protocol/loot.py (0x0304 LootPrizes, 0x0301 pickup, 0x0302 item removed).
 
 Flow: the hero taps a node -> C2S 0x0247 (gather spell, node guid) -> 0x024A SpellStart with the
 spell's cast time (cast bar) -> after it, 0x024B SpellGo and 0x0304 LootPrizes for the node (the
 client opened the loot route when it sent the cast) -> 0x0301 per pickup puts the stack in the bag
-(0x0094) and hides it (0x0302). An emptied node turns "opened" (0x009F state 1, not interactable),
-leaves (0x009C) after DEPLETED_SECONDS and a new node of its kind appears near the hero once the
-kind's respawn time has passed.
+(0x0094) and hides it (0x0302). An emptied node turns "opened" (0x009F state 1, not interactable)
+and leaves (0x009C) after DEPLETED_SECONDS; its kind's respawn time later a new node of the zone's
+pool grows on a free point of the same zone.
 
-Node kinds [C data] staticobject_proto (column meanings [C] where the client reads the field from
-the create packet, StaticObject::LoadFromCreatePacket @0x100145c68; [I data] otherwise):
-  132 "Bronze Metal" (col 4 -> String_StaticObject 997): col 1 type 1, col 3 display 132
-      (model/scene/build/human/ore_main01_d.bdae), col 12 spell 2 "Gather Mine" (3500 ms),
-      col 16 = 120 [I] respawn seconds, col 17 = 300 [I] interaction range in cm.
-  139 "Black Flower" (col 4 -> 1182): type 5, display 139 (model/scene/obj/herb_night/
-      Herb_Night.bdae), spell 1 "Gather Normal" (2000 ms), cols 16/17 zero.
-  The client ships no node -> material table (loot is server data), so what each kind yields and
-  which profession it needs is [I] policy, chosen from the recipes that use the material
-  (quests.json `recipes` by spell_new col 1 skillset): Bronze Mineral 5192 and Flux 5426 are
-  only used by skillset 23 (Primary Foundry 1394), Grenadine 5204 only by 24 (Primary Garment 1392).
-  Poor Fur 5199 (skillset 25, leather) has no node model; beasts drop it instead (loot.py).
-[I policy] NODES_PER_KIND live nodes per kind whose profession the hero knows, within the creature
-spawn radius, placed 8..15 m
-from the hero at the hero's height (the client snaps them to the ground, StaticObject::UpdateGround
-@0x100146f30); farther than twice the radius they are removed like creatures. A completed gather
-raises the profession skill (field 77) like a craft (crafting.SKILL_GAIN, while below the node's
-skill + GREY_RANGE).
+Data (server_tables.json `gather`, built by game_data.build_gather; [C data] rows, [I data] reading):
+  * points: the 1411 staticobject_spawns "Ore_Point" markers (proto 52) with map, zone and position.
+  * zones: the APK's zone_object per zones id: a weighted pool of node protos and how many are up at
+    once (Tear Coast 71: 80 of its 215 points, Bronze Metal 132 : Marcasite 167 = 21 : 49).
+  * kinds: staticobject_proto per pooled proto (col1 type, col3 display, col12 gather spell, col16
+    respawn s, col17 range cm), StaticObject::LoadFromCreatePacket @0x100145c68.
+  * what a node yields: the APK's loot rows for static objects (loot col2 = 3), e.g. Bronze Metal
+    132 -> "qingtong" 2..4 Bronze Mineral 5192 (no Flux: that is a vendor/drop material).
+[I policy] Anyone can gather (every start kit has the Gathering spell); a completed gather raises the
+profession skill (field 77) like a craft when the hero has a profession (crafting.SKILL_GAIN, while
+below GREY_RANGE). Each hero sees the nodes within the creature spawn radius of the hero.
 """
+import collections
 import logging
 import math
 import random
 
+from . import server_tables
 from .crafting import GREY_RANGE, MAX_SKILL, SKILL_GAIN
 from .protocol import character as ch, spell
 from .protocol import loot as loot_proto
@@ -46,29 +41,90 @@ GATHER_MINE, GATHER_NORMAL = 2, 1           # [C data] spell_new: effect 5 "Open
 # [C data] spell_new col 16 cast time ms, col 26 visual, col 21 max range (m).
 GATHER_SPELLS = {GATHER_NORMAL: dict(cast=2000, visual=13, range=3.6),
                  GATHER_MINE: dict(cast=3500, visual=12, range=5.0)}
-KINDS = {
-    'ore': dict(entry=132, display=132, type=so.TYPE_CAST, spell=GATHER_MINE, range_cm=300, respawn=120,
-                name='Bronze Metal', profession=1394, skill=0,
-                loot=((5192, 2, 4, 1.0), (5426, 1, 2, 0.6))),       # (entry, min, max, chance) [I]
-    'herb': dict(entry=139, display=139, type=so.TYPE_CAST_KNOWN, spell=GATHER_NORMAL, range_cm=0, respawn=120,
-                 name='Black Flower', profession=1392, skill=0,
-                 loot=((5204, 2, 4, 1.0),)),
-}
-NODES_PER_KIND = 2              # [I]
-PLACE_DISTANCE = (8.0, 15.0)    # [I] metres from the hero
+POINT_GUID_BASE = 0x100000      # point nodes: static_guid(base + spawn id); `.node` ones count from 1
 RANGE_SLACK = 3.0               # [I] the client walks into range first; this only rejects stale casts
 DEPLETED_SECONDS = 3.0          # [I] an emptied node shows "opened" this long before it leaves
-NOT_LEARNED, INVALID_TARGET, OUT_OF_RANGE = spell.NOT_LEARNED, spell.INVALID_TARGET, spell.OUT_OF_RANGE
-
-
-def roll_node_loot(kind, rng=random):
-    """[I] each (entry, min, max, chance) line yields min..max of the item with that chance."""
-    return [[entry, rng.randint(low, high)] for entry, low, high, chance in KINDS[kind]['loot']
-            if rng.random() < chance]
+GM_ALIASES = {'ore': 132, 'herb': 500}
+PROFESSIONS = (1392, 1393, 1394)    # [C data] Primary Garment / Leather / Foundry spells
+INVALID_TARGET, OUT_OF_RANGE = spell.INVALID_TARGET, spell.OUT_OF_RANGE
 
 
 def is_node_guid(guid):
     return guid >> 32 == so.GUID_HIGH
+
+
+def roll_node_loot(tables, entry, rng=random):
+    """[[item, count]] from the static object's APK loot features."""
+    out = []
+    for fid in (tables.get('loot') or {}).get('object', {}).get(str(entry), ()):
+        feature = tables['loot_features'].get(str(fid))
+        if feature is not None:
+            out += [[item, count] for item, count in server_tables.roll_feature(feature, rng)]
+    return out
+
+
+class NodeField:
+    """The server's live gather nodes (one per server, shared by every session)."""
+
+    def __init__(self, tables, rng=random):
+        data = tables.get('gather') or {}
+        self.tables = tables
+        self.rng = rng
+        self.kinds = {int(k): v for k, v in (data.get('kinds') or {}).items()}
+        self.zones = {int(k): v for k, v in (data.get('zones') or {}).items()}
+        self.points = {}
+        self.by_zone = collections.defaultdict(list)
+        for pid, map_id, zone, x, y, z, _facing in data.get('points') or ():
+            if zone in self.zones:
+                self.points[pid] = dict(map=map_id, zone=zone, pos=(x, y, z))
+                self.by_zone[zone].append(pid)
+        self.active = {}            # point id -> node
+        self.pending = []           # (loop time, zone): a node grows back then
+        self.leaving = []           # (loop time, point id): an emptied node goes then
+        for zone, info in self.zones.items():
+            for _ in range(min(info['max'], len(self.by_zone[zone]))):
+                self.grow(zone)
+
+    @classmethod
+    def of(cls, server):
+        field = getattr(server, 'gather_field', None)
+        if field is None:
+            field = server.gather_field = cls(server_tables.load_server_tables(server))
+        return field
+
+    def grow(self, zone):
+        free = [p for p in self.by_zone[zone] if p not in self.active]
+        if not free:
+            return None
+        pool = self.zones[zone]['pool']
+        pick = self.rng.random() * sum(w for _, w in pool)
+        for entry, weight in pool:
+            pick -= weight
+            if pick < 0:
+                break
+        pid = self.rng.choice(free)
+        point = self.points[pid]
+        node = self.active[pid] = dict(guid=so.static_guid(POINT_GUID_BASE + pid), entry=entry,
+                                       map=point['map'], pos=point['pos'], loot=None, depleted=False, point=pid)
+        return node
+
+    def tick(self, now):
+        for when, pid in [x for x in self.leaving if x[0] <= now]:
+            self.leaving.remove((when, pid))
+            self.active.pop(pid, None)
+        for when, zone in [x for x in self.pending if x[0] <= now]:
+            self.pending.remove((when, zone))
+            self.grow(zone)
+
+    def near(self, map_id, pos, radius):
+        return [n for n in self.active.values() if n['map'] == map_id and math.dist(pos, n['pos']) <= radius]
+
+    def deplete(self, node, now):
+        node['depleted'] = True
+        if node.get('point') is not None:
+            self.leaving.append((now + DEPLETED_SECONDS, node['point']))
+            respawn = self.kinds[node['entry']]['respawn']
+            self.pending.append((now + respawn, self.points[node['point']]['zone']))
 
 
 class Gathering:
@@ -76,17 +132,19 @@ class Gathering:
         self.g = gameplay
         self.s = gameplay.s
         self.rng = rng
-        self.nodes = {}
+        self.nodes = {}             # guid -> node shown to this hero (field nodes are shared dicts)
         self.serial = 0
-        self.respawn_at = {}        # kind -> loop time before which no new node of it appears
         self.timers = set()
+
+    @property
+    def field(self):
+        return NodeField.of(self.s.server)
 
     def reset(self):
         for timer in self.timers:
             timer.cancel()
         self.timers.clear()
         self.nodes.clear()
-        self.respawn_at.clear()
 
     def later(self, delay, fn, *args):
         def run():
@@ -98,53 +156,50 @@ class Gathering:
         return timer
 
     # -- nodes --------------------------------------------------------------------
-    def add_node(self, kind, pos):
-        info = KINDS[kind]
-        self.serial += 1
-        guid = so.static_guid(self.serial)
-        self.nodes[guid] = dict(kind=kind, pos=tuple(pos), loot=None, depleted=False)
+    def show(self, node):
+        kind = self.field.kinds[node['entry']]
+        self.nodes[node['guid']] = node
         self.s.send(0x0094, so.build_static_object_create(
-            guid, info['entry'], info['display'], self.s.map_id, pos, info['type'], info['spell'],
-            range_cm=info['range_cm']))
-        log.info('%s spawned %s node %#x at %s', self.s.peer, info['name'], guid, pos)
-        return guid
+            node['guid'], node['entry'], kind['display'], node['map'], node['pos'], kind['type'], kind['spell'],
+            range_cm=kind['range_cm']))
 
-    def place(self):
-        x, y, z = self.s.hero_pos
-        angle = self.rng.uniform(0, 2 * math.pi)
-        distance = self.rng.uniform(*PLACE_DISTANCE)
-        return (x + distance * math.cos(angle), y, z + distance * math.sin(angle))
+    def add_node(self, entry, pos):
+        """A node only this hero sees (`.node`), not on a gather point."""
+        if entry not in self.field.kinds:
+            raise ValueError(f'no gather node kind {entry}')
+        self.serial += 1
+        node = dict(guid=so.static_guid(self.serial), entry=entry, map=self.s.map_id, pos=tuple(pos),
+                    loot=None, depleted=False, point=None)
+        self.show(node)
+        log.info('%s placed %s node %#x at %s', self.s.peer, self.field.kinds[entry]['name'], node['guid'], pos)
+        return node['guid']
 
     def remove(self, guid):
         if self.nodes.pop(guid, None) is not None:
             self.s.send(0x009c, build_object_remove(guid))
 
     def refresh(self):
-        """Gameplay refresh hook (every 3 s)."""
+        """Gameplay refresh hook (every 3 s): show the shared nodes near the hero, drop gone ones."""
+        field = self.field
+        field.tick(self.s.server.loop.time())
         pos = self.s.hero_pos
         radius = self.s.cfg.gameplay_spawn_radius
+        live = {n['guid'] for n in field.active.values()}
         for guid, node in list(self.nodes.items()):
-            if math.dist(pos, node['pos']) > radius * 2:
+            gone = node['point'] is not None and guid not in live
+            if gone or node['map'] != self.s.map_id or math.dist(pos, node['pos']) > radius * 2:
                 self.remove(guid)
-        now = self.s.server.loop.time()
-        known = self.g.crafting.known()
-        for kind in KINDS:
-            if KINDS[kind]['profession'] not in known:
-                continue
-            near = sum(1 for n in self.nodes.values() if n['kind'] == kind and not n['depleted']
-                       and math.dist(pos, n['pos']) <= radius)
-            if near < NODES_PER_KIND and self.respawn_at.get(kind, 0) <= now:
-                self.add_node(kind, self.place())
+        for node in field.near(self.s.map_id, pos, radius):
+            if node['guid'] not in self.nodes and not node['depleted']:
+                self.show(node)
 
     # -- gathering ------------------------------------------------------------------
     def check(self, entry, guid):
         node = self.nodes.get(guid)
-        if node is None or node['depleted'] or KINDS[node['kind']]['spell'] != entry:
+        kind = node and self.field.kinds.get(node['entry'])
+        if node is None or node['depleted'] or kind is None or kind['spell'] != entry:
             return INVALID_TARGET, None
-        info = KINDS[node['kind']]
-        if info['profession'] not in self.g.crafting.known():
-            return NOT_LEARNED, node
-        reach = max(GATHER_SPELLS[entry]['range'], info['range_cm'] / 100) + RANGE_SLACK
+        reach = max(GATHER_SPELLS[entry]['range'], kind['range_cm'] / 100) + RANGE_SLACK
         if math.dist(self.s.hero_pos, node['pos']) > reach:
             return OUT_OF_RANGE, node
         return None, node
@@ -176,10 +231,11 @@ class Gathering:
         hero = ch.wire_guid(self.s.selected_guid)
         self.s.send(0x024b, spell.build_spell_go(hero, entry, info['visual'], guid, node['pos']))
         if node['loot'] is None:
-            node['loot'] = roll_node_loot(node['kind'], self.rng)
-            self.raise_skill(KINDS[node['kind']]['skill'])
+            node['loot'] = roll_node_loot(self.field.tables, node['entry'], self.rng)
+            if self.g.crafting.known() & set(PROFESSIONS):
+                self.raise_skill(0)
         self.open(guid)
-        log.info('%s gathered %#x: %s', self.s.peer, guid, node['loot'])
+        log.info('%s gathered %#x (%d): %s', self.s.peer, guid, node['entry'], node['loot'])
         return True
 
     def raise_skill(self, required):
@@ -208,9 +264,9 @@ class Gathering:
 
     def pickup(self, guid, slot):
         node = self.nodes.get(guid)
-        if (node is None or node['loot'] is None or not 0 <= slot < len(node['loot'])
+        if (node is None or node['loot'] is None or node['depleted'] or not 0 <= slot < len(node['loot'])
                 or node['loot'][slot] is None
-                or math.dist(self.s.hero_pos, node['pos']) > KINDS[node['kind']]['range_cm'] / 100 + 10):
+                or math.dist(self.s.hero_pos, node['pos']) > self.field.kinds[node['entry']]['range_cm'] / 100 + 10):
             return
         entry, count = node['loot'][slot]
         raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
@@ -233,7 +289,6 @@ class Gathering:
 
     def deplete(self, guid):
         node = self.nodes[guid]
-        node['depleted'] = True
         self.s.send(0x009f, so.build_so_update_state(guid, so.STATE_OPENED))
-        self.respawn_at[node['kind']] = self.s.server.loop.time() + KINDS[node['kind']]['respawn']
+        self.field.deplete(node, self.s.server.loop.time())
         self.later(DEPLETED_SECONDS, self.remove, guid)

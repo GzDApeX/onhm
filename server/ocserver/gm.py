@@ -205,16 +205,17 @@ class GMCommands:
         self.reply(f"Spawned {gameplay.creatures[guid]['name']} (guid {guid}). Target it and use a skill.", t)
 
     def cmd_node(self, args, t):
-        """.node [ore|herb] - place a gather node beside you (gathering.py)"""
-        from .gathering import KINDS
+        """.node [ore|herb|<proto>] - place a gather node beside you (gathering.py)"""
+        from .gathering import GM_ALIASES
         gameplay = self._gameplay()
-        kind = args[0].lower() if args else 'ore'
-        if len(args) > 1 or kind not in KINDS:
+        name = args[0].lower() if args else 'ore'
+        if len(args) > 1:
             raise ValueError
+        entry = GM_ALIASES.get(name) or int(name)
         x, y, z = self.s.hero_pos
-        guid = gameplay.gathering.add_node(kind, (x + 3, y, z))
-        info = KINDS[kind]
-        self.reply(f"Placed {info['name']} (guid {guid:#x}). Tap it to gather; needs profession spell {info['profession']}.", t)
+        guid = gameplay.gathering.add_node(entry, (x + 3, y, z))
+        kind = gameplay.gathering.field.kinds[entry]
+        self.reply(f"Placed {kind['name']} (guid {guid:#x}). Tap it to gather.", t)
 
     def cmd_dummies(self, args, t):
         """.dummies - place every training dummy around you (they reset instead of dying)"""

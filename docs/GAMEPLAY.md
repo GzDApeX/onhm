@@ -256,20 +256,24 @@ The skills/world part is an **experimental local prototype**:
   then 0x024B SpellGo and 0x0304 LootPrizes (stacks; money 0). Pickups (0x0301) put each stack in
   the bag (0x0094) and remove it from the window (0x0302); an emptied node gets 0x009F
   SOUpdateState state 1 (HandleSOUpdateState @0x100024594: "opening" animation, CanInteractive
-  @0x100146d90 false) and 0x009C after 3 s. Refusals send 0x0251: 0x8010 without the profession,
-  0x800a out of range, 0x8002 a wrong or emptied node.
-  Kinds [C data] from staticobject_proto (col 1 type, col 3 display, col 4 String_StaticObject
-  name, col 12 spell; [I data] col 16 respawn seconds, col 17 range cm): 132 "Bronze Metal" (type
-  1, ore_main01_d.bdae, Gather Mine, 120 s, 300 cm) and 139 "Black Flower" (type 5,
-  Herb_Night.bdae, Gather Normal). [I policy] what they yield and need, from which recipes use the
-  material (spell_new col 1 of the recipes): Bronze Metal needs Primary Foundry 1394 and gives 2-4
-  Bronze Mineral 5192 plus 1-2 Flux 5426 (60%); Black Flower needs Primary Garment 1392 and gives
-  2-4 Grenadine 5204. Poor Fur 5199 (leather, skillset 25) has no node: wolves, boars, bears,
-  tigers, lions and crocodiles drop one half the time for a hero who knows Primary Leather 1393
-  (loot.py). Two nodes per kind the hero's profession can gather stay within the creature spawn
-  radius, 8-15 m from where the hero was; a used-up kind returns after its respawn time. A gather
-  raises field 77 like a craft (+10 while below node skill 0 + 200). `.node [ore|herb]` places one
-  3 m away.
+  @0x100146d90 false) and 0x009C after 3 s. Refusals send 0x0251: 0x800a out of range, 0x8002 a wrong or emptied node.
+  Where and what (since 2026-10-20, replacing invented nodes beside the hero): nodes grow only on
+  the game's 1411 staticobject_spawns "Ore_Point" markers (proto 52; maps 1, 4, 6, 9, 19, 20, 23).
+  The APK's zone_object gives each zone (zones id) a weighted pool of node protos and how many are
+  up at once; zones col3 map and col4/6/8/10 the x-min/z-min/x-max/z-max box (this reading places
+  every point in a pooled zone) [I data]. Tear Coast 71: 80 of 215 points, Bronze Metal 132 :
+  Marcasite 167 = 21 : 49; Lesser zone 403 (map 1): 50 of 144, all Bronze Metal. Kinds come from
+  staticobject_proto (col 1 type, col 3 display, col 12 spell, col 16 respawn s, col 17 range cm),
+  yields from the APK's static-object loot (loot col2 = 3): Bronze Metal 2-4 Bronze Mineral 5192
+  only, Marcasite 2-3 Marcasite 5193, Primal Iron 1-3 5194, ... (no node gives Flux 5426 or
+  Grenadine 5204; those come from creature loot). The field is shared by the whole server
+  (gathering.NodeField): an emptied node leaves after 3 s, and its kind's respawn time later the
+  zone grows a new node on a random free point. Built by `game_data.build_gather` into
+  server_tables.json `gather`. [I policy] anyone can gather (every start kit has Gathering); a hero
+  with a profession gains +10 field 77 per gather while below 200. Poor Fur 5199 (leather) still
+  drops from beasts for Primary Leather 1393 heroes (loot.py). `.node [ore|herb|<proto>]` places a
+  private node 3 m away for testing. The nearest Ore_Point to the human start is ~208 m west
+  (around (-205, 8, 39)).
   Try it: `.tele Edgar` (Sheriff Edgar 745 near the Fallen Leaf Tavern, High Forest map 1),
   accept "Wolves!" (quest 6), kill 5 Prairie Wolves (756, around (80, 8, -25)), return:
   74 XP, 240 money, Fading Scholar's Gloves and Dust-Covered Boots. Alex (732, at (24, 3, 4))
