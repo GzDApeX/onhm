@@ -163,6 +163,8 @@ class WorldSession:
                  self.selected_guid, map_id, *pos)
 
     def _leave_party(self):
+        if self.selected_guid is not None and getattr(self.server, "bots", None) is not None:
+            self.server.bots.remove_all(self)               # bots live while their master does
         if self.selected_guid is not None and getattr(self.server, "groups", None) is not None:
             self.server.groups.left(self)
 
@@ -383,6 +385,8 @@ class WorldSession:
             self.travel.arrived()   # standing in a trigger on arrival does not fire it
             self.social.enter()     # 0x0522 friends list after the hero exists (needs Hero)
             groups.Groups.of(self.server).entered(self)     # party frames (0x0410)
+            if getattr(self.server, "bots", None) is not None:
+                self.server.bots.entered(self)              # party bots appear beside the hero
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)

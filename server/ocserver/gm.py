@@ -471,6 +471,30 @@ class GMCommands:
             raise ValueError('refused')
         self.reply(f"Travelling to {data.spots[spot]['name']}.", t)
 
+    def cmd_bot(self, args, t):
+        """.bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list - party bots"""
+        from .bots import Bots, CLASSES
+        bots = Bots.of(self.s.server)
+        sub = args[0].lower() if args else 'list'
+        if sub == 'add' and len(args) in (2, 3) and args[1].lower() in CLASSES:
+            bot = bots.add(self.s, CLASSES[args[1].lower()], args[2].capitalize() if len(args) == 3 else None)
+            self.reply(f"{bot.name} the {args[1].lower()} joined your group.", t)
+        elif sub == 'remove':
+            mine = bots.mine(self.s)
+            who = args[1].lower() if len(args) > 1 else 'all'
+            gone = [b for b in mine if who == 'all' or b.name.lower() == who]
+            if not gone:
+                raise ValueError(f'no bot {who}')
+            for b in gone:
+                bots.remove(self.s, b)
+            self.reply(f"Removed {', '.join(b.name for b in gone)}.", t)
+        elif sub == 'list':
+            mine = bots.mine(self.s)
+            self.reply(', '.join(f"{b.name} (level {b.level}, class {b.klass})" for b in mine) or
+                       "No bots. .bot add <warrior|mage|ranger|monk> [name]", t)
+        else:
+            raise ValueError
+
     def cmd_dungeon(self, args, t):
         """.dungeon | .dungeon <map id or name> | .dungeon leave | .dungeon entrance <id> - instances"""
         from .instances import DUNGEONS, Instances, find_dungeon
