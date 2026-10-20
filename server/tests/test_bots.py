@@ -3,6 +3,7 @@
 import asyncio
 import struct
 import unittest
+import unittest.mock
 
 from ocserver import bots
 from ocserver.protocol import team as tp
@@ -91,6 +92,52 @@ class BotFlowTests(tq.QuestFlowTests):
         frames = await self.frames()
         self.assertEqual(struct.unpack_from('<QI', next(b for op, b in frames if op == 0x24a)), (bot.guid, 10473))
         self.assertGreater(self.session.hero_fields[ch.F_HP], top // 3)
+
+    async def test_warrior_bot_pulls_aggro_and_takes_the_hits(self):
+        await self.chat('.bot add warrior Grim')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        wolf = self.game.add_creature(tq.WOLF)
+        await self.frames()
+        mob = self.game.creatures[wolf]
+        mob['hp'] = mob['max_hp'] = 10_000
+        self.game.combat.aggro(wolf)
+        self.game.hit(5, wolf, 10)                         # the hero hits first: 10 threat
+        self.game.hit(10258, wolf, 10, attacker=bot.guid)  # warrior bot: 10 x 3 = 30 threat
+        self.assertEqual(self.game.combat.victim(mob)[0], bot.guid)
+        bot.pos = mob['pos']
+        mob['next_swing'] = 0
+        hp = bot.hp
+        self.game.combat._chase(wolf, mob, self.session.hero_pos, __import__('time').monotonic(), 0.5)
+        frames = await self.frames()
+        self.assertIn((0x13a, struct.pack('<QQ', wolf, bot.guid)), frames)        # ChangeTarget
+        melee = next(b for op, b in frames if op == 0x13e)
+        self.assertEqual(struct.unpack_from('<QQQ', melee)[2], bot.guid)
+        self.assertLess(bot.hp, hp)
+
+    async def test_bot_dies_drops_threat_and_revives_after_the_fight(self):
+        await self.chat('.bot add mage')
+        bot = bots.Bots.of(self.server).mine(self.session)[0]
+        wolf = self.game.add_creature(tq.WOLF)
+        await self.frames()
+        mob = self.game.creatures[wolf]
+        self.game.combat.aggro(wolf)
+        self.game.combat.add_threat(wolf, bot.guid, 100)
+        bot.hp = 1
+        bot.take_swing(wolf, mob)
+        frames = await self.frames()
+        self.assertIn(0x507, [op for op, _ in frames])
+        self.assertFalse(bot.alive)
+        self.assertNotIn(bot.guid, mob['threat'])
+        self.assertEqual(self.game.combat.victim(mob)[0], self.guid)
+        bot.tick()                                         # still fighting: stays dead
+        self.assertFalse(bot.alive)
+        self.game.combat.evade(wolf, mob)
+        with unittest.mock.patch.object(bots, 'REVIVE_AFTER', 0):
+            bot.tick()                                     # fight over: calm starts
+            bot.tick()                                     # ... and it gets up
+        self.assertTrue(bot.alive)
+        self.assertEqual(bot.hp, bot.max_hp)
+        self.assertIn(0x502, [op for op, _ in await self.frames()])
 
     async def test_group_limit_and_remove(self):
         for klass in ('warrior', 'mage', 'monk'):

@@ -13,8 +13,11 @@ their class's first spell (Swift Strike / Fireball / Rapid Shot / Arrow of Faith
 visuals); a monk heals the master below 70 % HP (Rapid Healing). Creatures still only attack the
 master (no threat/tanking yet). **Combat checked in the client (17:58):** with Elowen (mage) and Oswin
 (monk) in the party, attacking a `.mob 975` goblin made both cast at it (0x024A from the bots: Fireball
-10000, Arrow of Faith 10588; Oswin's hit logged as attacker 0x20a7e000002 for 10). Next: threat (creatures
-attacking bots, warrior tanking), bot HP/death, mana/rest, bots in group dungeons. Ideas from mod-playerbots / BloogBot, no code taken; before that bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
+10000, Arrow of Faith 10588; Oswin's hit logged as attacker 0x20a7e000002 for 10). Step 3 (threat): creatures keep a threat table and hit their top-threat unit (0x013A ChangeTarget,
+10 % stickiness); warrior bots count 3x and go for creatures hitting someone else; bot heals add half as
+threat. Bots take the hero melee formula, show HP, die (0x0507), leave threat tables, and revive with full
+HP 10 s after the fight (0x0502). Checked headless; not yet in the client. Next: mana/rest, smarter
+rotations, bots in group dungeons. Ideas from mod-playerbots / BloogBot, no code taken; before that bag sizes and auto-sort (`storage.py`, tests `test_storage.py`): the bag was
 120 slots (10 pages); now each character has stored sizes from storage_upgrade (bag 12, gem bag 12,
 bank 24, gem bank 24; existing characters' bags grow in 6-slot steps to cover their items), bag
 upgrades (0x0310 -> 0x0311) charge the table's money (gem-priced steps 66+ refused: no gem currency

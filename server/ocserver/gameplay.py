@@ -566,4 +566,4 @@ class Gameplay:
             self.award_kill(mob)
             self.quests.on_kill(mob)
         else:
-            self.combat.on_damaged(target)
+            self.combat.on_damaged(target, attacker, before - mob['hp'])

@@ -23,7 +23,15 @@ Policy [I]:
     the spell's own cast time and visual (0x024A/0x024B from the bot), and the hit lands through
     Gameplay.hit, so XP, loot and quests work as for the hero's hits. A monk bot first heals the
     master below HEAL_BELOW of max HP. Damage per cast is 8 + 2 x level (the hero's simple
-    formula, slightly lower). Creatures still only attack the master (no threat yet).
+    formula, slightly lower).
+  * Threat (combat.py): creatures hit whoever has the most threat. A warrior bot's damage counts
+    THREAT_MULT x and it goes after creatures that are hitting someone else first (tanking); heals
+    add half their amount to every creature fighting the master.
+  * HP and death: creature swings use the hero's melee formula against the bot (no defence
+    rolls); HP shows on the bot's bar and party frame. At 0 the bot dies (0x0507 UnitDead), drops
+    out of every threat table and stands still; REVIVE_AFTER seconds after the fight ends (no
+    creature chasing the master) it gets up with full HP (0x0502 PlayerRevive). The master's own
+    death ends the fight for all (creatures evade).
 """
 import logging
 import math
@@ -33,7 +41,8 @@ from . import groups as gr
 from . import server_tables
 from .protocol import character as ch, world
 from .protocol import item as it
-from .protocol.combat import build_creature_move
+from .protocol.combat import (MELEE_RESULT, UNIT_DEAD, build_creature_move, build_melee_result,
+                              build_player_revive, build_unit_dead)
 from .protocol import spell as sp
 from .protocol import team as tp
 
@@ -56,6 +65,13 @@ ROUTINES = {1: (10258, MELEE, 0),          # Warrior: Swift Strike
             3: (10716, RANGED, 0),         # Ranger: Rapid Shot
             4: (10588, RANGED, 10473)}     # Monk: Arrow of Faith; Rapid Healing
 GLOBAL_COOLDOWN = 1.5               # [I] seconds between a bot's casts
+THREAT_MULT = {1: 3.0}              # [I] warrior bots hold aggro
+HEAL_THREAT = 0.5                   # [I] threat per point healed, on every creature in the fight
+REVIVE_AFTER = 10.0                 # [I] seconds out of combat before a dead bot gets up
+
+
+def threat_mult(bot):
+    return THREAT_MULT.get(bot.klass, 1.0) if bot is not None else 1.0
 
 
 def bot_guid(serial):
@@ -80,6 +96,12 @@ class Bot(gr.Member):
         self.pos = tuple(master.hero_pos)
         self.map_id = master.map_id
         self.shown = False
+        self.dead_since = None          # loop time it died, None while alive
+        self.calm_since = None          # loop time its master's fight ended
+
+    @property
+    def alive(self):
+        return self.dead_since is None
 
     # -- groups.Member ------------------------------------------------------------
     @property
@@ -151,8 +173,15 @@ class Bot(gr.Member):
         return g if g is not None and not g.closed and not g.combat.hero_dead else None
 
     def enemy(self, game):
-        """The master's target once it fights, else the nearest creature chasing the master."""
+        """The master's target once it fights, else the nearest creature chasing the master.
+        A warrior first goes for the nearest creature that is hitting someone else."""
         mobs = game.creatures
+        if self.klass == 1:
+            loose = [(math.dist(m['pos'], self.pos), g) for g, m in mobs.items()
+                     if m.get('ai') == 'chase' and m['hp'] > 0 and m.get('victim', 0) != self.guid
+                     and math.dist(m['pos'], self.master.hero_pos) <= ASSIST_RANGE]
+            if loose:
+                return min(loose)[1]
         mob = mobs.get(game.target)
         if mob is not None and mob['hp'] > 0 and mob.get('ai') == 'chase':
             return game.target
@@ -201,8 +230,7 @@ class Bot(gr.Member):
                 self.walk(self.master.hero_pos, RANGED * 0.8)
             elif now >= self.ready_at:
                 amount = 10 + 3 * self.level
-                self.cast(heal, hero, self.master.hero_pos,
-                          lambda g: g.heal_hero(heal, amount, healer=self.guid))
+                self.cast(heal, hero, self.master.hero_pos, lambda g: self.healed(g, heal, amount))
             return True
         target = self.enemy(game)
         if not target:
@@ -214,6 +242,55 @@ class Bot(gr.Member):
             amount = 8 + 2 * self.level
             self.cast(attack, target, mob['pos'], lambda g: g.hit(attack, target, amount, attacker=self.guid))
         return True
+
+    def healed(self, game, heal, amount):
+        game.heal_hero(heal, amount, healer=self.guid)
+        for guid, mob in game.creatures.items():
+            if mob.get('ai') == 'chase':
+                game.combat.add_threat(guid, self.guid, amount * HEAL_THREAT)
+
+    # -- taking hits ----------------------------------------------------------------
+    def set_hp(self, hp):
+        self.hp = max(0, min(self.max_hp, hp))
+        self.master.send(0x009e, world.build_value_update(self.guid, {ch.F_HP: self.hp}))
+
+    def take_swing(self, mob_guid, mob, rng=None):
+        from .combat import melee_damage
+        if not self.alive:
+            return
+        amount = min(self.hp, melee_damage(mob['level']))
+        self.master.send(MELEE_RESULT, build_melee_result(mob_guid, self.guid, 0, amount))
+        self.set_hp(self.hp - amount)
+        if self.hp == 0:
+            self.die(mob_guid)
+
+    def die(self, killer=0):
+        self.dead_since = self.master.server.loop.time()
+        self.casting = False
+        self.master.send(UNIT_DEAD, build_unit_dead(self.guid, self.pos))
+        game = self.master.gameplay
+        if game is not None:
+            game.combat.forget(self.guid)
+        log.info('%s bot %s died (killer %#x)', self.master.peer, self.name, killer)
+
+    def revive(self):
+        self.dead_since = None
+        self.hp = self.max_hp
+        self.master.send(0x0502, build_player_revive(self.guid, self.pos, self.hp, self.max_hp, 100, 100))
+        log.info('%s bot %s revived', self.master.peer, self.name)
+
+    def recover(self):
+        """Dead: get up REVIVE_AFTER seconds after the master's fight is over."""
+        game = self.master.gameplay
+        fighting = game is not None and any(m.get('ai') == 'chase' for m in game.creatures.values())
+        now = self.master.server.loop.time()
+        if fighting:
+            self.calm_since = None
+        elif self.calm_since is None:
+            self.calm_since = now
+        elif now - self.calm_since >= REVIVE_AFTER:
+            self.calm_since = None
+            self.revive()
 
     def walk(self, goal, short=0.0):
         """Walk towards `goal`, stopping `short` metres before it."""
@@ -231,6 +308,8 @@ class Bot(gr.Member):
     def tick(self):
         if not (self.online and self.shown):
             return
+        if not self.alive:
+            return self.recover()
         if not self.fight():
             self.follow()
 
@@ -297,6 +376,8 @@ class Bots:
 
     def remove(self, session, bot):
         bot.hide()
+        if session.gameplay is not None:
+            session.gameplay.combat.forget(bot.guid)
         gr.Groups.of(self.server).remove(bot.guid)
         mine = self.mine(session)
         if bot in mine:

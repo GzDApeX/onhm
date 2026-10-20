@@ -16,6 +16,13 @@ server_tables.py) walks its points in order instead of roaming, pausing at each 
 time (way_points col 9 ms), looping where the route closes and turning back where it does not
 ([I] for open routes). It leashes from, and evades back to, where it was pulled, then carries on.
 
+Threat: a fighting creature keeps mob['threat'] (unit guid -> points). Damage adds its amount
+(bots.THREAT_MULT: 3x for a warrior bot), a bot's heal adds half its amount to every creature
+fighting the master, and the creature chases and swings at the unit with the most threat
+(the hero when the table is empty: proximity pulls). Switching sends 0x013A ChangeTarget.
+Party bots (bots.py) take the swings aimed at them and can die; the master's death still ends
+the fight for everyone.
+
 Pathing (navmesh.py): where the map has navmesh data, chase, evade and roam legs follow a path
 around walls and buildings, sent as one 0x0096 with the corner points (the client walks them in
 turn), and the server keeps its copy of the position on the mesh's ground. Without data (or
@@ -131,13 +138,51 @@ class CreatureAI:
         log.info('%s %s (%#x) aggro', self.s.peer, mob['name'], guid)
         return True
 
-    def on_damaged(self, guid):
+    def on_damaged(self, guid, attacker=0, amount=0):
         """Hook from Gameplay.hit for a creature that survived the hit."""
         self.aggro(guid)
+        self.add_threat(guid, attacker or self.hero(), amount)
+
+    # -- threat -------------------------------------------------------------------------
+    def bots(self):
+        from .bots import Bots
+        bots = getattr(self.s.server, 'bots', None)
+        return {b.guid: b for b in bots.mine(self.s)} if bots is not None else {}
+
+    def add_threat(self, guid, unit, amount):
+        mob = self.g.creatures.get(guid)
+        if mob is None or amount <= 0:
+            return
+        from .bots import threat_mult
+        bot = self.bots().get(unit)
+        mob.setdefault('threat', {})
+        mob['threat'][unit] = mob['threat'].get(unit, 0) + amount * (threat_mult(bot) if bot else 1.0)
+
+    def victim(self, mob):
+        """(guid, position, bot or None) of the unit this creature fights."""
+        hero = self.hero()
+        bots = self.bots()
+        alive = {g: t for g, t in (mob.get('threat') or {}).items()
+                 if (g == hero) or (g in bots and bots[g].alive and bots[g].map_id == self.s.map_id)}
+        best = max(alive, key=alive.get) if alive else hero
+        current = mob.get('victim', hero)
+        # [I] stickiness: keep the current target until another has 10 % more threat
+        if current in alive and best != current and alive[best] < 1.1 * alive[current]:
+            best = current
+        if best == hero:
+            return hero, self.s.hero_pos, None
+        return best, bots[best].pos, bots[best]
+
+    def forget(self, unit):
+        """A bot died or left: drop it from every threat table."""
+        for mob in self.g.creatures.values():
+            (mob.get('threat') or {}).pop(unit, None)
 
     def evade(self, guid, mob):
         mob['ai'] = 'evade'
         mob['moving'] = False
+        mob.pop('threat', None)
+        mob.pop('victim', None)
         self.s.send(wire.STOP_ATTACK, wire.build_unit_only(guid))
         self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, 0))
         self.s.send(wire.COMBAT_OFF, wire.build_unit_only(guid))
@@ -298,13 +343,17 @@ class CreatureAI:
         self._send_path(guid, path, WANDER_SPEED)
 
     def _chase(self, guid, mob, hero_pos, now, dt):
+        victim, target_pos, bot = self.victim(mob)
+        if victim != mob.get('victim', self.hero()):
+            mob['victim'] = victim
+            self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, victim))
         if (self.hero_dead or math.dist(mob['pos'], mob.get('pulled_at') or mob['home']) > LEASH_RADIUS
-                or math.dist(mob['pos'], hero_pos) > LEASH_RADIUS):
+                or math.dist(mob['pos'], target_pos) > LEASH_RADIUS):
             self.evade(guid, mob)
             return
-        if math.dist(mob['pos'], hero_pos) > MELEE_RANGE:
+        if math.dist(mob['pos'], target_pos) > MELEE_RANGE:
             # Aim a little inside melee range so the next tick finds it in reach.
-            self._move(guid, mob, hero_pos, CHASE_SPEED, dt, short=MELEE_RANGE * 0.8)
+            self._move(guid, mob, target_pos, CHASE_SPEED, dt, short=MELEE_RANGE * 0.8)
             mob['moving'] = True
             return
         if mob.get('moving'):
@@ -312,7 +361,10 @@ class CreatureAI:
             self._stop(guid, mob)
         if now >= mob.get('next_swing', 0):
             mob['next_swing'] = now + SWING_SECONDS
-            self.swing(guid, mob)
+            if bot is not None:
+                bot.take_swing(guid, mob, self.rng)
+            else:
+                self.swing(guid, mob)
 
     def swing(self, guid, mob):
         hero = self.hero()
