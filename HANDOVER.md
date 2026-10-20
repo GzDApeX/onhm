@@ -38,6 +38,11 @@ S2C handler table 299/299 identical to iOS 2.2.2, Logon same layout (proto 119),
 same. **Unchecked:** never run (no device on the Mac; the SDK's emulator image is 64-bit only and
 Apple Silicon can't run 32-bit ARM), other C2S/S2C payload layouts. First run: watch the PC log
 for `android login ok` then `Logon account='android_…' proto=119`.
+**First run (2026-10-20, Galaxy S20 Ultra SM-G988B, Android 13):** `adb install -r` succeeded
+(streamed, ~3 GB), the game launched without a crash, logged in automatically (`android login ok`,
+`Logon account='android_and-585f…' proto=119 platform=6`) and reached character creation (class
+select 2/4, hero model renders properly). UI text is Chinese (the 2.5.1 build's strings). Unhandled
+C2S 0x0059 (4 zero bytes) arrives right after Logon. Not yet checked: creating a character, world entry.
 **APK prefixes, rare spawns, spell groups (merged 2026-10-20, `server_tables.py`, `loot.py`,
 `protocol/item.py`, `spell_data.group_mask`, tests in `test_server_tables.py`, docs/GAMEPLAY.md
 "Random item prefixes", "Rare spawns", "Server tables from the APK"):** gear from the loot tables
