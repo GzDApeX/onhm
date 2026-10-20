@@ -38,6 +38,8 @@ from .protocol.item import build_inventory_init, build_item_object_create, BAG_E
 log = logging.getLogger(__name__)
 
 GIVER_STATUS_LIMIT = 0xff   # [C] 0x0454 count is a u8
+DAILY, REPEATABLE = 2, 4    # [I data] quests.tbl col 14: "... (Daily)" titles 2, "(Repeatable)" 4
+SPECIAL_FLAGS = DAILY | REPEATABLE
 # [C] BusinessSkillData::BusinessSkillLearnState @0x1001e59c8 reads the hero's m_values +0x110
 # (field 68) as the profession: it must equal the type (0x17..0x19) of the profession spell an
 # item requires; +0x134 (field 77) is the skill compared with the item's required skill. The
@@ -164,7 +166,22 @@ class Quests:
             return None
         if quest['prev'] and quest['prev'] not in self.done:
             return None
+        if not self.for_hero(quest):
+            return None
         return 'ok' if self.hero_level() >= quest['min_level'] else 'low'
+
+    def marked(self, qid, special, normal):
+        """Daily and repeatable quests (quests.tbl col 14 flags) get the purple head marks."""
+        return special if self.quests[qid].get('flags', 0) & SPECIAL_FLAGS else normal
+
+    def for_hero(self, quest):
+        """quests.tbl col 8 class mask and col 7 race mask, bit 1 << id (0 = everyone) [I data]:
+        Warrior Trainer 650 has 2 (class 1), Mage Trainer 651 4, Ranger 652 8, Monk 653 16; the
+        Human/Elf "A New Journey Begins" 19 has race mask 3."""
+        row = self.s.selected_row
+        classes, races = quest.get('classes', 0), quest.get('races', 0)
+        return ((not classes or classes >> row['class'] & 1)
+                and (not races or races >> row['race'] & 1))
 
     def starts(self, npc_entry):
         """Quests this NPC hands out: its creature_quest_starter rows, plus item-started quests
@@ -177,9 +194,10 @@ class Quests:
         """(status, quest id) the giver offers, best first: turn-ins, offers, in progress."""
         self.load()
         finish = self.finishers.get(npc_entry, ())
-        out = [(proto.STATUS_COMPLETE, q) for q in finish if self.complete(q)]
-        out += [(proto.STATUS_AVAILABLE, q) for q in self.starts(npc_entry)
-                if self.availability(q) == 'ok']
+        out = [(self.marked(q, proto.STATUS_COMPLETE_SPECIAL, proto.STATUS_COMPLETE), q)
+               for q in finish if self.complete(q)]
+        out += [(self.marked(q, proto.STATUS_AVAILABLE_SPECIAL, proto.STATUS_AVAILABLE), q)
+                for q in self.starts(npc_entry) if self.availability(q) == 'ok']
         out += [(proto.STATUS_INCOMPLETE, q) for q in finish if q in self.active and not self.complete(q)]
         return out
 
@@ -265,7 +283,7 @@ class Quests:
     def show(self, guid, status, qid):
         quest = self.quests[qid]
         rewards, choices = self._items(quest)
-        if status == proto.STATUS_AVAILABLE:
+        if status in proto.ACCEPT_STATUSES:
             texts = (quest['title'], quest['objectives'], quest['details'])
         elif status == proto.STATUS_INCOMPLETE:
             texts = (quest['title'], quest['objectives'], quest['incomplete'], quest['objectives'])

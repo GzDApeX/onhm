@@ -105,7 +105,9 @@ def quest_from_row(r):
       col 43..46 / 63..66 creatures to kill + counts (quest 6: 5 x Prairie Wolf 756)
       col 47..62 other objective ids/counts (unsupported here)
       col 75..78 / 81..84 reward items + counts, col 87..90 / 91..94 choice items + counts
-      col 108 XP, col 109 money."""
+      col 108 XP, col 109 money; col 7 race mask, col 8 class mask (bit 1 << id: Warrior
+      Trainer 650 = 2, Mage Trainer 651 = 4, Ranger 652 = 8, Monk 653 = 16), col 14 flags (2 on
+      the "(Daily)" quests, 4 on the "(Repeatable)" ones)."""
     kills = _pairs(r, range(43, 47), range(63, 67))
     return dict(
         id=r['id'], min_level=int(r['4'] or 0), level=int(r['5'] or 0),
@@ -116,7 +118,8 @@ def quest_from_row(r):
         rewards=_pairs(r, range(75, 79), range(81, 85)),
         choices=_pairs(r, range(87, 91), range(91, 95)),
         xp=min(int(r['108'] or 0), 10_000_000), money=min(int(r['109'] or 0), 10_000_000),
-        other=any(int(r[str(c)] or 0) for c in range(47, 63)))
+        other=any(int(r[str(c)] or 0) for c in range(47, 63)),
+        races=int(r['7'] or 0), classes=int(r['8'] or 0), flags=int(r['14'] or 0))
 
 
 def build_quest_data(assets):
