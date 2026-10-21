@@ -120,6 +120,12 @@ class WorldSession:
         self.handlers.update(groups.handlers(self))
         self.handlers.update(instances.handlers(self))
         self.handlers.update(travel.handlers(self))
+        # items and economy (workstream 5); economy/bank wrap npcs.py's 0x0324/0x0325 and 0x0313
+        from . import bank, black_market, economy, gems, group_loot, lotto, trade
+        self.handlers.update(economy.handlers(self, self.handlers))
+        self.handlers.update(bank.handlers(self, self.handlers))
+        for module in (gems, trade, group_loot, lotto, black_market):
+            self.handlers.update(module.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -374,6 +380,7 @@ class WorldSession:
             self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
         if self.cfg.send_hero_object:
             from .protocol.item import build_item_object_create, build_inventory_init
+            from . import gems
             inventory = self.db.list_items(self.selected_guid)
             if inventory:
                 self.send(0x0ac8, self.inventory_header())
@@ -382,7 +389,7 @@ class WorldSession:
                 self.send(0x0094, build_item_object_create(
                     item["guid"], item["entry_id"], item["count"], item["slot"],
                     raw=getattr(self.server, 'item_catalog', {}).get(item["entry_id"], {}).get('raw'),
-                    prefix=self.item_prefix(item)))
+                    prefix=self.item_prefix(item), sockets=gems.sockets_for(self, item)))
             self.world_ready = True
         if self.world_ready:
             self.travel.arrived()   # standing in a trigger on arrival does not fire it

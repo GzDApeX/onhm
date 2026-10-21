@@ -34,13 +34,14 @@ def parse_pickup(payload: bytes) -> tuple[int, int]:
     return r.u64(), r.i32()
 
 
-def build_loot_prizes(corpse: int, money: int, items) -> bytes:
-    """items: list of (entry, raw, count[, prefix]); the slot is the item's index."""
+def build_loot_prizes(corpse: int, money: int, items, slots=None) -> bytes:
+    """items: list of (entry, raw, count[, prefix]); the slot is the item's index, or slots[i]."""
     items = list(items)
     if len(items) > MAX_ITEMS or not 0 <= money <= 0xffffffff:
         raise ValueError('invalid loot')
     w = PacketWriter().u64(corpse).u32(money).u8(len(items))
-    for slot, (entry, raw, count, *prefix) in enumerate(items):
+    for index, (entry, raw, count, *prefix) in enumerate(items):
+        slot = slots[index] if slots is not None else index
         w.raw(build_merchandise_item(slot, entry, raw, count, prefix[0] if prefix else None)).u32(0)
     return w.bytes()
 

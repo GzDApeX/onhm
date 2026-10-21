@@ -15,7 +15,7 @@ of the 1309 spawned non-NPC templates: rabbits, dummies, test templates) keep th
 roll: money = level x 3..8, 35% one common item near their level.
 Group members near the killer share the corpse (groups.py): their copy of the creature dies too
 and every copy points at the same `loot` dict, so whoever takes an item or the money first gets
-it [I, free for all].
+it [I, free for all], except for items the group's loot method rules (group_loot.py).
 """
 import logging
 import math
@@ -175,14 +175,19 @@ class Corpses:
         if not opening or corpse is None:
             return
         # Taken items leave gaps while a window is open (the client removes by slot); a fresh
-        # open renumbers what is left.
+        # open renumbers what is left, unless group rolls (group_loot.py) hold slot numbers.
         loot = corpse['loot']
         counts = loot.get('counts') or [1] * len(loot['items'])
         prefixes = loot.get('prefixes') or [0] * len(loot['items'])
-        loot['counts'] = [c for e, c in zip(loot['items'], counts) if e is not None]
-        loot['prefixes'] = [p for e, p in zip(loot['items'], prefixes) if e is not None]
-        loot['items'] = [e for e in loot['items'] if e is not None]
-        self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, loot['money'], self.contents(corpse)))
+        if not loot.get('rolls'):
+            loot['counts'] = [c for e, c in zip(loot['items'], counts) if e is not None]
+            loot['prefixes'] = [p for e, p in zip(loot['items'], prefixes) if e is not None]
+            loot['items'] = [e for e in loot['items'] if e is not None]
+        from . import group_loot
+        group_loot.of(self.s).on_open(guid, corpse)
+        slots = [i for i, e in enumerate(loot['items']) if e is not None]
+        self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, loot['money'], self.contents(corpse),
+                                                               slots=slots))
 
     def pickup(self, guid, slot):
         """Slot proto.MONEY_SLOT (-1, DlgLoot::PickMoney) takes the money [C]; other slots outside
@@ -192,6 +197,9 @@ class Corpses:
             return
         npcs = self.g.npcs
         loot = corpse['loot']
+        from . import group_loot
+        if group_loot.of(self.s).blocks_pickup(guid, corpse, slot):
+            return
         if 0 <= slot < len(loot['items']) and loot['items'][slot] is not None:
             entry = loot['items'][slot]
             count = (loot.get('counts') or [1] * len(loot['items']))[slot]

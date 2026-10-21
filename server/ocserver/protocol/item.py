@@ -13,15 +13,20 @@
  36..48 u32 x4 -> update fields 4..7; meanings [U], zero
  52  u32 -> +0xa4; meaning [U], zero
  56  u32 pair count -> +0x58; [C] controls u32-pair loop, zero
- 60..84 u32 x7 -> +0xa8,+0xac,+0xb8,+0xb0,+0xbc,+0xb4,+0xc0 [U], zero
+ 60..84 u32 x7 -> +0xa8,+0xac,+0xb8,+0xb0,+0xbc,+0xb4,+0xc0: +0xa8 [U] zero, then the three gem
+    sockets (state, colour) [C] (socket_fields; gems.py)
 [C] AddItemToSlot @0x100120e94 accepts slots <465.
-[C] IsBagSlot @0x100120aa8 identifies inventory slots 21..140.
+[C] IsBagSlot @0x100120aa8 identifies inventory slots 21..140; bank and gem slots follow (below).
 [I] Use that inventory range as server capacity; unlock state is not yet modelled.
 """
 import struct
 
 BAG_START = 21
 BAG_END = 141
+# [C] FindFreeInventorySubSlot's base slots @0x100d101bc: bank 142, gem bag 243, gem bank 364;
+# AddItemToSlot accepts slots < 465. Bank 142..242, gem bag 243..363, gem bank 364..464.
+BANK_START, GEM_BAG_START, GEM_BANK_START, SLOT_LIMIT = 142, 243, 364, 465
+SOCKETS = 3   # [C] CGemEmbed::_ResetItemSlotShow walks item+0xac..+0xb4 (state) / +0xb8..+0xc0 (colour)
 # Equipment slots 0..19 [C]: HandleItemSwapSlot @0x10004e1c4 plays the equip sound for <0x14 <-> 21..140.
 EQUIP_START = 0
 EQUIP_END = 20
@@ -43,10 +48,35 @@ def prefix_fields(prefix):
     return name_id, [len(pairs)] + [v for pair in pairs for v in pair]
 
 
-def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None, prefix=None):
+def default_sockets(entry, raw):
+    """[I policy] gear (col 1 = 2/4) of quality 2 or better: 3 locked sockets coloured by entry."""
+    raw = raw or {}
+    if int(raw.get('1') or 0) not in (2, 4) or int(raw.get('5') or 0) < 2:
+        return None
+    return [(1, (entry + i) % 3 + 1) for i in range(SOCKETS)]
+
+
+def socket_fields(sockets):
+    """The 7 u32 after the stat pairs: +0xa8 [U] (0), then per socket (state, colour) as
+    LoadFromCreatePacket stores them (+0xac/+0xb8, +0xb0/+0xbc, +0xb4/+0xc0) [C].
+    `sockets` is None or 3 (state, colour) pairs, state 1 = locked, 0 = open, else the embedded
+    gem's entry [C] (CGemEmbed::_SendUnlockSlot / _SendEmbed / _SendRemoveGem); colour 1..3 is
+    the gem colour (items col 115) a socket takes [C _SendEmbed: proto+0x20c]."""
+    out = [0]
+    for state, colour in (list(sockets or ()) + [(0, 0)] * SOCKETS)[:SOCKETS]:
+        out += [state, colour]
+    return out
+
+
+def storage_slot(slot):
+    """Equipment, bag, bank, gem bag or gem bank (slot 20 and 141 are neither) [C]."""
+    return EQUIP_START <= slot < EQUIP_END or BAG_START <= slot < BAG_END or BANK_START <= slot < SLOT_LIMIT
+
+
+def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None, prefix=None, sockets=None):
     if guid >> 32 != 4 or not 0 < (guid & 0xffffffff):
         raise ValueError('item guid must have high word 4 and a positive serial')
-    if not (BAG_START <= slot < BAG_END or EQUIP_START <= slot < EQUIP_END):
+    if not storage_slot(slot):
         raise ValueError('not an inventory or equipment slot')
     if not 0 < entry_id <= 0xffffffff or not 0 < count <= 0xffffffff:
         raise ValueError('entry/count outside u32 range')
@@ -57,7 +87,9 @@ def build_item_object_create(guid, entry_id, count, slot, name_id=None, raw=None
     prefix_id, pairs = prefix_fields(prefix)
     fields = [slot, name_id, prefix_id, entry_id, 0,
               raw.get('1', 0), raw.get('2', 0), raw.get('5', 0)]
-    fields += [count] + [0] * 5 + pairs + [0] * 7
+    if sockets is None:
+        sockets = default_sockets(entry_id, raw)
+    fields += [count] + [0] * 5 + pairs + socket_fields(sockets)
     return struct.pack(f'<Q{len(fields)}I', guid, *fields)
 
 
