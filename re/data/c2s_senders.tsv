@@ -1,0 +1,216 @@
+# opcodes	address	sender	callers (Ghidra xrefs)
+0x0018,0x0004	0x10001bd58	CGameSession::SendLogon(string const&, string const&)	CGameSession::OnConnect, ReconnectMgr::OnReConenectResp
+0x0006	0x10001c8d0	CGameSession::SendLogout(unsigned long long)	DlgLimitedAccount::Update, Game::DoFrame, Game::ExitGameCallBack, PopupMenuOption::Update
+0x0045	0x10001c9bc	CGameSession::SendLogoutCharacter(unsigned long long)	ChangeOutward::ShowReloginMsg, PopupMenuOption::Update
+0x0043	0x10001cac0	CGameSession::SendSelectCharacter(unsigned long long)	DlgCreatePlayer::NetCheckCallback, ReconnectMgr::DoReConnect, ReconnectMgr::Update
+0x004B	0x10001cbbc	CGameSession::SendReqListCharacter()	CGameSession::HandleLoginResp, CGameSession::HandleWorldCharacterList, CGameSession::RefreshCharacterList, DlgCreatePlayer::ChangeCharacterNameResult, DlgCreatePlayer::ChangeServerChangeNameResult, DlgCreatePlayer::RefreshCharacterList, Game::_HandlerLogoutCharacter
+0x0047	0x10001cd60	CGameSession::SendCreateCharacter(char const*, unsigned char, unsigned char, unsigned short, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char)	CGameSession::HandleLoginResp, DlgInputName::RequestCreate
+0x0049	0x10001d180	CGameSession::SendDeleteCharacter(unsigned long long, char const*)	DlgCreatePlayer::MessageBoxCallbackP0, DlgCreatePlayer::MsgBoxCallbackDelete
+0x0098	0x10001d330	CGameSession::SendRequestPlayerAttribute(unsigned long long)	DlgProperty::Show, DlgWatProperty::Show, Hero::CastSpell
+0x004E	0x10001d41c	CGameSession::SendLoadMapFinish()	GS_GamePlay::UpdateLoad
+0x0051	0x10001d518	CGameSession::SendMigrationCheck(unsigned long long)	DlgCreatePlayer::WarningSwitchServerCallback
+0x0053	0x10001d608	CGameSession::SendMigrateTo(unsigned long long, unsigned int)	DlgStoreDeathMsg::onClicked
+0x0041	0x10001d6f8	CGameSession::SendCharacterRename(unsigned long long, char const*)	DlgCreatePlayer::ChangeServerChangeNameOver
+0x0057	0x10001d888	CGameSession::SendCharacterPaymentRename(unsigned long long, char const*)	DlgInputNameIG::CallbackSendRenameRequest, DlgStoreDeathMsg::onClicked
+0x0139	0x100020e9c	CGameSession::SendPlayerSwitchTarget()	
+0x0198	0x10002c1f4	CGameSession::SendAnswerDuelRequest(unsigned long long, bool, bool)	CGameSession::HandleDuel, DlgDuel::MsgBoxCallback, DlgDuel::Update
+0x01A2	0x10002c34c	CGameSession::SendIsEnterPVPZone(bool, unsigned int)	ZoneMgr::Update
+0x0196	0x10002c450	CGameSession::SendRequestDuelWithTarget()	DlgTopBar::_DoInteractive
+0x019F	0x10002c674	CGameSession::SendDuelOutOfRange()	DlgDuel::MsgTimerCallback
+0x0070	0x100031fb4	CGameSession::RequestAccountShop(unsigned int, unsigned int, unsigned int)	BuyStickerSlot::onClicked, CGameSession::HandleCharacterListResp, CGameSession::SendBuyChatSticker, CGameSession::SendGetChatSticker, DlgCreatePlayer::CheckPlayerSelect, DlgCreatePlayer::UnlockLastCharacterQuestionCallback, DlgStoreDeathMsg::onClicked
+?	0x100032d90	GameSessionSendGetExpiredTime()	CStoreFacade::sendGetExpiredTime
+?	0x100032d94	CGameSession::SendGetSubscriptionTime()	GameSessionSendGetExpiredTime
+?	0x100032e90	GameSessionSendGetRuneStoneCount()	CStoreFacade::sendGetRuneStoneCount
+?	0x100032e94	CGameSession::SendGetRuneStoneCount()	
+?	0x100032e98	GameSessionSendGetPlayerCountGoldCount(unsigned long long, string const&)	CStoreFacade::sendGetPlayerGoldCount
+0x0027	0x100032eac	CGameSession::SendGetPlayerGoldCount(unsigned long long, string const&)	CGameSession::OnHeroCreated, GameSessionSendGetPlayerCountGoldCount
+?	0x1000333d8	CGameSession::SendSubmitLastPurchase(void*)	CGameSession::UnLockUiWhenFinishSubmitLastPurchase, CGameSession::Update, LastPurchaseSubmitted
+0x0443	0x100037190	CGameSession::SendRequestObjectQuestStatus(LocatableObject const*)	CGameSession::HandleDisableNPC, ObjectMgr::AddStaticObject, ObjectMgr::AddUnit
+0x0448	0x1000372d4	CGameSession::SendDestroyQuest(unsigned int, unsigned int)	DiscardQuest, DlgQuestLog::MsgBoxCallback
+0x044A	0x1000373c4	CGameSession::SendAcceptShareQuest(unsigned long long, unsigned int, bool)	DlgQuestLog::MsgBoxCallback
+0x0449	0x10003751c	CGameSession::SendShareQuest(unsigned int, unsigned int)	DlgQuestLog::onClicked
+0x0137	0x10003760c	CGameSession::SendStartAttack()	Hero::StartInteractive, Hero::TargetEnemy
+0x0138	0x1000376f8	CGameSession::SendChangeTarget(Unit const*)	Hero::CancelCurrentTarget, Hero::CastSpell, Hero::CastSpellAutoInteractive, Hero::ChangeHeroTarget, Hero::StartInteractive, Hero::SwitchFriendlyTargetFromInput, Hero::SwitchTargetFromInput, Hero::TargetEnemy, Hero::UpdateTarget, Unit::RangeAttackLaunch
+0x0800	0x1000377f8	CGameSession::SendGetAuctionOrderByType(unsigned int, unsigned int, unsigned int, bool)	
+0x0800	0x100037d38	CGameSession::SendGetAuctionOfPlayerOrderByType(unsigned int, unsigned int, unsigned int, unsigned int, bool)	
+0x0800	0x100038298	CGameSession::SendGetAuctionOfID(unsigned int)	
+0x0800	0x1000387dc	CGameSession::SendGetAuctionOfTypeOrderByType(unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, bool)	CPageAuctionList::QueryData, CPageBid::QueryData, DlgAuction::AuctionSingleResp
+?	0x100038d8c	CGameSession::SendGetAuctionByQueryString(string&, unsigned int, unsigned int, unsigned int, bool)	
+0x0801	0x100038d90	CGameSession::SendAddNewAuction(unsigned long long, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)	CPageAuction::onClicked
+0x0802	0x10003903c	CGameSession::SendCancelAuction(unsigned int)	DlgGoodsDesc::MsgBoxCallback
+0x0803	0x100039130	CGameSession::SendBidAuction(unsigned int, unsigned int)	DlgAuction::MessageBoxCallback
+0x0804	0x100039224	CGameSession::SendBNAuction(unsigned int)	DlgAuction::CallbackBuyNow
+0x0856	0x100039318	CGameSession::SendAddGuild(char const*, unsigned long long)	DlgGuildCreate::onClicked
+0x0858	0x10003954c	CGameSession::SendQuitGuild()	QuitGuild, QuitGuildQuestion
+0x085A	0x10003964c	CGameSession::SendGuildInvite(char const*)	DlgGuildManage::onClicked, DlgPlayerLink::onClicked
+0x085C	0x100039844	CGameSession::SendGuildInviteRecv(unsigned int, unsigned int, bool)	CGameSession::HandleGuildInviteRecv, GuildInviteQuestion
+0x088C	0x10003999c	CGameSession::SendGuildInviteRespon(unsigned int, unsigned int, GErrorCode)	CGameSession::HandleGuildInviteRecv
+0x0860	0x100039ae8	CGameSession::SendGuildKick(unsigned int)	DlgGuildInteractor::KickoutQuestion
+0x0862	0x100039be4	CGameSession::SendGuildRise(unsigned int, unsigned int)	DlgGuildInteractor::PromoteToMasterQuestion, DlgGuildInteractor::onClicked
+0x0864	0x100039d44	CGameSession::SendGuildChangeRemark(unsigned int, char const*)	DlgGuildInteractor::Update
+0x086C	0x100039f38	CGameSession::SendGuildChangeTip(char const*)	DlgGuildManage::onClicked
+0x086A	0x10003a118	CGameSession::SendGuildChangeTitle(unsigned int, char const*)	DlgGuildManage::Update
+0x0868	0x10003a30c	CGameSession::SendGetGuildMemberInfo()	CGameSession::HandleCharacterLoginResp, CGameSession::HandleGuildChangeRemark, CGameSession::HandleGuildInviteRecvInvitor, CGameSession::HandleGuildInviteRecvReceiver, CGameSession::HandleGuildKick, CGameSession::HandleGuildMsg, CGameSession::HandleGuildRise, DlgGuildInteractor::KickoutQuestion, DlgGuildList::Show, DlgPlayerLink::Show, IGM::InitIGM
+0x0898	0x10003a3f4	CGameSession::SendGetAchievement()	DlgAchievement::Init, DlgAchievement::Show
+0x089C	0x10003a4ec	CGameSession::SendChangePlayerTitle(unsigned int)	AchDesc::OnClickBtnCheck, DlgAchievement::onClicked
+0x089A	0x10003a5e8	CGameSession::SendGetPlayerTitles()	DlgAchievement::Init, DlgAchievement::Show
+0x0866	0x10003a6e0	CGameSession::SendGetGuildInfo()	
+0x088D	0x10003a7d0	CGameSession::SendGetLottoList()	CStoreLotto::QuestionRegainLottoList, CStoreLotto::Refresh, CStoreLotto::onClicked, IGM::Render, QuestionOpenLottoBox
+0x088F	0x10003a8b8	CGameSession::SendOpenLottoBox(unsigned int, unsigned int, unsigned int)	CStoreLotto::onClicked, QuestionOpenLottoBox
+0x0891	0x10003aa10	CGameSession::SendAcceptLottoItem(unsigned int, bool)	CStoreLotto::TipForMessageBox, QuestionAcceptLottoItem, QuestionOpenLottoBox
+0x0893	0x10003ab10	CGameSession::SendGetAllLottoItemList()	CStoreLotto::Refresh
+0x0895	0x10003abf8	CGameSession::SendClickedLottoHL()	DlgAreaMap::onClicked, DlgWorldMap::onClicked, MCToolBar::onClicked
+0x0A02	0x10003ace0	CGameSession::SendGetOutwardInfo()	Hero::StartInteractive
+0x0A04	0x10003adc8	CGameSession::SendChangeOutward(unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)	DlgStoreDeathMsg::onClicked
+0x0A06	0x10003b0c0	CGameSession::SendEnterOWTracking()	CGameSession::HandleGetOutwardInfo
+0x0A07	0x10003b1a8	CGameSession::SendRandDungeonJoinQueue(DungeonQueueType, DungeonSpecificMap)	DlgRanDungeonMsg::onClicked
+0x0A09	0x10003b29c	CGameSession::SendRandDungeonSelProfResp(int, bool)	CGameSession::HandleRandDungeonSelProf, DlgSelRanDungeonProf::ProcessBackKey, DlgSelRanDungeonProf::onClicked
+0x0A0C	0x10003b39c	CGameSession::SendRandDungeonEnterMapConfirmResp(bool)	CGameSession::HandleRandDungeonEnterMapConfirm, CRandDungeon::MsgBoxCallback, CRandDungeon::Update, DlgSelRanDungeonProf::ProcessBackKey, DlgSelRanDungeonProf::onClicked
+0x0A0D	0x10003b490	CGameSession::SendRandDungeonQuitQueue()	CRandDungeon::MsgBoxCallback
+0x0A0F	0x10003b578	CGameSession::SendRandDungeonGetRewardInfo(DungeonSpecificMap)	
+?	0x10003b66c	CGameSession::SendRandDungeonGetPlayerData()	CGameSession::HandleCharacterEnterMapResp, CGameSession::OnHeroCreated, DlgTeamSetting::ShowTab, Game::DoFrame, IGM::Update
+?	0x10003bb88	CGameSession::SendGetTunnelList()	CGameSession::CallBackLobbyJoinRoom, CGameSession::CallBackLobbyRoomList, CGameSession::HandleLobbyInfo
+?	0x10003be88	CGameSession::SendGetGsAddr(unsigned int, string const&)	CGameSession::CallBackLobbyJoinRoom, CGameSession::CallBackLobbyRoomList, CGameSession::HandleCreateRoom
+0x0229	0x10003c4e8	CGameSession::SendStartTurn(Hero*)	Hero::UpdateMoveheart
+0x0224	0x10003c608	CGameSession::SendPlayerState(int, Hero*, bool)	DlgBuy::Show, DlgSell::Show, GS_GamePlay::BeginDelayedAuthorityRelocation, Hero::CastSpellAutoInteractive, Hero::HandleMovementState, Hero::OnStateChange, Hero::UpdateAutoAction, Hero::UpdateMoveheart, Hero::UpdatePosition, MCToolBar::Show, Unit::LandOnGround, Unit::StartJump
+0x0031	0x10003d594	CGameSession::SendBindGoldOnPlayerInGameBuyGold(unsigned long long)	
+0x0031	0x10003db10	CGameSession::SendBindGoldOnPlayer(unsigned long long, string const&)	DlgStore::CallbackOnPressDlgOfBuyGoldSuccess
+?	0x10003e560	CGameSession::SendGetWorldList(string const&)	CGameSession::HandleWorldAreaList, CGameSession::HandleWorldCharacterList, DlgCreatePlayer::SynchroCharacter, DlgTunnelSelect::MsgCallback, DlgTunnelSelect::Show
+?	0x10003e728	CGameSession::SendGetAreaList()	DlgTunnelSelect::Show
+?	0x10003e820	CGameSession::SendGetLobbyInfo(string const&, string const&, string const&)	CGameSession::HandleConsumedInfo, CGameSession::HandleWorldsInfo, DlgCreatePlayer::SynchroCharacter, DlgTunnelSelect::SelectTunnel
+0x0513	0x10003f050	CGameSession::SendSOS()	PopupMenuOption::onClicked
+?	0x10003f294	CGameSession::RefreshCharacterList()	CGameSession::HandleCharacterCreate, CGameSession::HandleCharacterDelete, DlgCreatePlayer::ChangeServerOver
+0x002B	0x10003f3c0	CGameSession::SendRuneConsumptionRequest(RuneStoneConsumptionType)	DlgStoreDeathMsg::_CallbackReviveConfirm, DlgStoreDeathMsg::_SendReviveImmediately, DlgStoreDeathMsg::onClicked
+0x002D	0x10003f650	CGameSession::SendGetPriceOfRuneConsumptionList()	CGameSession::HandleLoginResp
+0x0888,0x0886	0x100041218	CGameSession::SendJoinLocalChannel(float, float, float)	Hero::UpdatePosition
+0x0888	0x100041590	CGameSession::SendLeaveLocalChannel()	
+0x0033	0x100042008	CGameSession::SendGetAccountGoldCount()	CGameSession::HandleLoginResp
+0x0A59	0x1000422e0	CGameSession::SendLocalModelPhyMD5(string const&)	MD5_Checking
+0x051D	0x100042578	CGameSession::SendReportPlayer(string const&, string const&)	DlgReport::onClicked
+0x0011	0x100042a74	CGameSession::SendTrackEvent(TrackClientEventType, TrackClientEventOperator, string const&, string const&)	CGameSession::_EventTrackCheckWelcomeScreen, CGameSession::_EventTrackPossiblePN, DlgCreatePlayer::Update, DlgStore::Show, DlgTopBar::_ToolBarOnClicked, WebSession::GetPromoMsgList
+0x0011	0x100042d24	CGameSession::SendTrackEvent(TrackClientEventType, int, string const&, string const&)	WSDuoGamer::UpdateHint
+0x0A70	0x100042fd4	CGameSession::SendLeaderboardGetData(unsigned short, unsigned char)	DlgActivity::onClicked, DlgLeaderBoard::SetLBTypeAndShow, DlgLeaderBoard::ShowTab, DlgLeaderBoard::Update, DlgTabLeaderBoard::SetEventId, DlgWeeklyTab::Show, Hero::StartInteractive
+0x0A72	0x1000430cc	CGameSession::SendLeaderboardGetInfo(unsigned short)	CLeaderBoard::LoadListFromPacket
+0x0A74	0x1000431c0	CGameSession::SendLeaderboardGetTimeLeft(unsigned short, unsigned char)	DlgActivity::Init, DlgActivity::SetLeftTimeText, DlgActivity::Show
+0x0AC0	0x1000432b8	CGameSession::SendGetDailyEventList()	CGameSession::HandleCharacterLoginResp, DlgTabEventList::Init, DlgTabEventList::Show
+?	0x1000433a0	CGameSession::SendBuyChatSticker(int)	DlgStoreDeathMsg::onClicked
+?	0x1000433b0	CGameSession::SendGetChatSticker()	DlgChatControl::Init
+0x0A79	0x1000433c0	CGameSession::SendUnlockItemSock(unsigned int, unsigned int)	CGemEmbed::_SendUnlockSlot
+0x0A7B	0x1000434b4	CGameSession::SendRemoveItemGem(unsigned int, unsigned int)	CGemEmbed::_SendRemoveGem
+0x0A7A	0x1000435a8	CGameSession::SendEmbedItemGem(unsigned int, unsigned int, unsigned int)	CGemEmbed::_SendEmbed
+0x0A7C	0x100043700	CGameSession::SendGemCombine(unsigned int, unsigned int)	CGemCombined::Update
+0x0AB0	0x1000437f4	CGameSession::SendGetDailyEvent()	DlgEventTab::Init, DlgEventTab::Show, EventDaily::SendRequest
+0x0AB2	0x1000438dc	CGameSession::SendGetArenaEvent()	DlgArenaTab::Init, DlgArenaTab::Show, EventArena::SendRequest
+0x0425	0x1000439c4	CGameSession::SendChatGetPlayerInfo(string)	DlgPlayerLink::onClicked
+0x0AA2	0x100043b58	CGameSession::SendGetBlackMarketGoods()	DlgBlackMarket::onClicked, Hero::StartInteractive
+0x0AA4	0x100043c40	CGameSession::SendGetBlackMarketBidList()	DlgBlackMarket::_ShowTab, DlgBlackMarket::onClicked
+0x0AA6	0x100043d28	CGameSession::SendGetBlackMarketGoodsBidderList(unsigned char)	DlgBlackMarketBid::onClicked
+0x0AA0	0x100043e1c	CGameSession::SendBlackMarketBid(unsigned char, unsigned char, unsigned int, bool)	DlgBlackMarketBid::onClicked
+0x0058	0x100043fd0	CGameSession::SendSubscribeVIP(unsigned long long, int)	DlgVIPDesc::cbHandleVIPPurchase
+0x0ACE	0x1000443a0	CGameSession::SendGetVIPQuestReward(unsigned long long, unsigned int)	DlgVIPActiveness::onClicked
+?	0x1000447a8	CGameSession::SendCheckVIPQuests(unsigned long long, bool)	DlgCharacter::onClicked, DlgItem::Show, DlgItem::onClicked
+?	0x100044b68	CGameSession::SendGetVIPStatus()	
+0x0A5B	0x100044bbc	CGameSession::SendVerifyExchangeCode(unsigned long long, string const&)	DlgInputNameIG::onClicked
+?	0x100044f58	CGameSession::SendRequestTopUpState(int)	DlgCreatePlayer::Show, DlgCreatePlayer::onClicked, DlgDailyBonus::Show
+0x005B	0x100045084	CGameSession::SendRequestReceiveGiftBag(unsigned long long)	DlgCreatePlayer::cbHandleReceiveGiftBag
+0x0AC4	0x10004525c	CGameSession::SendGetDailyDungeon()	DlgTabDungeonFinder::Init, DlgTabDungeonFinder::Show
+0x0AC6	0x10004536c	CGameSession::SendGetPlayerTodayCompleteDun()	CDailyDungeon::LoadDailyDungeonFromPacket
+0x0300	0x10004a780	CGameSession::SendLootBody(unsigned long long, bool)	DlgLoot::Show, PersonalLoot::Interact, PersonalLoot::Receive
+0x0301	0x10004ab5c	CGameSession::SendPickupItem(unsigned long long, int)	DlgItemInfo::SendPickupItemCallback, DlgItemInfo::SendPickupItemRequest, DlgLoot::PickAll, DlgLoot::PickMoney
+0x0307	0x10004ac4c	CGameSession::SendAllotItemToPlayer(unsigned long long, unsigned long long, int)	DlgLootAssign::onClicked
+0x030A	0x10004ad9c	CGameSession::SendRollRequest(unsigned long long, int, bool)	DlgLootDice::GiveupItems, DlgLootDice::onClicked
+0x0313	0x10004aeec	CGameSession::SendSwapItem(int, int)	CPageAuction::onButtonReleasedOutside, CPageAuction::onReleased, DlgItem::onReleased, DlgSell::ExchangeItems, DlgStorageBox::ExchangeItems
+0x0310	0x10004afd8	CGameSession::SendItemStorageUpgrade(StorageType, unsigned int, unsigned int)	DlgStorageBox::DoUpgradeStorage
+0x0316	0x10004b124	CGameSession::SendQueryItemProto(unsigned int, unsigned int, unsigned int)	DlgGoodsDesc::SetItem, DlgItemInfo::SetItemInfoAndShow
+0x0319	0x10004b270	CGameSession::SendEquipItem(int, unsigned long long, bool, int)	DlgItemInfo::SendEquipItemCallback, DlgItemInfo::SendEquipItemRequest
+0x0318	0x10004b418	CGameSession::SendDestoryItem(unsigned long long, int, unsigned int)	DiscardItem, DlgItem::MessageBoxCallbackP0
+0x031B	0x10004b568	CGameSession::SendUseItem(int, unsigned long long, SpellCastTarget&)	DlgItemInfo::SendUseItemCallback, DlgItemInfo::SendUseItemRequest
+0x0324	0x10004b990	CGameSession::SendHelloProfiteer(unsigned long long)	DlgTopBar::_DoInteractive, Hero::StartInteractive
+0x0A57	0x10004bba8	CGameSession::SendHelloNick()	CGameSession::RefreshNickShopQuote, DlgBlackMarket::onClicked, DlgGemEmbed::onClicked, DlgGemEmbedMsg::onClicked, DlgTeamSetting::ResetExhauCallback, MCToolBar::onClicked
+0x0324	0x10004bd08	CGameSession::RefreshNickShopQuote()	CGameSession::HandleBuyRespon, CGameSession::SendBuyItem, DlgGoodsDesc::onClicked
+0x0325	0x10004bf30	CGameSession::SendBuyItem(unsigned long long, unsigned int, unsigned int, unsigned int, unsigned int, Item const*)	DlgGoodsDesc::onClicked
+0x0327	0x10004c6b4	CGameSession::SendSellItem(unsigned long long, int, unsigned long long)	DlgSell::ExecuteSale
+0x032A	0x10004c804	CGameSession::SendItemStorageSortItems(bool)	DlgItem::onClicked
+0x030D	0x10004c8f0	CGameSession::SendItemStorageOpenBank(unsigned long long)	Hero::StartInteractive
+0x0322	0x10004c9dc	CGameSession::SendSplitItem(int, unsigned long long, unsigned int, int)	CPageAuction::DoSplit, DlgItem::DoSplit, DlgSell::DoSplit, DlgStorageBox::DoSplit
+0x032C	0x10004cb84	CGameSession::SendNickBuyItem(unsigned int, unsigned int, unsigned int, unsigned int)	
+0x032E	0x10004cd28	CGameSession::SendNickBuyConfirmation(unsigned int, unsigned int, unsigned int, unsigned int)	
+0x0B10	0x100051520	CGameSession::SendPersonalLoot(unsigned char, unsigned long long, unsigned long long, unsigned int, unsigned long long, unsigned short)	PersonalLoot::BeginSession, PersonalLoot::Claim, PersonalLoot::Discover, PersonalLoot::Interact, PersonalLoot::Open, PersonalLoot::Receive, PersonalLoot::Reroll, PersonalLoot::Tick
+0x0420	0x100059a90	CGameSession::SendChatMessage(ChatSystem::MessageType, unsigned long long, char const*, char const*)	DlgChatText::EndInput, DlgChatText::SendMsg, DlgGuildInteractor::MessageInputCallback, IGM::Render, PopupMenuFriend::MessageInputCallback
+0x0525	0x10005a920	CGameSession::SendCharacterOption(unsigned int, bool)	PopupMenuOption::onClicked
+0x0423	0x10005aa18	CGameSession::SendChatUIConfig(signed char*, signed char*)	DlgChatControl::OnLanguageFilterChanged
+0x0516	0x10005ac8c	CGameSession::SendGossipHello(unsigned long long)	DlgTopBar::_DoInteractive, Hero::StartInteractive
+0x0518	0x10005ad78	CGameSession::SendGossipChoose(unsigned long long, unsigned int, unsigned int, unsigned int)	DlgNPCChat::HyperlinkCallback
+0x0519	0x10005af20	CGameSession::SendGossipBack(unsigned long long)	DlgNPCChat::HyperlinkCallback
+0x051F	0x10005b00c	CGameSession::SendSocialAdd(unsigned long long, bool)	DlgPlayerLink::onClicked, DlgTopBar::_ToolBarOnClicked, PopupMenuFriend::onClicked, PopupMenuIgnored::MsgBoxCallback
+0x051F	0x10005b1d0	CGameSession::SendSocialAddByName(string, bool)	DlgFriendList::MsgBoxCallBack_AddFriend, DlgFriendList::onClicked, DlgGuildInteractor::onClicked, DlgLeaderBoard::onClicked, DlgTabLeaderBoard::onClicked
+0x0520	0x10005b434	CGameSession::SendSocialDel(unsigned long long, bool)	DlgPlayerLink::onClicked, PopupMenuFriend::MsgBoxCallback, PopupMenuFriend::onClicked, PopupMenuIgnored::MsgBoxCallback, PopupMenuIgnored::onClicked
+0x051B	0x10005b52c	CGameSession::SendSocialSameGsFriendsExtendDataUpdate()	DlgFriendList::Show
+0x0510	0x10005b60c	CGameSession::SendTeleportRequest(unsigned long long)	DlgNPCChat::SetChat
+0x0689	0x10005b6f8	CGameSession::SendResetInstance()	DlgTeamSetting::CallbackDungeonReset
+0x068C	0x10005b7d8	CGameSession::SendSummonRequestAccept(bool)	DlgSummon::CallbackSummonQuestion
+0x0690	0x10005b8c4	CGameSession::SendDungeonMode(bool)	Hero::SetLegendDungeon
+0x0508	0x10005b9b0	CGameSession::SendCheckTargetEquip(unsigned long long)	DlgTopBar::_ToolBarOnClicked
+0x0501	0x1000623a4	CGameSession::SendReleaseSoul()	DlgRevival::MsgBoxCallback, DlgStoreDeathMsg::onClicked
+0x0500	0x100062484	CGameSession::SendStandState(unsigned int)	Player::UpdateCinematicEmote
+0x050D	0x100062570	CGameSession::SendActiveTrigger(unsigned int, bool)	
+0x022F	0x100062700	CGameSession::SentBusTeleport(unsigned int, unsigned int)	DlgAreaMap::onClicked
+0x0231	0x100062884	CGameSession::SentBusTeleportConfirmed(unsigned int, unsigned int)	DlgAreaMap::MsgCallbackTeleportQuestion
+0x0816	0x100062ef8	CGameSession::SendArenaGetPlayerData(unsigned long long)	CGameSession::HandleCharacterEnterMapResp, CGameSession::OnHeroCreated, DlgPVPSetting::Show, DlgTeamSetting::ShowTab, DlgWatching::ShowTab, Game::DoFrame, IGM::Update
+0x081C	0x100062fec	CGameSession::SendArenaJoinQueue(int)	DlgPVPSetting::onClicked, DlgTeamSetting::onClicked
+0x081E	0x1000630e0	CGameSession::SendArenaQuitQueue(BattleGroundSpace::ArenaType)	CArena::MsgBoxCallback
+0x0812	0x1000631d4	CGameSession::SendArenaReadyResponse(BattleGroundSpace::ArenaType, unsigned long long)	CGameSession::UpdateArenaReadyState
+0x0814	0x1000634a8	CGameSession::SendArenaAbort()	CArena::MsgBoxCallback, CArena::Update, DlgPVPBattleResult::ProcessBackKey, DlgPVPBattleResult::onClicked
+0x0818	0x100063588	CGameSession::SendArenaGetTopPlayerData(int, int, int)	DlgPVPTopList::LoadSearchInfo, DlgPVPTopList::onClicked, DlgPVPTopList::onReleased, Hero::StartInteractive
+0x081A	0x1000636e0	CGameSession::SendArenaGetSearchFromTopList(string, bool)	DlgPVPTopList::MessageInputCallback, DlgPVPTopList::Show, DlgPVPTopList::onClicked
+0x0247	0x100068dcc	CGameSession::SendSpellCast(unsigned int, unsigned long long)	Hero::CastSpell, Hero::CastSpellToItem
+0x02B5	0x100068f3c	CGameSession::SendAuraCancel(unsigned int)	DlgBuff::onClicked, DlgBuff::onClickedCanecl, DlgBuff::removeItem
+0x0242	0x100069028	CGameSession::SendSetActionBar(unsigned int, unsigned int, unsigned int, unsigned int)	ButtonSwitch::RemoveSpell, ButtonSwitch::ReplaceLowLevelSpell, ButtonSwitch::SetSpell, DlgShortcutBar::RemoveSpell, DlgShortcutBar::ReplaceLowLevelSpell, DlgShortcutBar::SetItem
+0x0293	0x1000691cc	CGameSession::SendTalentActive(unsigned int, unsigned int)	Hero::SendTalentActive
+0x0297	0x1000692b8	CGameSession::SendTalentQuery(unsigned long long)	
+0x050C	0x1000693a4	CGameSession::SendDisableTutorial(unsigned int, bool)	TeachMgr::DisableAllHint, TeachMgr::DisableAllTip, TeachMgr::DisableHint, TeachMgr::DisableTip, TeachMgr::EnableAllHint, TeachMgr::EnableAllTip, TeachMgr::EnableHint, TeachMgr::EnableTip, TeachMgr::HideTip, TeachMgr::SetNeedHint, TeachMgr::SetNeedTutorial, TeachMgr::SetReallyCompleteTutorial, TeachMgr::SetTipOver, TeachMgr::ShowHint, TeachMgr::TimeoutHint, TeachMgr::Update, TeachMgr::VoiceChat_HeadsetStateChanged_Handler, TeachMgr::_CheckTutorialReallyComplete
+0x0406	0x10007009c	CGameSession::SendTeamInvite(unsigned long long)	DlgPlayerLink::onClicked, DlgTeam::onClicked, DlgTopBar::_ToolBarOnClicked, PopupMenuFriend::onClicked
+0x0406	0x100070190	CGameSession::SendTeamInvite(string)	DlgGuildInteractor::onClicked, DlgTabDungeonFinder::Update, DlgTeamSetting::Update
+0x0408	0x100070330	CGameSession::SendTeamAccept(bool)	AcceptInvite, DlgTeam::MessageBoxCallback, RefectInvite
+0x040A	0x10007041c	CGameSession::SendTeamQuit()	DlgTabDungeonFinder::MessageBoxCallback, DlgTeamSetting::MessageBoxCallback
+0x0414	0x1000704fc	CGameSession::SendVoiceChatCreated(string)	
+0x040D	0x100070680	CGameSession::SendRemoveMember(unsigned long long)	DlgTeam::onClicked, DlgTeamSetting::KickPlayerCallback, DlgTopBar::MsgBoxCallback
+0x040E	0x10007076c	CGameSession::SendAssignLeader(unsigned long long)	DlgTeamSetting::onClicked
+0x0404	0x100070858	CGameSession::SendTeamLootMethod(LootMethod)	DlgTeamSetting::onClicked
+0x0405	0x100070944	CGameSession::SendTeamLootQuality(ItemPrototype::ItemQuality)	DlgTeamSetting::onClicked
+0x0687	0x100071304	CGameSession::SendPlayerTradeRequest(unsigned long long)	DlgTopBar::_DoInteractive
+0x0687	0x1000713f8	CGameSession::SendPlayerTradeAccept(unsigned long long)	DlgTrade::MsgBoxCallback
+0x0687	0x1000714ec	CGameSession::SendPlayerTradeRefuse(unsigned long long)	CGameSession::HandlePlayerTradeStatus, DlgTrade::MsgBoxCallback, DlgTrade::TradeRequest
+0x0687	0x1000715e0	CGameSession::SendPlayerTradeConfirm(unsigned long long, bool)	DlgTrade::onClicked
+0x0687	0x100071734	CGameSession::SendPlayerTradeCancel(unsigned long long)	DlgTrade::CancelTrade, DlgTrade::MessageInputCallback, DlgTrade::ProcessBackKey, DlgTrade::onClicked
+0x0688	0x100071828	CGameSession::SendPlayerTradeUpdate()	DlgGoodsDesc::onClicked, DlgTrade::MessageInputCallback, DlgTrade::SetItem
+0x0442	0x100137080	Hero::SendGetQuests(Object*, unsigned int)	Hero::StartInteractive
+0x0444	0x1001380a4	Hero::HandleAcceptQuest(INetPacket&)	(sent on S2C 0x0456)
+0x0444	0x100138458	Hero::HandleCompleteQuest(INetPacket&)	(sent on S2C 0x0458)
+0x0445	0x100137284	Hero::SendSetCanAcceptQuest()	
+0x0446	0x100137184	Hero::SendAcceptQuest(unsigned long long, int)	
+0x0447	0x100137370	Hero::SendFinishQuest(Object*, int, unsigned int)	
+0x050E	0x1001600b8	MailSystem::SendGetMailListRequest	
+0x050E	0x10015ff48	MailSystem::SendReceiveMailRequest	
+0x050E	0x1001608e0	MailSystem::SendWriteMailRequest	
+0x050E	0x100160670	MailSystem::SendReceiveMailAttachRequest	
+0x050E	0x100160500	MailSystem::SendReceiveMoneyRequest	
+0x050E	0x100160220	MailSystem::SendDeleteMailRequest	
+0x050E	0x100160390	MailSystem::SendReturnMailRequest	
+0x0806	0x1001126f8	Hero::StartInteractive	
+0x0226	0x1001107f0	Hero::SendLandingOnGround()	
+0x0AE0	0x100110bb4	Hero::BeginAirAutorun	
+0x0AE1	0x100110fb8	Hero::SendAirAutorunLand()	
+0x0AE2	0x10011096c	Hero::BeginAirAutorunAirborne	
+0x0903	0x10011b768	Hero::RideDownMount	
+0x0506	0x100150f3c	Unit::SetUnitTeleported	
+0x0506	0x100020030	CGameSession::HandleSpellTeleport(INetPacket&)	(sent on S2C 0x0252)
+0x001C	0x100029244	CGameSession::HandleMacChecksum(INetPacket&)	(sent on S2C 0x001B)
+0x0031	0x10004214c	CGameSession::HandleAccountRemainGoldInGameOnSelectPlayer	
+0x0043	0x10001dbf8	CGameSession::HandleLoginResp(INetPacket&)	(auto-select after S2C 0x0005)
+0x0408	0x100070a78	CGameSession::HandleTeamInvite(INetPacket&)	(auto-decline on S2C 0x0407)
+0x0814	0x1000638cc	CGameSession::HandleArenaGetPlayerData(INetPacket&)	(sent on S2C 0x0817)
+0x000F	0x1002e3630	DlgStore::CallBackInAppBuy	
+0x000F	0x100075138	WebSession::HandleGetOrderResult	
+0x0B20	0x10006b0b0	CGameSession::RequestTalentPreset(unsigned int, unsigned int, std::string const&)	DlgTalent::ApplyPreset, DlgTalent::RequestPresetListIfNeeded, DlgTalent::SavePreset, DlgTalent::SetPresetPage, CGameSession::HandleTalentPreset
+?	0x10028465c	DlgOPCodeInfo::ServerOPCodeCallback	(debug opcode console)
