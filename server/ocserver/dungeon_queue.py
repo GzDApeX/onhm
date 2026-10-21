@@ -90,7 +90,7 @@ class DungeonQueue:
     def pop(self):
         self.timer = None
         if self.pending and self.s.world_ready:
-            klass = (self.s.selected_row or {}).get('class', 0)
+            klass = self.s.selected_row['class'] if self.s.selected_row else 0
             self.s.send(CONFIRM, build_confirm(ROLE_OF_CLASS.get(klass, ROLE_DPS)))
 
     def on_confirm(self, payload):

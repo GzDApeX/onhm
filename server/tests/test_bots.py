@@ -417,3 +417,22 @@ class UpkeepTests(tq.QuestFlowTests):
         self.assertAlmostEqual(math.dist(b, target), bots.RANGED_STAND)
         self.assertGreater(math.dist(a, b), 5)                 # not on one spot
         self.assertLess(math.dist(a, self.session.hero_pos), 30)   # on the master's side
+
+
+class QueueFlowTests(tq.QuestFlowTests):
+    """The queue pop over the wire: 0x0A07 join -> 0x0A0A, then 0x0A0B carries the hero's role."""
+    givers = []
+    test_offer_accept_kill_turn_in = None
+    test_low_level_list_and_relog_restores_log = None
+
+    async def test_pop_sends_the_role(self):
+        from ocserver import dungeon_queue as dq
+        self.session.gm.set_fields({ch.F_LEVEL: 20})
+        queue = self.session.dungeon_queue
+        queue.on_join(struct.pack('<Ii', 1, 0))
+        frames = dict(await self.frames())
+        self.assertEqual(frames[dq.RESULT], dq.build_result(0, int(dq.POP_SECONDS)))
+        queue.timer.cancel()
+        queue.pop()
+        role = dq.ROLE_OF_CLASS.get(self.session.selected_row['class'], dq.ROLE_DPS)
+        self.assertEqual(dict(await self.frames())[dq.CONFIRM], dq.build_confirm(role))
