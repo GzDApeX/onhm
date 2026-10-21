@@ -104,7 +104,8 @@ session.send/close and pvp.Fight.down (kill counting). Tables created by the mod
 -> 0x024a 3 s, 0x024b, 0x0900 (mount 3060) + field 22 = 0.2, raw 0x0903 -> 0x0901 + field 22 = 0; 0x0898 -> 8427-byte
 0x0899 (187 rows); `.level 10` -> 0x0897 "Level 10" + 20000 money + title 1 "Hello World"; the 0x0B21 hello 3 s
 after entry. Talent preset replies are checked against a Python port of the client's validator (tests).
-**Needs an in-client check:** the horse under the hero (and on other players' screens), the speed, the mount
+**Checked in the client 2026-10-21 (testing_v0.5, PlayCover):** `.mount all` teaches all 138 mounts, they list in Spells -> Mount, tapping one mounts the hero (seen riding, faster). `.mount <name>` / `.mount off` for tests.
+**Needs an in-client check:** the mount on other players' screens, the mount
 skill button and the dismount button; the riding/mount spells in the spell book; DlgAchievement tabs, progress
 bars and completed marks from 0x0899, the toast; the Talent window's preset page (names, save/apply buttons);
 Halloween/Winter creatures in the world. **Open:** a player who walks up to a mounted hero sees it on foot;
