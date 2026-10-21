@@ -130,6 +130,7 @@ POTION_HP, POTION_MANA, POTION_COOLDOWN = 0.3, 0.2, 60.0
 # Positioning [I]: ranged bots stand RANGED_STAND metres from their target on their master's side,
 # fanned out by SPREAD degrees per slot so one area spell does not catch them all.
 RANGED_STAND, SPREAD = 12.0, 35.0
+SNAP_CLIMB = 15.0                   # [I] metres above/below the mesh a bot position is snapped from
 
 
 def threat_mult(bot):
@@ -259,12 +260,19 @@ class Bot(gr.Member):
         nav = self.nav()
         if nav is None:
             return spot
-        hit = nav.find_poly(spot, reach=2.0)
+        hit = nav.find_poly(spot, reach=2.0, climb=SNAP_CLIMB)
         if hit is not None:
             return hit[1]
         behind = (x + forward * fx, y, z + forward * fz)
-        hit = nav.find_poly(behind, reach=2.0)
-        return hit[1] if hit is not None else tuple(s.hero_pos)
+        hit = nav.find_poly(behind, reach=2.0, climb=SNAP_CLIMB)
+        return hit[1] if hit is not None else self.snap(s.hero_pos)
+
+    def snap(self, pos, nav=None):
+        """pos on the navmesh (some arrival points, e.g. dungeon entries, float metres above the
+        floor), unchanged where there is no mesh near it."""
+        nav = nav or self.nav()
+        hit = nav.find_poly(pos, reach=4.0, climb=SNAP_CLIMB) if nav is not None else None
+        return hit[1] if hit is not None else tuple(pos)
 
     def nav(self):
         """The master's map navmesh (navmesh.py, as creatures path with), or None."""
@@ -278,7 +286,10 @@ class Bot(gr.Member):
         """[pos, corner, ..., end] on the navmesh to `goal`, stopping `short` before it; the
         straight line where the map has no navmesh or no path is found."""
         nav = self.nav()
-        path = nav.find_path(self.pos, goal) if nav is not None else None
+        path = None
+        if nav is not None:
+            self.pos, goal = self.snap(self.pos, nav), self.snap(goal, nav)
+            path = nav.find_path(self.pos, goal)
         if not path or len(path) < 2:
             path = [tuple(self.pos), tuple(goal)]
         if short:
