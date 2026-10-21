@@ -2,7 +2,10 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-21, guilds, guild chat, local channels and titles (workstream 4, `guilds.py`,
+Last update: 2026-10-21, character services and daily systems (workstream 6, `services.py`): daily quests
+reset at local midnight and repeatables are offered again at once; rename, appearance change, daily login
+bonus, exchange codes, quest sharing, SOS, inspect, tab target and the other menu buttons answer.
+Checked headless only; before that 2026-10-21, guilds, guild chat, local channels and titles (workstream 4, `guilds.py`,
 `channels.py`, `titles.py`): create a guild with the Guild Stone, invite/join, ranks, kick, notice, member list,
 Guild chat, guild names under heroes (and on party bots), Local chat per zone channel, the chat player card,
 titles (`.title add`). Checked headless only; before that 2026-10-21, creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
@@ -83,6 +86,28 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Character services and daily systems (merged 2026-10-21, `services.py`, `protocol/services.py`, data
+`daily_bonus.json` (from game_data) and `exchange_codes.json`, table `character_flags` / `account_codes`
+(outside the numbered schema), tests `test_services.py`, docs/GAMEPLAY.md "Character services and daily
+systems"):** dailies (quests.tbl col 14 flag 2) count as done only on the day they were turned in;
+repeatables (flag 4) never stay done. Rename: 0x0041 at character select free, 0x0057 in game 10 Hero
+Emblems; appearance (0x0A02/0x0A04) priced race 20 / gender 10 / look 5 emblems [I], saved, the client
+then asks to relog. Daily bonus at the first entry of a day (level 5+, streak 1..7, client table) into the
+bag/mail + 0x0A01. Exchange codes by mail, once per account (WELCOME = 5 Healing Potions, 5 Hero
+Emblems, 10 silver). VIP quests: empty list, VIP level 0 (no VIP status yet). Quest sharing between group
+players (bots skipped) with the client's reason messages. Aura cancel, sitting (0x0503), SOS =
+Auto-Break Away to the nearest graveyard (300 s), report (GM letter back), tutorial/options stored,
+inspect 0x0509 (players and bots), tab target 0x0144. TalentQuery stays hero-only: its reply loads into
+the hero's own talents. **Checked headless (local port 7166):** appearance refused without emblems and
+paid with 30; paid rename -> next login as the new name; daily bonus at login (0x0A01 day 1, Minor
+Healing Potion x5); SOS moved the hero + 0x0514; inspect 780 B; WELCOME mailed; tab target cycled.
+**Needs an in-client check:** the daily bonus dialog pops up after entry (s_bHasDailyBonus is set; who
+opens it is unknown); the appearance scene opens on 0x0A03, its price labels (shown as runes), and
+whether the client blocks Change/Rename itself for lack of runes (like the bag steps, until the
+emblem count is reported as the rune balance); 0x0A04's u32 order (race, gender, 5 looks assumed: the
+server log prints all 8); the rename box result texts; the quest share Accept/Decline box and
+messages (two players); DlgWatching with a bot's gear; the SOS cooldown on the button; tab target
+via the client's target-switch button; aura cancel by tapping a buff icon.
 **Guilds, channels, titles (merged 2026-10-21, `guilds.py`, `protocol/guild.py`, `channels.py`, `titles.py`,
 tests `test_guilds.py`, docs/GAMEPLAY.md "Guilds", "Local channels", "Titles"):** tables `guilds`,
 `guild_members`, `character_titles`, `character_title_current` are created by the modules (CREATE TABLE IF
