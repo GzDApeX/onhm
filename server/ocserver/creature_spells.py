@@ -253,7 +253,7 @@ class CreatureSpells:
     def hurt_ally(self, guid, mob):
         """(guid, mob) of the most hurt creature in a fight within ALLY_RANGE under HEAL_BELOW."""
         hurt = [(m['hp'] / max(1, m['max_hp']), g, m) for g, m in self.g.creatures.items()
-                if m['hp'] > 0 and m['hp'] < HEAL_BELOW * m['max_hp']
+                if m['hp'] > 0 and m['hp'] < HEAL_BELOW * m['max_hp'] and m.get('pvp') is None
                 and (g == guid or m.get('ai') == 'chase') and math.dist(m['pos'], mob['pos']) <= ALLY_RANGE]
         return min(hurt, key=lambda t: t[0])[1:] if hurt else None
 
@@ -350,8 +350,8 @@ class CreatureSpells:
         if affect in sp.FRIEND_AFFECTS:
             if affect in (sp.AFFECT_AREA_FRIEND, sp.AFFECT_PARTY, sp.AFFECT_POS_FRIEND, sp.AFFECT_POS_PARTY):
                 radius = effect.radius or ALLY_RANGE
-                return [(g, 'creature') for g, m in self.g.creatures.items()
-                        if m['hp'] > 0 and math.dist(m['pos'], mob['pos']) <= radius]
+                return [(g, 'creature') for g, m in self.g.creatures.items()          # not hostile players (pvp.py)
+                        if m['hp'] > 0 and m.get('pvp') is None and math.dist(m['pos'], mob['pos']) <= radius]
             return [(target if target in self.g.creatures else guid, 'creature')]
         if affect in AROUND_CASTER or affect in sp.TARGET_AREAS:
             centre = mob['pos'] if affect in AROUND_CASTER else point

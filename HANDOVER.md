@@ -2,10 +2,18 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-21, creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
+Last update: 2026-10-21, PvP (workstream 3, `pvp.py`, `arena.py`, `leaderboard.py`, docs/GAMEPLAY.md "PvP"):
+duels (with your own party bot; player-vs-player duels are coded but players can't see each other yet), the
+arena (queue, auto enter confirm, 2v2/3v3/4v4 on maps 10-12 against a server bot team, your party bots +
+temporary bots as team-mates, countdown, result, Elo ratings, arena points, top list/search) and the weekly
+tournament boards (Arena and Arena Point filled by the arena). Enemies are made attackable with 0x009B
+ChangeFaction (team 5) and sit in the hero's creature list as proxies. Checked headless only; before that
+creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
 templates have a kit from the creature spell pool (spell_new skill line 18) with cast bars, damage, heals on
 allies, stuns; bosses (creature_proto col 3 = 4/5) fight in three HP phases; party bots take spell damage,
-step out of area spells and interrupt with Charge / Winter Sleep / Phoenix Storm. Checked headless only; before that 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
+step out of area spells and interrupt with Charge / Winter Sleep / Phoenix Storm. Checked headless only; before that protocol reference complete (workstream 7): `docs/PROTOCOL.md` documents all 524 entries (197 C2S send paths, 307 S2C handlers + extra senders); 55 entries still have [U] parts (personal loot record FUN_100053110, LootMsg kinds, leaderboard records, talent presets, DlgChatPlayerInfo/ShowShareQuery readers). Regenerate with `python3 re/tools/protocol_doc.py` after merges so the status column stays true; before that protocol reference part 2 merged: S2C layouts for loot/items/bank, trade, gems, black market, lotto, personal loot (header only), VIP, appearance change, rename, account shop, daily bonus, dungeon finder; S2C the server already sends quote the layout from the server docstrings; 379/524 entries documented (`docs/PROTOCOL.md`); before that protocol reference part 1 merged (workstream 7, branch `protocol`): `docs/PROTOCOL.md` has one entry per opcode (all 197 C2S send paths with layouts, callers and server status; S2C duel/arena/guild layouts so far, the other S2C entries list address/status and say "not yet documented"). Edit `re/data/protocol_notes.md` and rerun `python3 re/tools/protocol_doc.py` (status comes from the live server code, so rerun after merges); before that 2026-10-21, testing_v0.5 built (`../ipas/testing_v0.5.ipa`, not yet installed or checked in
+PlayCover/iPhone): v0.4 + a first-launch progress bar (`re/tools/progress_tweak/`, see "Client builds"
+below); before that 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
 (item 10946, 1 per rune; docs/ROADMAP.md). Bag/bank steps priced in runes now take Hero Emblems
 (storage.py). The emblem count still has to be reported as the client's rune balance (items-economy
 workstream), until then the client blocks those buttons itself; before that seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
@@ -80,6 +88,22 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**PvP (merged 2026-10-21, workstream 3; `pvp.py`, `arena.py`, `leaderboard.py`, `protocol/pvp.py`, tests
+`test_pvp.py`, docs/GAMEPLAY.md "PvP: duels, arena, weekly leaderboards", PROTOCOL.md entries updated):**
+**Checked headless (local server 7131):** `.bot add monk` + `duel:bot`: 0x019A flag, 0x019C start, field 0x43=8 on
+both, 0x009B team 5; the monk hit the hero to 1 HP, 0x019D + 0x01A1 "Oswin defeated Duelist2", team back to 0.
+Level-20 ranger `arena:0`: 0x081D ok, 0x0824, map 10 Eristar Ruin, 0x0821 red [hero, warrior bot] blue [ranger,
+warrior], countdown, both teams cast real spells, bots won, 0x0820, rating 1484 (-16), 5 points; `giveup`
+returned to map 1 and 0x0815; top list and Arena Point board show the stored values. Shared-code hooks: one line
+each in Gameplay.hit, CreatureAI.tick and Bot.tick (`pvp`), session.py registration, menu_replies' placeholder
+0x0816/0x0A74 replies removed. **Needs an in-client check:** the Duel button on a party bot's portrait and the
+accept/countdown/"Start!" lines; whether 0x009B makes the bot attackable (red name, spells allowed) and back;
+the PvP window (DlgPVPSetting: join 2v2/4v4, "In arena queue...", quit), the arena load (y of the start points
+on maps 10-12), the team list, the big countdown numbers, the VICTORY/DEFEAT animation and result table, the
+30 s auto-leave, the rating/points panel and top list/search, the weekly tournament window. **Open:** player
+visibility (so two players can duel / queue together), arena bot movement is straight-line (no navmesh on 10-12),
+party bots still jump their server position when they walk (Bot.walk), 0x01A2 (no caller found) only records a
+flag, Honor/other tournament boards need feeds from their systems, draws, rewards, rated bots.
 **Creature spells and boss fights (merged 2026-10-21, `creature_spells.py`, `creature_spell_data.py`, data
 `server/data/catalog/creature_spells.json`, tests `test_creature_spells.py`, docs/GAMEPLAY.md "Creature spells and
 boss fights"):** the creature-to-spell mapping lived in the unshipped .graphml scripts (creature_proto col 59 names
@@ -95,6 +119,19 @@ and the bots stepped out of its Thunder Clap. **Not yet checked in the real clie
 aura icons (hero, party frames), whether the hero can't move while stunned (client side, [U]), the interrupt clearing
 the creature's cast bar. Follow-ups: per-boss kits if better data turns up (creature_shout yells, boss scripts' names),
 tank swaps, ranged creatures keeping their distance.
+**Client builds: testing_v0.5 (2026-10-21, `re/tools/progress_tweak/README.md`):** v0.4 plus
+`Frameworks/ONHMProgress.dylib`, loaded by an LC_LOAD_DYLIB that `re/tools/insert_load_dylib.py` adds
+after the last existing one (header padding; ordinals unchanged). The dylib rebinds `open` and
+`CC_SHA256_Update` in the executable only (vendored fishhook) and, while
+`ONHMNativeGameView._assetPreparing` is set, shows a progress bar and "NN %  ·  x.xx / 3.15 GB" under
+"Preparing files…" (manifest files in order: 1 hash pass for a file already in the set, 3 for a copy).
+Rebuild from the repo root: `sh re/tools/progress_tweak/build_ipa.sh build/v0.4 build/v0.5
+../ipas/testing_v0.5.ipa testing_v0.5` (needs Xcode's iPhoneOS SDK; signs the dylib then the app ad hoc,
+`zip -0 -r`, then `scripts/fix_ipa_utf8.py`). Same CFBundleVersion 200202 and manifest as v0.4, so an
+existing v0.4 asset set is reused (one verify pass, about 3.1 GB hashed). Checked: the hooks and the
+progress math in a Mac Catalyst harness (fresh copy and already-installed cases), `codesign -v --strict
+--deep`, the fixups still bind to libSystem. **Not yet checked:** running in PlayCover and on the iPhone
+(look for `[ONHMProgress] watching 269 files` in the log), the bar's placement on screen.
 **Travel (merged 2026-10-20, `travel.py`, data `server/data/catalog/travel.json` from
 `game_data.build_travel`, tests `test_travel.py`, docs/GAMEPLAY.md "Travel" and "Dungeon instances"):**
 the game's portals are invisible static objects (staticobject_proto type 102) with a radius in

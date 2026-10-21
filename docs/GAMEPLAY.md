@@ -551,6 +551,46 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   the trailing u32; the system-letter parameter format (types 1..10), so auction letters are
   plain text.
 
+### PvP: duels, arena, weekly leaderboards
+
+Code: `pvp.py` (fighters, hostility, duels, PvP-zone flag), `arena.py` (queue, matches, ratings, top
+lists), `leaderboard.py` (weekly tournaments), wire layouts with client addresses in
+`protocol/pvp.py`, tests `test_pvp.py`. UI strings below are string.bin `strings/en.bar` ids.
+
+- How a player becomes attackable [C]: Unit::CanAttack @0x10014ebec allows a unit of another team
+  (Unit+0x3b8); Hero::IsHostile @0x100118e84 also treats a team >= 4 as hostile, and the duel
+  opponent when both have update field 0x43 bit 8. The team is changed live with S2C 0x009B
+  ChangeFaction (u64 guid, u32 team). [I] In a fight every enemy gets team 5 on the hero's client,
+  and 0 again afterwards. Server side each enemy sits in the hero's creature list as a `pvp.Proxy`,
+  so the hero's spells, ranges and party bots work unchanged (Gameplay.hit hands the hit to the
+  fight; the creature AI skips proxies). Hits between fighters land at half their creature value
+  (`pvp.PVP_DAMAGE`).
+- Players still don't see each other (no player-to-player ObjectCreate), so the opponents are bots:
+  duel your own party bot (target it, Duel), or play arena against a bot team. Two-player duels are
+  implemented (0x0197 question / 0x0198 answer) but can only be asked once players are visible.
+- Duels [C packets, I rules]: 0x0196 -> a party bot accepts after 1 s -> 0x019A (flag between the
+  two; "It will start in 5 seconds") -> 0x019C start. The loser stops at 1 HP: 0x019D end and
+  0x01A1 "<winner> just defeated <loser> in a duel!". Leaving the 40 m duel area (the client sends
+  0x019F), the map or the game loses; 3 minutes at most.
+- Arena [C packets, I rules]: types 0 = 2v2, 1 = 3v3, 2 = 4v4 (strings 0x421..0x423; the PvP window
+  offers 0 and 2). Join 0x081C -> 0x081D; 3 s later 0x0824 EnterMapConfirm, which the client answers
+  itself (0x0812). Your team is you + your party bots, filled to the type's size with temporary
+  bots; the other team is the same classes as server bots of the other side's races at your
+  level. Maps 10 Eristar Ruin, 11 Street, 12 Westwood (map_info col 2 = 3; 27/28 have scripted
+  level-70 creatures): red start staticobject 141, blue 142. 0x0821 lists both teams, 0x0823
+  counts 10 s down, then the other team turns hostile. A team loses when everyone is down or its
+  player is; after 5 minutes more HP left wins. 0x0820 result (winners first), then the client's
+  0x0814 (after its result window, or Give up = a loss) takes you back where you queued.
+  Ratings: Elo K 32 from 1500 per arena type with wins/draws/losses; arena points 15 a win, 5 a
+  loss, cap 1500 (tables `arena_ratings`, `arena_points`, made on first use). Top list 0x0818 ->
+  0x0819 and search 0x081A -> 0x081B from those; 0x0816 -> 0x0817 shows your mode and records.
+- Weekly tournaments 0x0A70/0x0A72/0x0A74 [C names]: 0 Dungeon, 1 Daily Quest, 2 Honor, 3 Epic
+  Loot, 4 Treasure, 5 Arena Point, 6 Attraction, 8 Arena. Weeks start Monday 00:00 UTC [I]; table
+  `tournament_scores`. The arena fills 8 (kills) and 5 (points); other systems can add with
+  `leaderboard.add(db, board, character_guid, amount)`. No rewards yet.
+- Headless: `play.py ... 'say:.bot add monk' duel:bot wait:8` and `play.py ... arena:0 wait:45
+  giveup arenadata toplist:0 board:8`.
+
 ## Configuration / extracted data
 
 From `server/`:
