@@ -1015,3 +1015,242 @@ layout: as 0x086E; string 0x548
 
 ## S 0x0876
 layout: as 0x086E; string 0x67c
+
+# ================================================================ S2C: loot, items, bank
+
+## S 0x0302
+layout: u64 corpse guid, u32 loot slot, u64 item guid
+drives: IGM::RemoveLootItem when DlgLoot shows that corpse.
+
+## S 0x0303
+layout: u64 object guid, i32 loot state. Creatures: stored at unit+0x6e4; state 2 with a pending personal-loot session opens PersonalLoot::Open. Static objects (type bits 0x12): stored at +0x658.
+drives: Corpse/chest lootable sparkle and personal loot opening.
+
+## S 0x0305
+layout: u64 static object guid, u8 lootable
+drives: StaticObject::RefreshLootState; when 0 and DlgLoot shows that object, the loot window closes (DlgLoot::CancelLoot).
+
+## S 0x0306
+layout: u64 corpse guid, i32 loot slot, u8 n, n x { u64 player guid, str16 name }
+drives: Master-loot assignment list (DlgLootAssign) for the item in that slot; shown only when DlgLoot shows that corpse and the hero is the master looter.
+
+## S 0x0308
+layout: str16 player name
+drives: Error 0x207d with the name (cannot assign the item to that player).
+
+## S 0x0309
+layout: u64 corpse guid, u32 (skipped), u64 (skipped item guid), item body (Item::LoadFromCreatePacket; see docs/ITEM_PACKET.md)
+drives: Group loot roll window (DlgLootDice::SetItem); answer C2S 0x030A.
+
+## S 0x030B
+layout: u64 corpse guid, i32 loot slot
+drives: Roll over: DlgLoot::SetItemStatus(slot, 0).
+
+## S 0x030E
+layout: ItemStorage::LoadFromBankPacket @0x1001216fc: u32 (storage+0xf00: bank size [I]), u32 (+0xf04 [U]), i32 n, n x { u64 item guid, item body (CreateItemByPacket: the 0x0094 item body without its guid) }; items go into their slot (< 0x1d1) if it is empty
+drives: Bank contents (after C2S 0x030D), then the bag UI refresh.
+
+## S 0x030F
+layout: u8 open
+drives: Show/hide the bank window (DlgStorageBox vfunc +0x88).
+
+## S 0x0312
+layout: u64 item guid, u32 old slot (fast path when slot < 0x1d1 holds that guid), i32 new slot
+drives: ItemStorage::SwapItem then the hero's inventory refresh (server-driven move).
+
+## S 0x0317
+layout: u32 request kind (0x2b = DlgGoodsDesc tooltip, 0x1c = DlgItemInfo), u64 item guid (used for kind 0x1c)
+drives: Item tooltip after C2S 0x0316: reloads the shown item's proto (and its spells), then ShowItemInfo.
+
+## S 0x031D
+layout: u32 slot (< 0x1d1), u64 item guid, u32 bind flags
+drives: Item update field 7 (bound state).
+
+## S 0x031E
+layout: u32 error code (GetErrorMessage)
+drives: Red error line for item actions.
+
+## S 0x031F
+layout: u32 slot, u64 item guid, i32 enchant spell id, i32 duration ms
+drives: Item::SetSpellProperty (temporary enchant with expiry now + duration).
+
+## S 0x0320
+layout: u32 slot, u64 item guid
+drives: Removes the item's enchant (SetSpellProperty(0, 0)).
+
+## S 0x0321
+layout: u32 n (1 or 2), n x { u32 spell id, u32 level }, i32 kind
+drives: "Learn %s first" style error listing the required spells/levels (strings 0x6b4 / 0x208e, 0x289 / 0x65c).
+
+## S 0x0323
+layout: u32 item entry (read without a bounds check)
+drives: CCoolDownMgr::RemoveItemCoolDown.
+
+## S 0x032D
+layout: u32 or u32 + u32 (only skipped; no effect)
+drives: Nick buy response: nothing visible [C].
+
+## S 0x032F
+layout: u32, u8 (only skipped; no effect)
+drives: Nick buy confirm response: nothing visible [C].
+
+# ================================================================ S2C: chat
+
+## S 0x0422
+layout: empty
+drives: Chat line 0x597 (sending too fast: server chat cooldown).
+
+## S 0x0424
+layout: empty (handler only prints "CGameSession::HandleChatUIConfigUpdate_Resp")
+drives: Ack of C2S 0x0423.
+
+## S 0x0426
+layout: read by DlgChatPlayerInfo::HandleChatGetPlayerInfo [U] (not yet decompiled)
+drives: Player info popup from a chat name (answer to C2S 0x0425).
+
+# ================================================================ S2C: trade (PlayerTradeTargetData at hero+0x8998)
+
+## S 0x0685
+layout: u64 player guid, i32 status, then for status 4: u8 locked
+drives: DlgTrade state. 1 = trade request from that player (DlgTrade::TradeRequest; ignored players are refused with C2S 0x0687/3). 2 = trade opened with that player (resets both offers, shows DlgTrade). 3 = refused (error 0x40f). 4 = the other side locked (u8 1) / unlocked (u8 0; also clears our lock); DlgTrade::UpdateItem. 5 = cancelled (closes, error 0x410). 6 = u32 (skipped), closed (error 0x411, trade done [I]). 7 = closed with error 0x412.
+
+## S 0x0686
+layout: u64 gold [I] (+0x8998), u32 (+0x89a0), i32 n, n x { u32 trade slot (0..5), u64 (skipped item guid), item body (Item vfunc +0x18 = LoadFromCreatePacket) }
+drives: The other player's offer in DlgTrade (DlgTrade::UpdateItem); clears their lock flag.
+
+# ================================================================ S2C: gems (DlgGemEmbed / CGemCombined)
+
+## S 0x0A7D
+layout: i32 result (1 = ok, else "unlock error %d"), then on ok: u32 bag slot (< 0x1d1), i32 socket number (1-based)
+drives: Unlocks the socket (item+0xac[socket-1] = 0), inventory refresh, DlgGemEmbed::HandleServerMsg.
+
+## S 0x0A7E
+layout: i32 result (4 = ok, 0x11 = error 0x828, else "embed error %d"), then on ok: u32 bag slot, i32 socket number (1-based), u32 gem entry
+drives: Writes the gem into item+0xac[socket-1]; inventory refresh; DlgGemEmbed::HandleServerMsg.
+
+## S 0x0A7F
+layout: i32 result (10 = ok, 9 = error 0x20d8, else "remove gem error %d"), then on ok: u32 bag slot, i32 socket number (1-based)
+drives: Clears the socket; inventory refresh; DlgGemEmbed::HandleServerMsg.
+
+## S 0x0A80
+layout: u32 result code
+drives: CGemCombined::_ShowErrMsg(code) (combine result / error text).
+
+# ================================================================ S2C: black market (CBlackMarketData)
+
+## S 0x0AA1
+layout: u8 success. 1: CBlackMarketData::LoadFromPacketBidSuccess @0x100189eb4: u8 goods index, u32 new top bid, u8 (1 = not the hero's own bid [I]); message 0x801, or 0x802 when that returns non-zero. 0: u8 (skipped), u8 reason (0 -> 0x20db, else 0x20dd), u8 (skipped), u8 kind (2 -> 0x823 instead)
+drives: Bid result message box; DlgBlackMarket refresh. The hero's name is stored as the top bidder unless the last flag is set ("*****" otherwise).
+
+## S 0x0AA3
+layout: CBlackMarketData::LoadGoodsFromPacket @0x1001899fc: exactly 8 x goods { u8 index, u32 item entry, u8, u8 (skipped), u8 list (0 = second list at +0x20, else first at +0x08), u32 current bid, str16 top bidder }, then u32 (+0x38: time left / refresh [I])
+drives: Black market goods (DlgBlackMarket shows or refreshes; DlgBlackMarketBid content).
+
+## S 0x0AA5
+layout: CBlackMarketData::LoadFromPacketBidList @0x10018a254: u8 n, u32 (+0x38), n x { u8 goods index, u32 item entry, u8, u8 (skipped), u8, u32, u32 my bid, str16 bidder }
+drives: "My bids" tab.
+
+## S 0x0AA7
+layout: CBlackMarketData::LoadFromPacketBidderList @0x10018a770: u8 goods index, u8 n, n x { str16 bidder name, u32 bid }; the first entry also becomes the goods' top bid/bidder
+drives: DlgBlackMarketBidderList, DlgBlackMarketBid, DlgBlackMarket refresh.
+
+## S 0x0AA9
+layout: u32 item entry (read; formatted as item link 0x822 with prefix 0)
+drives: Chat line: you were outbid on that item.
+
+# ================================================================ S2C: lotto (CStoreLotto at STOREM+0x240 -> +0x338)
+
+## S 0x088E
+layout: CStoreLotto::UpdateLottoList @0x1002d5138: u8 free-chance flag, i32 n (clamped 0..3), n x { u8 box kind, i32 price (0 = free), i32 (stored at +0x18 later), i32 (+0xc) }
+drives: Lotto boxes on the store page; a free box (price 0) on a level 70+ hero raises the lotto hint (TeachMgr 0x27). Cancels the store UIWait. Server today: count 0 (protocol/menus.py).
+
+## S 0x0890
+layout: CStoreLotto::HandleOpenLottoBox @0x1002d57bc: i32 result, u32 prize item entry, u32 (+0x58c), u8 auto-accept. Results: 0x6000 ok (prize box "you got %s" 0x630 with the item tooltip; unknown entry -> 0x631; when the flag is 0 the client asks to keep it: QuestionAcceptLottoItem 0x632, answered with C2S 0x0891), 0x6004 list changed (0x63e, re-request), 0x6010 not enough currency (opens the store, 0x8cf), 0x6023 -> 0x20bf, 0x9001 -> 0x122, else 0x62f with the code
+drives: Lotto opening animation (SetEffectState) and result boxes.
+
+## S 0x0892
+layout: CStoreLotto::HandleAcceptLottoItem @0x1002d6740: i32 result, u32 item entry. 0x6000 -> 0x63a, 0x6004/0x601e -> 0x63b, 0x601d -> 0x63c (with the item name)
+drives: Prize accepted / declined message; re-enables the store close button.
+
+## S 0x0894
+layout: CStoreLotto::UpdateAllLottoItemList @0x1002d537c: i32 n (up to 3 boxes), n x { i32 m, m x u32 item entry } (the last three entries of each box are kept as its highlight)
+drives: Prize list per lotto box.
+
+## S 0x0A58
+layout: str16 player name, u32 (skipped), u32 item entry, u32 (skipped)
+drives: Lotto prize announcement: builds the item name; [U] the message call was not decompiled (function ends in an abort path).
+
+# ================================================================ S2C: personal loot
+
+## S 0x0B11
+layout: PersonalLoot::Receive @0x100052a68: the whole remaining payload is copied (20..13016 bytes accepted), u8 version (4, or 5 when DAT_100fdb560 == 0), u8 action (6 ignored), then FUN_100053110 parses the session record (u64 corpse guid, u64 item/session, u32 request id, ...) [U]
+drives: Personal loot sessions: claim / reroll states, Creature::RefreshLootState, RefreshPersonalLootUI; may answer with C2S 0x0B10 action 4 (within 10 m) or C2S 0x0300 (open the corpse).
+note: Read FUN_100053110 for the exact record (not yet decompiled).
+
+# ================================================================ S2C: character services, account, VIP
+
+## S 0x0042
+layout: i32 result
+drives: Rename result: in game DlgInputNameIG::RenameRequestOver(result); on character select DlgCreatePlayer::ChangeCharacterNameResult (rename dialog mode 2) or ChangeServerChangeNameResult.
+
+## S 0x005A
+layout: u32 (skipped), str16 (read, unused)
+drives: Top-up state: only re-enables a character-select button (+0x320 widget).
+
+## S 0x005C
+layout: empty
+drives: Gift bag received: message box 0x8ca on the store, re-enables the character-select button.
+
+## S 0x0071
+layout: payload 0..0x800 bytes: i32 (1 = reply to our request), i32 request seq (must equal the last C2S 0x0070 seq), i32 p1 (1 buy / 2 list / 0 info), i32 shop id, u32 item/package id, u32 status (< 7; 6 = done), i32 (hero stones), i32 (7..10: unlock tier), i32 (count), str16 token (< 33 bytes, kept for the next C2S 0x0070), u32 n, n x u32 (n <= 256; must fill the rest exactly)
+drives: Account shop replies: chat sticker purchase (message 0x768 with the package name; HandleBuyChatSticker with a synthesized 0x0A61 packet), unlock-character cost (DlgStore::s_unlockCharacterCost 10/20/40 and s_heroStone), DlgCreatePlayer::UnLockLastCharacter.
+
+## S 0x0A01
+layout: i32 days (streak), then for i in 0..6 where i < days or i == 6: u32 item entry (reward of that day)
+drives: Daily login bonus window data (DlgDailyBonus: s_bHasDailyBonus, s_dailyBonusDays, item icons).
+
+## S 0x0A03
+layout: ChangeOutward::LoadOWInfoFromNetpack @0x1000dd5bc (needs >= 8 bytes): u32 price A, u32 price C (values above 0x7fffffff mean -1 / not allowed); optional: u32 magic 0x3150574f ("OWP1"), u32 price B. The shown price is A, B or C depending on which part of the look changed.
+drives: Opens the appearance changer (closes other windows, switches to the LGM character scene) and sends C2S 0x0A06.
+
+## S 0x0A05
+layout: i32 result: 0x500d = success (message 0x6e6, then "relogin" box ShowReloginMsg); 0x1002 -> 0x6e7; else 0x6e8
+drives: Appearance change result (cancels the UIWait).
+
+## S 0x0AC9
+layout: i32 result: 1 = u64 character guid, then VIP info (Player::LoadFromVipInfoPacket via DlgCreatePlayer::SetPlayerVipInfo) and message 0x873 / 0x874 (new or extended); 2 = not enough currency (opens the store); always closes store dialog 9
+drives: VIP purchase result.
+
+## S 0x0ACB
+layout: Player::LoadFromVipInfoPacket @0x10013286c: u32 (+0x6dc), u32 (+0x6e0), u32 VIP exp (+0x6e4), u32 exp for next level (+0x6e8), u32 (+0x6ec), u32 VIP level (+0x6f0) (only when the payload is not empty)
+drives: Hero VIP status.
+
+## S 0x0ACD
+layout: u64 (skipped), u32 n, n x { u32 quest id, u32 progress, u32 target, u32 reward, u32 state } (20 bytes; DlgVIPActiveness::s_VIPQuests), then u8 open (missing or 1 shows DlgVIPActiveness)
+drives: VIP activity quests list.
+
+## S 0x0ACF
+layout: empty payload means nothing; else u64 (skipped), i32 VIP level, u32 VIP exp, u32 exp for next level, u32 quest index (marked claimed)
+drives: VIP reward claimed: DlgVIPActiveness exp bar animation / level up.
+
+## S 0x0A5C
+layout: i32 result: 0 -> 0x8bb, 1 -> 0x8bc, 2 -> 0x8bd, 3 -> 0x8be, 4 -> 0x8bf, 5 -> 0x8c0, 6000 -> 0x8c1 (success: also closes the code input box)
+drives: Exchange code result message box.
+
+# ================================================================ S2C: dungeon finder (IGM::s_randDungeon = CRandDungeon)
+
+## S 0x0A08
+layout: u32 queue type, u32 dungeon map
+drives: Role pick box (CRandDungeon state 0, SetType, message box 3). Without an IGM the client answers C2S 0x0A09 (0, false) at once.
+
+## S 0x0A10
+layout: CRandDungeon::LoadSpecDunRewardInfoFromPacket @0x100391570: i32 dungeon index (into the 32-byte dungeon list), u32 reward A (+0x18), u32 reward B (+0x1c)
+drives: Reward panel of DlgTeamSetting's dungeon finder when that dungeon is selected.
+
+## S 0x0A12
+layout: empty
+drives: CRandDungeonDlg::InitRanDunBtnState (refresh the finder buttons).
+
+## S 0x0A13
+layout: i32 confirmed players (no bounds check)
+drives: DlgRanDunWait::UpdatePlayers (how many accepted the "enter?" box).

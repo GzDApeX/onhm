@@ -156,6 +156,38 @@ def mentions():
     return found
 
 
+def server_layouts():
+    """{opcode: (file, text)}: the comment/docstring paragraph in server/ocserver that starts at a
+    mention of the opcode (the server builders and parsers document their layouts there).
+    Mentions in code are skipped; protocol/ modules win over the rest."""
+    found = {}
+    files = sorted(SERVER.rglob('*.py'), key=lambda p: (p.parent.name != 'protocol', str(p)))
+    for p in files:
+        if p.name == 'opcodes.py':
+            continue
+        raw = p.read_text()
+        lines, code = raw.splitlines(), code_text(raw).splitlines()
+        for i, line in enumerate(lines):
+            for m in re.finditer(r'\b0[xX]0([0-9a-fA-F]{3})\b', line):
+                op = int(m.group(1), 16)
+                if op in found or i >= len(code) or code[i][m.start():m.end()].strip():
+                    continue
+                if re.sub(r'#|\"\"\"|\b(S2C|C2S)\b|\s', '', line[:m.start()]):
+                    continue                        # mentioned mid-sentence, not a layout line
+                text = [line[m.start():].strip().strip('"').strip()]
+                for nxt in lines[i + 1:i + 8]:
+                    s = nxt.strip()
+                    if (not s or s.startswith('"""') or s.endswith('"""') and len(s) < 4
+                            or re.match(r'(#\s*)?(S2C|C2S|0[xX]0[0-9a-fA-F]{3})\b', s)
+                            or not (s.startswith('#') or not code[lines.index(nxt, i + 1)].strip())):
+                        break
+                    text.append(s.lstrip('#').strip().strip('"'))
+                body = re.sub(r'\s+', ' ', ' '.join(text))
+                if re.search(r'\b(u8|u16|u32|u64|i32|f32|str16|empty|no payload|nothing)\b', body):
+                    found[op] = (str(p.relative_to(SERVER)), body[:600])
+    return found
+
+
 def short(sym):
     return re.sub(r'\(.*', '', sym).replace('CGameSession::', '')
 
@@ -177,6 +209,7 @@ def main():
     handled = handled_c2s()
     sent = sent_s2c(s2c_ops)
     seen_in = mentions()
+    srv_doc = server_layouts()
 
     entries = []   # (op, dir, sort, text)
     used_notes = set()
@@ -217,7 +250,9 @@ def main():
         name = m.group(1) if m else short(sym)
         lines = ['#### 0x%04X S→C %s' % (op, name),
                  '`%s` @0x%x · server: %s' % (short(sym) if '::' not in sym else sym.split('(')[0], addr, status),
-                 '- Payload: %s' % (note.get('layout') or '[U] not yet documented')]
+                 '- Payload: %s' % (note.get('layout') or (
+                     'from the server code (`%s`): %s' % srv_doc[op] if op in srv_doc and files else
+                     '[U] not yet documented'))]
         if note.get('drives'):
             lines.append('- Drives: %s' % note['drives'])
         if note.get('note'):
