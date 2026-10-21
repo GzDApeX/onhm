@@ -111,7 +111,7 @@ class Mounts:
         self.teach(new)
         return True
 
-    def teach(self, spells):
+    def teach(self, spells, announce=True):
         for spell_id in spells:
             self.s.db.learn_spell(self.s.selected_guid, spell_id)
         game = self.s.gameplay
@@ -122,7 +122,7 @@ class Mounts:
                 self.s.send(0x0257, wire.build_spell_learn(spell_id))
             if game is not None:
                 game.known |= set(spells)
-        for spell_id in spells:
+        for spell_id in spells if announce else ():
             self.s.party.system(f"You have learned {self.name(spell_id)}.")
         log.info('%s learned mount spells %s', self.s.peer, spells)
 

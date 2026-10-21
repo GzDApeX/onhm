@@ -572,3 +572,28 @@ class GMCommands:
             raise ValueError('no such dungeon; .dungeon lists them')
         inst = instances.enter(self.s, d)
         log.info('%s GM dungeon %s instance %d', self.s.peer, d.name, inst.id)
+
+    def cmd_mount(self, args, t):
+        """.mount all | .mount <name or spell id> | .mount off | .mount list - learn and ride mounts"""
+        from . import mounts as mt
+        m = mt.of(self.s)
+        data = m.data['mounts']
+        if not args or args[0].lower() == 'list':
+            known = m.known()
+            names = [f"{sid} {row['name']}" for sid, row in sorted(data.items()) if sid in known]
+            self.reply(f"{len(names)}/{len(data)} mounts known" + (": " + ", ".join(names[:30]) if names else ""), t)
+            return
+        word = ' '.join(args).lower()
+        if word == 'off':
+            m.dismount()
+            return
+        if word == 'all':
+            new = sorted((set(data) | set(m.data['riding'])) - m.known())
+            if new:
+                m.teach(new, announce=False)
+            self.reply(f"You know all {len(data)} mounts and every riding skill.", t)
+            return
+        hits = [sid for sid, row in data.items() if word == str(sid) or word in row['name'].lower()]
+        if not hits:
+            raise ValueError('no such mount; .mount list shows the ones you know')
+        m.cast(sorted(hits)[0], learned=True)
