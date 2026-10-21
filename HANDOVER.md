@@ -2,7 +2,10 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
+Last update: 2026-10-21, creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
+templates have a kit from the creature spell pool (spell_new skill line 18) with cast bars, damage, heals on
+allies, stuns; bosses (creature_proto col 3 = 4/5) fight in three HP phases; party bots take spell damage,
+step out of area spells and interrupt with Charge / Winter Sleep / Phoenix Storm. Checked headless only; before that 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
 (item 10946, 1 per rune; docs/ROADMAP.md). Bag/bank steps priced in runes now take Hero Emblems
 (storage.py). The emblem count still has to be reported as the client's rune balance (items-economy
 workstream), until then the client blocks those buttons itself; before that seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
@@ -77,6 +80,21 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Creature spells and boss fights (merged 2026-10-21, `creature_spells.py`, `creature_spell_data.py`, data
+`server/data/catalog/creature_spells.json`, tests `test_creature_spells.py`, docs/GAMEPLAY.md "Creature spells and
+boss fights"):** the creature-to-spell mapping lived in the unshipped .graphml scripts (creature_proto col 59 names
+them), so kits are [I]: family by name (wolves bite and howl, spiders poison and web, casters curse and heal, golems
+crush, humanoids Knockdown / Cut Wound...), 1 spell for normal creatures, 2 for rare/elite, 4 for bosses. Every boss
+lands in the humanoid fallback (Knockdown, Cut Wound, Thunder Clap, Crack Knee). Note: Human Prisoner Capo 2690 is
+elite (col 3 = 2, 8 spawns), not a boss; Knahswahs' bosses are Executioner of Knahswahs 2666 and Ariel 2668. Bosses:
+phase 2 at 66 % adds the area spell, phase 3 under 33 % enrages (25 % faster); their area spells get a 2 s cast bar so
+bots can step out. A stunned creature (hero or bot stun) loses its cast (0x0251 from the creature, 0x8006). Stun /
+sleep / fear / silence on the hero block its casts server-side. **Checked headless (local server):** Executioner vs a
+lone level-20 hero cast Cut Wound and Knockdown and killed it in 19 s; Hathraad 2651 vs hero + 3 bots entered phase 2
+and the bots stepped out of its Thunder Clap. **Not yet checked in the real client:** creature cast bars and visuals,
+aura icons (hero, party frames), whether the hero can't move while stunned (client side, [U]), the interrupt clearing
+the creature's cast bar. Follow-ups: per-boss kits if better data turns up (creature_shout yells, boss scripts' names),
+tank swaps, ranged creatures keeping their distance.
 **Travel (merged 2026-10-20, `travel.py`, data `server/data/catalog/travel.json` from
 `game_data.build_travel`, tests `test_travel.py`, docs/GAMEPLAY.md "Travel" and "Dungeon instances"):**
 the game's portals are invisible static objects (staticobject_proto type 102) with a radius in
