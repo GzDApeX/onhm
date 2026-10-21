@@ -18,8 +18,9 @@ a duel opponent has ai 'duel', so party bots stay out of duels.
 
 Bot fighting (step) [I]: a bot fights the nearest living enemy with its spellbook (bot_brain.py:
 strongest ready single-target spell, walks into range first), and a healer (monk) heals the
-weakest ally under MEDIUM first. Without spell data it uses its class's first kit spell
-(bots.ROUTINES). Spells take the same damage as against creatures.
+weakest ally under MEDIUM first. It runs a tick's distance at a time (advance). Without spell data it uses its class's first kit spell
+(bots.ROUTINES). Every hit between fighters lands at PVP_DAMAGE of its creature value, so fights last a few
+exchanges.
 
 Duels [C packets, I rules]:
   * The hero targets a Player and asks (0x0196). A party bot of the hero accepts after
@@ -42,7 +43,7 @@ import time
 from . import bots as bt
 from .protocol import character as ch, pvp as wire, world
 from .protocol import spell as sp
-from .protocol.combat import UNIT_DEAD, build_unit_dead
+from .protocol.combat import UNIT_DEAD, build_creature_move, build_unit_dead
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ BOT_ANSWER = 1.0            # [I] seconds before a party bot accepts a duel
 DUEL_LIMIT = 180.0          # [I] seconds
 TICK = 0.5
 MEDIUM = bt.MEDIUM
+PVP_DAMAGE = 0.5            # [I] share of a hit's damage that lands on a player or bot fighter
 
 
 def hero_guid(session):
@@ -244,7 +246,7 @@ class Fight:
     def damage(self, attacker, victim, entry, amount, result=sp.DAMAGE_HIT):
         if self.over or not victim.alive or amount <= 0:
             return 0
-        amount = min(amount, victim.hp - self.floor)
+        amount = min(max(1, round(amount * PVP_DAMAGE)), victim.hp - self.floor)
         if amount <= 0:
             return 0
         for s in self.viewers():
@@ -327,9 +329,22 @@ def step(fight, me, rng=random):
     return _cast_simple(fight, bot, attack, target, reach)
 
 
+def advance(bot, goal, short=0.0, dt=TICK):
+    """Run towards `goal` for one tick (bots.Bot.walk jumps the server position to the goal at
+    once, which lets others hit a bot that is still running on the client)."""
+    d = math.dist(bot.pos, goal)
+    if d <= short:
+        return
+    speed = bot.master.cfg.run_speed
+    k = min(d - short, speed * dt * 1.2) / d
+    dest = tuple(p + (g - p) * k for p, g in zip(bot.pos, goal))
+    bot.master.send(0x0096, build_creature_move(bot.guid, bot.pos, dest, speed))
+    bot.pos = dest
+
+
 def _in_reach(bot, target, reach):
     if math.dist(bot.pos, target.pos) > reach:
-        bot.walk(target.pos, reach * 0.8)
+        advance(bot, target.pos, reach * 0.8)
         return False
     return True
 
