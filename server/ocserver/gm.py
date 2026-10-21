@@ -511,6 +511,43 @@ class GMCommands:
         else:
             raise ValueError
 
+    def cmd_guild(self, args, t):
+        """.guild | .guild create <name> | .guild leave - guilds (create needs no Guild Stone here)"""
+        from . import guilds
+        g = guilds.of(self.s)
+        sub = args[0].lower() if args else ''
+        if sub == 'create' and len(args) > 1:
+            if g.create(' '.join(args[1:]), need_stone=False) <= 0:
+                raise ValueError('no guild created: already in one, or the name is taken or too short/long')
+        elif sub == 'leave':
+            if not g.leave():
+                raise ValueError('you are not in a guild')
+        elif not args:
+            gid, name = guilds.tag(self.s)
+            info = guilds.guild_info(self.s, gid) if gid else None
+            self.reply(f"{name}: {len(info.members)} members, notice {info.notice!r}" if info
+                       else "No guild. .guild create <name>", t)
+        else:
+            raise ValueError
+
+    def cmd_title(self, args, t):
+        """.title | .title add <id> | .title <id> (show it; 0 = none) - player titles"""
+        from . import titles
+        ts = titles.of(self.s)
+        names = titles.title_names()
+        if not args:
+            mine = titles.owned(self.s.db, self.s.selected_guid)
+            self.reply("Titles: " + (", ".join(f"{i} {names.get(i, '?')}" for i in mine) or "none") +
+                       f" (1-{max(names, default=0)}: .title add <id>)", t)
+        elif args[0].lower() == 'add' and len(args) == 2:
+            if not ts.give(int(args[1])):
+                raise ValueError('unknown title, or you have it already')
+        elif len(args) == 1:
+            if not ts.change(int(args[0])):
+                raise ValueError('you don\'t have that title')
+        else:
+            raise ValueError
+
     def cmd_dungeon(self, args, t):
         """.dungeon | .dungeon <map id or name> | .dungeon leave | .dungeon entrance <id> - instances"""
         from .instances import DUNGEONS, Instances, find_dungeon

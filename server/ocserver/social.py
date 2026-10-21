@@ -1,14 +1,16 @@
 """Player-to-player chat (whispers, channels) and the friends / ignore list.
 
 Wire formats: protocol/chat.py (0x0420/0x0421) and protocol/social.py (0x051x/0x052x, 0x0A77).
-Policy here is [I] unless noted: Speak, Yell, Local and expressions reach players on the same
-map (no distance check yet), Global, Trade and Custom reach every player in the world, Team
-reaches the sender's group (groups.py) and Guild needs guilds the server doesn't have yet. A player on someone's ignore list reaches
+Policy here is [I] unless noted: Speak, Yell and expressions reach players on the same
+map (no distance check yet), Local the sender's local channel (channels.py; the map without one),
+Global, Trade and Custom every player in the world, Team the sender's group (groups.py) and Guild
+the sender's guild (guilds.py). A player on someone's ignore list reaches
 neither their chat nor their whispers. Errors come back as a line from "System" in the
 sender's chat, worded like the client's own strings (0x351/0x353 in string.bin en.bar).
 """
 import logging
 
+from . import channels, guilds
 from .protocol import chat, character, social as sp
 
 log = logging.getLogger("ocserver.social")
@@ -102,7 +104,8 @@ class Social:
             body = chat.build_chat_message(self.wire(), self.name, m.type, m.text)
             self.s.send(0x0421, body)
             for o in self.online():
-                if (m.type in WORLD_CHANNELS or o.map_id == self.s.map_id) \
+                if (m.type in WORLD_CHANNELS or
+                        (channels.same_local(self.s, o) if m.type == chat.LOCAL else o.map_id == self.s.map_id)) \
                         and not o.social.ignores(self.guid):
                     o.send(0x0421, body)
             return
@@ -110,6 +113,8 @@ class Social:
             body = chat.build_chat_message(self.wire(), self.name, m.type, m.text)
             for member in self.s.party.group().members.values():
                 member.send(0x0421, body)            # groups.py; offline members drop it
+            return
+        if m.type == chat.GUILD and guilds.of(self.s).chat(m):
             return
         self.system({chat.TEAM: "You are not in a team.",
                      chat.GUILD: "You are not in a guild."}.get(m.type, "That channel is not available."))

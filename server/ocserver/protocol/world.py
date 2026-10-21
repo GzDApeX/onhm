@@ -60,7 +60,7 @@ HERO_FLAGS_U8 = 8                   # Hero::LoadFromCreatePacket tail @0x10010b0
 def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: float,
                              name: str, fields: dict[int, int], equip: list[int] | None = None,
                              attributes: bytes | None = None, quests=(), instance: int = 0,
-                             facing=(0.0, 0.0, 1.0)) -> bytes:
+                             facing=(0.0, 0.0, 1.0), guild_name: str = "", title: int = 0) -> bytes:
     """0x0094 ObjectCreate for the hero.
 
     HandleObjectCreate @0x100024140 -> ObjectServer::SpawnUnit @0x10012f848: a guid with high
@@ -69,7 +69,8 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
       LocatableObject @0x100122cc4 : u32 map, u64 instance id (+0x108, instances.py), f32 x,y,z,
                                      f32 facing dx,dy,dz (a direction vector), u32
       Unit            @0x10014fc68 : u32 fields[1..31], u8, u8 dead, u8, u32, u32 aura count
-      Player          @0x100132990 : str16 name, str16, u32, VIP u32x6, u32 fields[0x20..0x50],
+      Player          @0x100132990 : str16 name, str16 guild name (+0xe8, drawn under the name),
+                                     u32 title (+0x100, guilds.py / titles.py), VIP u32x6, u32 fields[0x20..0x50],
                                      equip u32x23 (vt+0x350 [I]), u32 stand state, u32 native
                                      display id (see below)
       Hero            @0x10010b018 : CharacterAttribute u32x72, u32 quest count, u32, u8x8
@@ -91,7 +92,7 @@ def build_hero_object_create(guid: int, map_id: int, x: float, y: float, z: floa
     w.u32(0)         # +0x3b8
     w.u32(0)         # aura count (defaults to 32 if absent, so always send it)
     # Player
-    w.str16(name).str16("").u32(0)
+    w.str16(name).str16(guild_name).u32(title)
     for _ in range(VIP_U32):
         w.u32(0)
     for i in PLAYER_FIELDS:
