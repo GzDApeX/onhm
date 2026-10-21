@@ -1,0 +1,278 @@
+"""Dungeon difficulty (normal / legend), dungeon-finder rewards, today's finished dungeons and the
+teleporter permission request.
+
+Wire [C] (decompiles in re/data/dec):
+  C2S 0x0690 SendDungeonMode @0x10005b8c4: u8 legend (Hero::SetLegendDungeon, DlgTeamSetting).
+  S2C 0x0691 HandleSetDungeonModeResp @0x1000618a0: u8 mode, u32 error. 0 = ok,
+      DlgTeamSetting::SetDungeonMode(mode); else the switch flips back and GetErrorMessage(error).
+  S2C 0x0692 HandleDungeonMode @0x100061964: u8 mode (the group's difficulty, no reply).
+  C2S 0x0A0F SendRandDungeonGetRewardInfo @0x10003b578: u32 DungeonSpecificMap (index into the
+      18-entry table, dungeon_queue.TABLE).
+  S2C 0x0A10 CRandDungeon::LoadSpecDunRewardInfoFromPacket @0x100391570: i32 that index, u32
+      reward A (entry +0x18), u32 reward B (+0x1c). FUN_100392e20 shows A as "%d <string 0x6fd>"
+      and B as gold/silver/copper (B / 10000, B % 10000 / 100, B % 100).
+  C2S 0x0AC6 SendGetPlayerTodayCompleteDun @0x10004536c: u64 hero guid (after S2C 0x0AC5).
+  S2C 0x0AC7 CDailyDungeon::LoadCompleteDunFromPacket @0x1002f0f68: until the end
+      { u32 dungeon id, u32 (skipped) }, each marks that dungeon done today.
+  C2S 0x0510 SendTeleportRequest @0x10005b60c: u64 NPC guid (DlgNPCChat::SetChat).
+  S2C 0x0511 HandleTeleportPermission @0x100060608: u8 allowed, u64 NPC guid; allowed and the
+      same NPC -> DlgNPCChat::DealTeleport opens DlgAreaMap::ShowMapTeleport.
+  C2S 0x050D SendActiveTrigger @0x100062570 has no caller in the client: accepted and ignored
+      (the server watches positions for triggers, travel.py).
+
+Policy [I]:
+  - The mode belongs to the group (or the hero when alone), as the instance does. Any member may
+    switch it; the other members get 0x0692. The mode is fixed when an instance is created: an
+    empty instance of the other mode is reset on the next entry, one with players in keeps its
+    mode.
+  - Legend applies to the dungeons with a legend entry in the queue table, at that entry's level
+    (60, or 70 for the Mechanical ones). Below it the hero gets the normal dungeon and a notice.
+    Legend creatures are raised to that level (damage and XP follow the level) and their HP is
+    scaled by the median creature HP of the new level over that of their own.
+  - A dungeon is finished when every boss (creature_proto col 3 in BOSS_RANKS) spawned on its map
+    is dead in the instance. Then every hero inside records it for today (UTC, in memory), legend
+    runs count on the Dungeon leaderboard, and heroes who came from the queue get its reward.
+  - Queue rewards: A = XP, 10 kills of the dungeon's level; B = 10 x level^2 copper; legend x2.
+"""
+import logging
+import statistics
+import struct
+import time
+
+from .protocol import character as ch
+
+log = logging.getLogger(__name__)
+
+C_MODE, MODE_RESP, MODE = 0x0690, 0x0691, 0x0692
+C_REWARD_INFO, REWARD_INFO = 0x0A0F, 0x0A10
+C_TODAY, TODAY = 0x0AC6, 0x0AC7
+C_TELEPORT, TELEPORT = 0x0510, 0x0511
+C_ACTIVE_TRIGGER = 0x050D
+DAY = 24 * 3600
+
+
+def build_mode_resp(mode, error=0):
+    return struct.pack('<BI', int(bool(mode)), error)
+
+
+def build_mode(mode):
+    return struct.pack('<B', int(bool(mode)))
+
+
+def build_reward_info(index, xp, copper):
+    return struct.pack('<iII', index, xp, copper)
+
+
+def build_today(map_ids):
+    return b''.join(struct.pack('<II', m, 0) for m in sorted(map_ids))
+
+
+def build_teleport(allowed, npc):
+    return struct.pack('<BQ', int(bool(allowed)), npc)
+
+
+def legend_levels():
+    """map id -> the level of its legend entry in the queue table."""
+    from .dungeon_queue import TABLE
+    return {m: lvl for m, lvl in TABLE if lvl}
+
+
+def today(now=None):
+    return int((now if now is not None else time.time()) // DAY)
+
+
+class DungeonModes:
+    """Server-wide: the chosen mode per group/hero, boss lists, today's finished dungeons."""
+
+    def __init__(self, server):
+        self.server = server
+        self.modes = {}          # Instances.key(...) -> bool
+        self.done = {}           # (character guid, day) -> set of map ids
+        self._bosses = {}        # map id -> set of boss entries
+        self._hp = None          # level -> median HP of normal creatures
+
+    @staticmethod
+    def of(server):
+        modes = getattr(server, 'dungeon_modes', None)
+        if modes is None:
+            modes = server.dungeon_modes = DungeonModes(server)
+        return modes
+
+    def data(self):
+        return getattr(self.server, 'gameplay_data', None) or {}
+
+    def bosses(self, map_id):
+        if map_id not in self._bosses:
+            from .creature_spell_data import BOSS_RANKS
+            data = self.data()
+            templates = {c['id']: c for c in data.get('creatures', ())}
+            self._bosses[map_id] = {
+                s['entry'] for s in data.get('spawns', ())
+                if s.get('map') == map_id and s['entry'] in templates
+                and int((templates[s['entry']].get('raw') or {}).get('3', 0) or 0) in BOSS_RANKS}
+        return self._bosses[map_id]
+
+    def median_hp(self, level):
+        if self._hp is None:
+            by_level = {}
+            for c in self.data().get('creatures', ()):
+                raw = c.get('raw') or {}
+                if int(raw.get('3', 0) or 0) == 0 and int(raw.get('7', 0) or 0) > 0:
+                    by_level.setdefault(int(raw.get('4', 1) or 1), []).append(int(raw['7']))
+            self._hp = {lvl: statistics.median(v) for lvl, v in by_level.items()}
+        if not self._hp:
+            return 0
+        near = min(self._hp, key=lambda lvl: abs(lvl - level))
+        return self._hp[near]
+
+    def scale(self, level, hp, legend_level):
+        """A legend creature's (level, hp)."""
+        if level >= legend_level:
+            return level, hp
+        old, new = self.median_hp(level), self.median_hp(legend_level)
+        factor = new / old if old and new > old else 1.0
+        return legend_level, round(hp * factor)
+
+    def finished(self, guid, now=None):
+        return self.done.get((guid, today(now)), set())
+
+
+def key(session):
+    from .instances import Instances
+    return Instances.key(session)
+
+
+def chosen(session):
+    return DungeonModes.of(session.server).modes.get(key(session), False)
+
+
+def wanted(session, dungeon):
+    """True when this entry should make a legend instance (mode on, dungeon and level allow)."""
+    if not chosen(session):
+        return False
+    need = legend_levels().get(dungeon.map_id)
+    if not need:
+        session.party.system(f"{dungeon.name} has no legend mode: entering the normal dungeon.")
+        return False
+    level = session.hero_fields.get(ch.F_LEVEL, 1)
+    if level < need:
+        session.party.system(f"Legend {dungeon.name} needs level {need}: entering the normal dungeon.")
+        return False
+    return True
+
+
+def set_mode(session, legend):
+    from .groups import Groups
+    DungeonModes.of(session.server).modes[key(session)] = bool(legend)
+    group = Groups.of(session.server).group_of(ch.wire_guid(session.selected_guid))
+    if group is not None:
+        me = ch.wire_guid(session.selected_guid)
+        for guid, member in group.members.items():
+            if guid != me:
+                member.send(MODE, build_mode(legend))
+    log.info('%s dungeon mode -> %s', session.peer, 'legend' if legend else 'normal')
+
+
+def creature_stats(session, level, hp):
+    """add_creature hook: legend instances raise their creatures."""
+    inst = getattr(session, 'instance', None)
+    if inst is None or not getattr(inst, 'legend', False):
+        return level, hp
+    need = legend_levels().get(inst.dungeon.map_id)
+    if not need:
+        return level, hp
+    return DungeonModes.of(session.server).scale(level, hp, need)
+
+
+def rewards(session, spec):
+    """(xp, copper) for a queue entry."""
+    from .bot_brain import dungeon_level
+    from .dungeon_queue import TABLE
+    from . import progression
+    if not 0 <= spec < len(TABLE):
+        return 0, 0
+    map_id, legend = TABLE[spec]
+    level = legend or dungeon_level(session.server, map_id) or 1
+    mult = 2 if legend else 1
+    return mult * 10 * progression.kill_xp(level, level), mult * 10 * level * level
+
+
+def on_kill(session, mob):
+    """gameplay kill hook: the last boss of an instance finishes the dungeon."""
+    inst = getattr(session, 'instance', None)
+    if inst is None:
+        return
+    modes = DungeonModes.of(session.server)
+    bosses = modes.bosses(inst.dungeon.map_id)
+    if mob.get('entry') not in bosses:
+        return
+    killed = getattr(inst, 'bosses_killed', None)
+    if killed is None:
+        killed = inst.bosses_killed = set()
+    killed.add(mob['entry'])
+    if killed < bosses or getattr(inst, 'finished', False):
+        return
+    inst.finished = True
+    legend = getattr(inst, 'legend', False)
+    log.info('instance %d of %s finished%s', inst.id, inst.dungeon.name, ' (legend)' if legend else '')
+    for s in list(inst.players):
+        finish(s, inst.dungeon, legend)
+
+
+def finish(session, dungeon, legend):
+    modes = DungeonModes.of(session.server)
+    guid = session.selected_guid
+    modes.done.setdefault((guid, today()), set()).add(dungeon.map_id)
+    session.party.system(f"{dungeon.name} cleared{' (legend)' if legend else ''}!")
+    if legend:
+        from . import leaderboard
+        try:
+            leaderboard.add(session.db, leaderboard.DUNGEON, guid, 1)
+        except Exception:
+            log.exception('leaderboard')
+    queued = getattr(session, 'queued_spec', None)
+    session.queued_spec = None
+    if queued is None or session.gameplay is None:
+        return
+    from .dungeon_queue import TABLE
+    if TABLE[queued][0] != dungeon.map_id:
+        return
+    xp, copper = rewards(session, queued)
+    session.gameplay.grant_xp(xp, f'dungeon finder: {dungeon.name}')
+    session.gameplay.npcs.set_money(session.gameplay.npcs.money() + copper)
+    session.party.system(f"Dungeon finder reward: {xp} XP and {copper // 10000}g "
+                         f"{copper % 10000 // 100}s {copper % 100}c.")
+
+
+def handlers(session) -> dict:
+    def in_world(fn):
+        def run(payload):
+            if session.world_ready and session.selected_guid is not None:
+                fn(payload)
+        return run
+
+    def mode(payload):
+        legend = bool(payload[:1] and payload[0])
+        set_mode(session, legend)
+        session.send(MODE_RESP, build_mode_resp(legend))
+
+    def reward_info(payload):
+        if len(payload) < 4:
+            return
+        spec = struct.unpack_from('<i', payload)[0]
+        xp, copper = rewards(session, spec)
+        session.send(REWARD_INFO, build_reward_info(spec, xp, copper))
+
+    def today_done(payload):
+        session.send(TODAY, build_today(DungeonModes.of(session.server).finished(session.selected_guid)))
+
+    def teleport(payload):
+        npc = struct.unpack_from('<Q', payload)[0] if len(payload) >= 8 else 0
+        allowed = session.travel.teleporter_near()
+        session.send(TELEPORT, build_teleport(allowed, npc))
+
+    def active_trigger(payload):
+        log.debug('%s active trigger %s (ignored)', session.peer, payload.hex())
+
+    return {C_MODE: in_world(mode), C_REWARD_INFO: in_world(reward_info), C_TODAY: in_world(today_done),
+            C_TELEPORT: in_world(teleport), C_ACTIVE_TRIGGER: active_trigger}

@@ -1,0 +1,108 @@
+"""Dungeon difficulty (0x0690 -> 0x0691/0x0692), legend instances, finder rewards (0x0A0F -> 0x0A10),
+today's finished dungeons (0x0AC6 -> 0x0AC7) and the teleporter permission (0x0510 -> 0x0511),
+dungeon_mode.py."""
+import struct
+import unittest
+
+from ocserver import dungeon_mode as dm
+from ocserver.protocol import character as ch
+
+import test_groups
+
+JAILER = 999001
+
+
+class LayoutTests(unittest.TestCase):
+    def test_layouts(self):
+        self.assertEqual(dm.build_mode_resp(True), b'\x01\0\0\0\0')
+        self.assertEqual(dm.build_mode(False), b'\x00')
+        self.assertEqual(dm.build_reward_info(3, 500, 40000), struct.pack('<iII', 3, 500, 40000))
+        self.assertEqual(dm.build_today({15, 14}), struct.pack('<IIII', 14, 0, 15, 0))
+        self.assertEqual(dm.build_teleport(True, 7), struct.pack('<BQ', 1, 7))
+
+    def test_legend_levels_come_from_the_queue_table(self):
+        levels = dm.legend_levels()
+        self.assertEqual((levels[14], levels[25]), (60, 70))
+        self.assertNotIn(29, levels)                       # Insane Arcadian has no legend entry
+
+    def test_scale_uses_median_hp_per_level(self):
+        server = type('S', (), {'gameplay_data': {'creatures': [
+            {'id': 1, 'raw': {'4': 20, '7': 1000}}, {'id': 2, 'raw': {'4': 20, '7': 3000}},
+            {'id': 3, 'raw': {'4': 60, '7': 10000}}, {'id': 4, 'raw': {'4': 60, '7': 999999, '3': 4}}]}})()
+        modes = dm.DungeonModes(server)
+        self.assertEqual(modes.scale(20, 1500, 60), (60, 7500))     # x 10000 / 2000
+        self.assertEqual(modes.scale(65, 100, 60), (65, 100))       # already above: unchanged
+
+
+class ModeFlowTests(test_groups.World):
+    gameplay = True
+    enter_map = test_groups.InstanceTests.enter_map
+
+    async def test_switch_tells_the_group(self):
+        await self.group_up()
+        self.a.send(dm.C_MODE, b'\x01')
+        self.assertEqual(await self.a.until(dm.MODE_RESP), dm.build_mode_resp(True))
+        self.assertEqual(await self.b.until(dm.MODE), b'\x01')
+        self.assertTrue(dm.chosen(self.session(self.b)))           # one mode per group
+
+    async def test_low_level_gets_the_normal_dungeon(self):
+        self.a.send(dm.C_MODE, b'\x01')
+        await self.a.until(dm.MODE_RESP)
+        self.a.chat('.dungeon 14')
+        await self.enter_map(self.a, 14)
+        self.assertFalse(self.session(self.a).instance.legend)
+
+    async def test_legend_instance_raises_creatures(self):
+        s = self.session(self.a)
+        s.gm.set_fields({ch.F_LEVEL: 60})
+        self.a.send(dm.C_MODE, b'\x01')
+        await self.a.until(dm.MODE_RESP)
+        self.a.chat('.dungeon 14')
+        await self.enter_map(self.a, 14)
+        self.assertTrue(s.instance.legend)
+        level, hp = dm.creature_stats(s, 12, 500)
+        self.assertEqual(level, 60)
+        self.assertGreaterEqual(hp, 500)
+        # Back to normal: the empty legend copy is dropped on the next entry.
+        self.a.chat('.dungeon leave')
+        await self.enter_map(self.a, 1)
+        self.a.send(dm.C_MODE, b'\x00')
+        await self.a.until(dm.MODE_RESP)
+        self.a.chat('.dungeon 14')
+        await self.enter_map(self.a, 14)
+        self.assertFalse(s.instance.legend)
+        self.assertEqual(dm.creature_stats(s, 12, 500), (12, 500))
+
+    async def test_rewards_today_and_last_boss(self):
+        s = self.session(self.a)
+        self.a.send(dm.C_REWARD_INFO, struct.pack('<i', 0))
+        index, xp, copper = struct.unpack('<iII', await self.a.until(dm.REWARD_INFO))
+        self.assertEqual(index, 0)
+        self.assertGreater(xp, 0)
+        self.assertGreater(copper, 0)
+        self.a.send(dm.C_TODAY, struct.pack('<Q', self.a.guid))
+        self.assertEqual(await self.a.until(dm.TODAY), b'')
+        self.a.chat('.dungeon 14')
+        await self.enter_map(self.a, 14)
+        dm.DungeonModes.of(self.server)._bosses[14] = {JAILER, JAILER + 1}
+        s.queued_spec = 0
+        money = s.hero_fields.get(ch.F_MONEY, 0)
+        dm.on_kill(s, {'entry': JAILER})
+        self.assertEqual(s.hero_fields.get(ch.F_MONEY, 0), money)   # one boss left
+        dm.on_kill(s, {'entry': JAILER + 1})
+        self.assertEqual(s.hero_fields[ch.F_MONEY], money + copper)
+        self.assertIsNone(s.queued_spec)
+        self.a.send(dm.C_TODAY, struct.pack('<Q', self.a.guid))
+        self.assertEqual(await self.a.until(dm.TODAY), dm.build_today({14}))
+
+    async def test_teleporter_permission(self):
+        s = self.session(self.a)
+        self.a.send(dm.C_TELEPORT, struct.pack('<Q', 77))
+        self.assertEqual(await self.a.until(dm.TELEPORT), dm.build_teleport(False, 77))
+        s.gameplay.npcs.visible[77] = dict(entry=1853, pos=s.hero_pos, flags=0x2000001, menu=0)
+        self.a.send(dm.C_TELEPORT, struct.pack('<Q', 77))
+        self.assertEqual(await self.a.until(dm.TELEPORT), dm.build_teleport(True, 77))
+
+
+if __name__ == '__main__':
+    unittest.main()

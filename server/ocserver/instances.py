@@ -87,6 +87,7 @@ class Instance:
     players: set = field(default_factory=set)      # sessions inside
     dead: set = field(default_factory=set)         # creature guids killed in this instance
     empty_timer: object = None
+    legend: bool = False    # legend difficulty, fixed at creation (dungeon_mode.py)
 
 
 class Instances:
@@ -111,12 +112,20 @@ class Instances:
         return ("group", group.id) if group else ("hero", session.selected_guid)
 
     def instance_for(self, session, dungeon):
+        from . import dungeon_mode
         k = (dungeon.map_id, self.key(session))
+        legend = dungeon_mode.wanted(session, dungeon)
         inst = self.live.get(k)
+        if inst is not None and inst.legend != legend and not inst.players:
+            if inst.empty_timer:
+                inst.empty_timer.cancel()
+            self.reset(inst)                # the other difficulty: start a fresh copy
+            inst = None
         if inst is None:
             Instances._serial += 1
-            inst = self.live[k] = Instance(Instances._serial, dungeon, k)
-            log.info("instance %d of %s created for %s", inst.id, dungeon.name, k[1])
+            inst = self.live[k] = Instance(Instances._serial, dungeon, k, legend=legend)
+            log.info("instance %d of %s%s created for %s", inst.id, dungeon.name,
+                     " (legend)" if legend else "", k[1])
         return inst
 
     # -- moving between maps -----------------------------------------------------

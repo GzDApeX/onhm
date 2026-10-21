@@ -17,7 +17,7 @@ Wire [C] (decompiles in re/data/dec, CGameSession @0x10003b1a8.. / 0x100029b08..
   Mechanical Pyramid 25, Mechanical Dungeon 26, Insane Arcadian 29.
 Policy [I]: a specific entry enters that dungeon (instances.DUNGEONS level gate plus the legend
 level); anything else picks the highest normal entry the hero's level allows. The pop comes
-POP_SECONDS after joining; legend entries use the normal instance (no separate difficulty yet).
+POP_SECONDS after joining; legend entries switch the group to legend mode (dungeon_mode.py).
 """
 import logging
 import struct
@@ -94,7 +94,13 @@ class DungeonQueue:
         if not accept:
             return self.s.send(QUIT_RESP, build_quit_resp(0))
         from .instances import DUNGEONS
+        from . import dungeon_mode
         dungeon = DUNGEONS[choice[1]]
+        legend = bool(TABLE[choice[0]][1])
+        if legend != dungeon_mode.chosen(self.s):          # a legend entry plays legend mode
+            dungeon_mode.set_mode(self.s, legend)
+            self.s.send(dungeon_mode.MODE, dungeon_mode.build_mode(legend))
+        self.s.queued_spec = choice[0]                     # its reward when the dungeon is cleared
         log.info('%s enters %s from the queue', self.s.peer, dungeon.name)
         self.s.travel.go(dungeon.map_id, dungeon.inside)
 

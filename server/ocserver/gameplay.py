@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import progression, server_tables
 from .npcs import Npcs
+from . import dungeon_mode
 from .combat import CreatureAI
 from .creature_spells import CreatureSpells
 from .loot import Corpses
@@ -380,6 +381,7 @@ class Gameplay:
         raw = template['raw']
         level = max(1, min(80, int(raw.get('4', 1))))
         hp = max(20, min(MAX_CREATURE_HP, int(raw.get('7', 100))))
+        level, hp = dungeon_mode.creature_stats(self.s, level, hp)     # legend instances
         if pos is None:
             x, y, z = self.s.hero_pos
             pos = (x + 5, y, z)
@@ -573,5 +575,6 @@ class Gameplay:
                 party.share_kill(target, corpse)    # group members' copies die too (groups.py)
             self.award_kill(mob)
             self.quests.on_kill(mob)
+            dungeon_mode.on_kill(self.s, mob)       # last boss: dungeon finished
         else:
             self.combat.on_damaged(target, attacker, before - mob['hp'])

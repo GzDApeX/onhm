@@ -5,7 +5,7 @@ import math
 import time
 from pathlib import Path
 
-from . import (auction, channels, gm, groups, guilds, hero_stats, instances, loot, mail, menu_replies,
+from . import (auction, channels, dungeon_mode, gm, groups, guilds, hero_stats, instances, loot, mail, menu_replies,
                npcs, progression, quests, server_tables, services, social, talents, titles, travel)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
@@ -120,6 +120,7 @@ class WorldSession:
         self.handlers.update(groups.handlers(self))
         self.handlers.update(instances.handlers(self))
         self.handlers.update(travel.handlers(self))
+        self.handlers.update(dungeon_mode.handlers(self))  # difficulty, finder rewards, teleporter
         from . import arena, leaderboard, pvp
         self.handlers.update(pvp.handlers(self))            # duels, PvP zones
         self.handlers.update(arena.handlers(self))          # arena queue, matches, top lists
