@@ -27,7 +27,7 @@ layout: empty
 drives: Character list refresh; starts a 30 s UIWait (DlgCreatePlayer::CallbackRequestCharacterListOutTime).
 
 ## C SendCreateCharacter
-layout: str16 name, u8 race, u8 class, u16 (param 5), u8, u8, u8, u8 (params 6..9: appearance), u8 (stack argument)
+layout: str16 name, u8 class, u8 gender, u16 race, 5 x u8 appearance (matches the device capture; protocol/character.py)
 drives: DlgInputName "Create".
 note: The server's parser: protocol/character.py.
 
@@ -271,7 +271,7 @@ layout: u32 spell/aura id
 drives: Tap a buff icon to cancel it (DlgBuff).
 
 ## C SendSetActionBar
-layout: u32 slot, u32 (param 2: not written; stays the stack value) [C], u32 type, u32 id; 16 bytes
+layout: u32 slot, u32 (param 2), u32 type, u32 id; 16 bytes (session.py reads four u32)
 drives: Action bar edits (DlgShortcutBar, ButtonSwitch).
 
 ## C SendTalentActive
@@ -354,7 +354,7 @@ layout: u64 constant DAT_100d09700 (C2S 0x0A57)
 drives: Nick's shop from the menu (MCToolBar, DlgBlackMarket, gem windows). [U] meaning of the constant.
 
 ## C SendBuyItem
-layout: u64 vendor guid, u32 item entry, u32 (param 3), u32 count, u32 (param 5); for Nick also u32 0x4e4b5031 and the quote's three u32 (24 bytes, or 48 with the quote)
+layout: u64 vendor guid, u32 tab, u32 item slot, u32 item entry, u32 count (24 bytes; protocol/npc.py); for Nick also u32 0x4e4b5031, u32 3 and the quote's three u32 (48 bytes)
 drives: DlgGoodsDesc buy. Server: npcs.py.
 
 ## C SendSellItem
@@ -844,9 +844,8 @@ layout: str16 constant "aefff31e50cc293ac21663f89a2b1043" (the argument is only 
 drives: MD5_Checking. Answer S2C 0x0A5A.
 
 ## C SendTrackEvent
-layout: [U] analytics event (TrackClientEventType, operator/int, strings); opcode 0x0011
-drives: Store, welcome screen, toolbar analytics.
-note: Both overloads; layout not yet read.
+layout: u32 TrackClientEventType, u32 operator / int value, str16, str16 (both overloads write the same shape)
+drives: Store, welcome screen, toolbar analytics. Safe to ignore.
 
 # ================================================================ S2C: duels (HandleDuel @0x100028074, one handler)
 
@@ -1254,3 +1253,556 @@ drives: CRandDungeonDlg::InitRanDunBtnState (refresh the finder buttons).
 ## S 0x0A13
 layout: i32 confirmed players (no bounds check)
 drives: DlgRanDunWait::UpdatePlayers (how many accepted the "enter?" box).
+
+# ================================================================ S2C: login, account, characters
+
+## S 0x0005
+layout: u32 code: 0x4001 OK followed by u32 account level (client then sends 0x0033, 0x002D, 0x004B, or auto-selects with 0x0043); 0x4009 credentials invalidated; 0x4012 DlgLogin::AbortInteractiveLoginWithError; other codes: GetSafeErrorMessage warning and back to login. Detail: ../PROTOCOL.md "Login".
+drives: Login result.
+
+## S 0x0007
+layout: empty
+drives: Game::SetLogout (back to the login screen), drops the reconnect manager; also clears arena ready and talent indicator state.
+
+## S 0x0009
+layout: u32 queue position, u32 (skipped); ignored while reconnecting (ReconnectMgr present)
+drives: LGM::SetPlayerQueueInfo (login queue "position N").
+
+## S 0x000A
+layout: u32 (skipped)
+drives: DlgLimitedAccount shown with WarningLimitedAccount(3) (account not allowed).
+
+## S 0x000D
+layout: u32, u32 (no bounds check)
+drives: DlgStore::CallBackFreeTime(a, b) (free play time).
+
+## S 0x000E
+layout: u32 (no bounds check)
+drives: DlgStore::CallBackMaxFreeLevel (highest level playable for free).
+
+## S 0x0010
+layout: u32 (skipped), str16, str16, str16 (read; unused)
+drives: Locked warning box string 0x8d0 (account banned).
+
+## S 0x0017
+layout: u32 reason code (GetSafeErrorMessage). 0x3103 invalidates the runtime credentials (token) and returns to login; 0x3105/0x3106 keep the session for a reconnect; 0x3102 and 0x3104..0x3107 are web-logged
+drives: Kicked: IGM/LGM::ReceivePlayerKicked message, logout.
+
+## S 0x0019
+layout: str16 (server name/version, session+0x11918), u32 (+0x11930), u8 lotto enabled (DlgStore::s_bHasLottoFunc), u8 subscription enabled (s_bHasSubscriFunc)
+drives: Hello after connect: store feature switches, reconnect OK (ReconnectMgr::SetGameServerOk).
+
+## S 0x001B
+layout: empty; the client answers C2S 0x001C with the MAC-address checksum
+drives: MAC checksum challenge.
+
+## S 0x0021
+layout: 12 x u32: a, b, c, d, e, f, g, h, (skipped), i, (skipped), j, (skipped) -> CStoreFacade::setExpiredTime(g, a, b, c, d, e, f, h, i, j)
+drives: Subscription expiry times in the store.
+
+## S 0x0023
+layout: u32 rune stone count
+drives: CStoreFacade::setRuneStoneCount (store balance). Note ROADMAP rule: the server reports Hero Emblems here.
+
+## S 0x0024
+layout: u32 new count
+drives: Hero update field 0x3c (rune stones) after spending.
+
+## S 0x002C
+layout: i32 status (2 = failed), u32 reason: with status 2, reason 2 = not enough runes (opens the store, re-enables the death box), 3 = DlgStoreDeathMsg::ReviveFailed
+drives: Answer to C2S 0x002B (rune services). Success needs no packet.
+
+## S 0x0030
+layout: u64 character guid, u32 gold
+drives: Gold bound to the character: update field 0x3b (F_MONEY) on the hero or the matching character-select slot, CStoreFacade::setPlayerGoldCount.
+
+## S 0x0032
+layout: u64 character guid, u32 gold
+drives: As 0x0030 and also sets the account gold to 0 (CharactersTransferGold::SetAccountGold(0)).
+
+## S 0x0035
+layout: u8 cheat enable (ORed into s_cheatEnable), u8 show tunnel-select button, u8 zone limit
+drives: Server feature flags.
+
+## S 0x0044
+layout: [C shape] u32, u64, u32, u32, u32, str16, u64, str16, u32, u32, u32, str16 (map server host/port and token). Detail: ../PROTOCOL.md "0x0043 SelectCharacter".
+drives: Character login: connect to the map server and load the world.
+
+## S 0x0046
+layout: empty
+drives: Back to character select (Game::SetLogoutCharacter when a logout is pending).
+
+## S 0x0048
+layout: u32 code (server sends 0x4001 for success)
+drives: Create character result (DlgCreatePlayer).
+
+## S 0x004A
+layout: u32 code, i32 count: code 0x5002 with count > 0 = deleted (refreshes the character list); otherwise re-enables play
+drives: Delete character result.
+
+## S 0x004C
+layout: u32 n, n x { u64 guid, Player::LoadFromCharacterListPacket body }, then (client flag) u32 f, if f: u64 guid. Detail: ../PROTOCOL.md "0x004C CharacterListResp".
+drives: Character select list.
+
+## S 0x0050
+layout: empty
+drives: Leave the current map (before 0x004D on a map change).
+
+## S 0x0052
+layout: u64 (skipped), i32 result: 0 = show servers to move to (ChangeServerShowServers), else DlgCreatePlayer::WarningSwitchServer(result)
+drives: Server transfer check (answer to C2S 0x0051); cancels UIWait 0x186a4.
+
+## S 0x0054
+layout: u64 (skipped), i32 result
+drives: DlgCreatePlayer::ChangeServerQueryResult (answer to C2S 0x0053).
+
+## S 0x0055
+layout: u64 (skipped)
+drives: DlgCreatePlayer::ChangeServerOver(0) (transfer finished).
+
+# ================================================================ S2C: objects, emotes
+
+## S 0x0091
+layout: u32 error code (no bounds check)
+drives: Red error line (GetErrorMessage).
+
+## S 0x0092
+layout: u64 unit guid (no bounds check)
+drives: Unit vtable +0x298 (revive the unit's model).
+
+## S 0x0093
+layout: ObjectServer::UpdateObjectStatus reads the whole body [U] (not yet decompiled)
+drives: Object status flags.
+
+## S 0x009A
+layout: u64 unit guid, u64 target guid, u32 emote/animation id (CreatureAnimation row), u32 (animation param), u8 loop
+drives: Emote: the unit faces the target (creatures turn, players set their direction), then plays the animation (vfunc +0x2d8 with the emote VFX for players), or for creatures with loop=1 Creature::SetEmoteState.
+
+## S 0x009B
+layout: u64 unit guid (units only), u32 faction
+drives: Unit faction (unit+0x3b8) and a refresh (vfunc +0xa8): hostile/friendly colour and attackability.
+
+## S 0x009D
+layout: u64 guid
+drives: Fade-out (vfunc +0x90) of a unit, or a static object that has a model; unlike 0x009C the object stays known [I].
+
+## S 0x00A0
+layout: u8 n, n x { u64 guid, u8 visible }; only creature guids (high word 0x40a) are used
+drives: Per-creature visibility flag (creature+0x6dd), e.g. quest-phased NPCs.
+
+## S 0x00A2
+layout: u32 kind, u32 amount
+drives: Floating "+money" message (Draw2dMsgMgr::AddMsgPack).
+
+## S 0x00A3
+layout: u32 item entry, u32 count, u32 (message param)
+drives: Floating "item received" message (Draw2dMsgMgr kind 0x10).
+
+## S 0x0144
+layout: u64 target guid
+drives: Hero::ChangeHeroTarget(guid, 60 m) (server-forced target switch).
+
+## S 0x0146
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x0225
+layout: u64 unit guid, f32 x, f32 y, f32 z
+drives: Places a unit known to ObjectServer but not in ObjectMgr (vfunc +0x68 SetPosition).
+
+# ================================================================ S2C: combat (HandleObjectCombat @0x100024ab8: every packet starts with u64 unit guid)
+
+## S 0x013B
+layout: u64 unit guid, u64 target guid (read without a bounds check)
+drives: Sets the unit's target (vfunc +0x200) and starts its auto-attack (vfunc +0x1d0).
+
+## S 0x013C
+layout: u64 unit guid, u64 target guid, u32 attack param
+drives: Sets the target and calls vfunc +0x1d8(param) (attack with a given swing/weapon [I]).
+
+## S 0x013F
+layout: u64 unit guid, u64 target guid, u32 a, u32 b (low byte used)
+drives: vfunc +0x1e0(b, unit, target, a) [U] (special attack state).
+
+## S 0x0140
+layout: u64 unit guid, then the 0x013E record without the swing: u64 victim (+0x10), u64 attacker (+0x08), u64 source (+0x18), u32 result, u32 amount, u32 (+0x24), u32 (skipped)
+drives: Defend result only (Unit::SetDefendResult on the attacker for 300 ms: dodge/parry/block text), HUD damage log, combat log when the hero is involved.
+
+# ================================================================ S2C: spells, auras
+
+## S 0x0243
+layout: u32 slot, u32 id, u8 type, u16 (flags)
+drives: Hero::AddSpellToSlot(slot, id | type << 32 | flags << 48), action bar refresh (ButtonSwitch::RefreshSpell).
+
+## S 0x0244
+layout: u64 unit guid, u32 duration ms
+drives: Channel bar start (Unit::SetSpellCastTime(d, d, 2)).
+
+## S 0x0245
+layout: u64 unit guid, u32 remaining ms, u32 total ms
+drives: Channel bar update; remaining 0 ends the channel (state 0x800, channelling effects removed).
+
+## S 0x024D
+layout: u64 caster guid, u32 spell id, u32 (skipped)
+drives: Interrupts the cast: stops the cast animation/sound, clears the cast bar, removes the spell effects (LootPrizeRouting::SpellInterrupted too).
+
+## S 0x024E
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x0250
+layout: u32 spell id, u32 category (no bounds check)
+drives: CCoolDownMgr::RemoveSpellCoolDown.
+
+## S 0x0252
+layout: u64 unit guid, f32 x, f32 y, f32 z, f32 facing (radians), i32 no-effect flag (0 plays the charge effect between old and new position), optional i32 ack token (only when exactly 4 bytes remain)
+drives: Teleport/charge a unit: sets position and facing, Unit::LandOnGround; for the hero cancels air autorun, stores the position and, with a token, answers C2S 0x0506 (u64 guid, i32 token: 12 bytes).
+
+## S 0x0253
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x0254
+layout: u64 unit guid
+drives: Eat/drink start: state 0x7000 with its sound.
+
+## S 0x0255
+layout: u64 unit guid
+drives: Eat/drink end: back to state 0x800 if the unit was eating.
+
+## S 0x0259
+layout: u64 reader guid, u64 object/target guid, u32 string id
+drives: When the reader is the hero: builds the CStringManager text of a read object (book/sign) [U] display path.
+
+## S 0x02B7
+layout: u32 aura/spell id, u32 duration (no bounds check)
+drives: Hero::UpdateSpellAuraDuration (hero only).
+
+## S 0x02BA
+layout: u64 unit guid, u32 display id, u8 flag
+drives: Avatar/transform model: players get update field 6 = display id, the model reloads, flag stored at +0x649 (ChangeOutward::SetHeroDisplayInfo for the hero); creatures get field 6 and vfunc +0x1f8 (model refresh).
+
+# ================================================================ S2C: quests (misc), death, social, teleport, dungeon settings
+
+## S 0x0452
+layout: i32 code, then by code: 14: i32 n (IGM::OnShareQuestPlayerResponse(4 - n)); 2: str16 name (chat 0x504); 1: nothing (0x503); else u8 about-self flag: 1 -> no more fields, message 7/8 0x561, 6 0x565, 9 0x564, 10 0x563, 11 0x55f, 12 0x562, 13 0x560; 0 -> str16 member name, message 3 0x505, 4 0x506, 6 0x507 (these three also count a response), 7/8 0x4ff, 9 0x502, 10 0x501, 11 0x4fd, 12 0x500, 13 0x4fe
+drives: Quest sharing results in chat (who accepted, already has it, too low, ...).
+
+## S 0x0459
+layout: u32 log slot, u32 (skipped)
+drives: Marks the quest in that log slot failed (+9 = 1) and shows "<quest name> 0x3f2" (failed).
+
+## S 0x045A
+layout: read by DlgQuestLog::ShowShareQuery [U] (not yet decompiled)
+drives: "X shares quest Y: accept?" box; answer C2S 0x044A.
+
+## S 0x0503
+layout: u64 unit guid, u32 stand state
+drives: Unit::SetStandState (sit/stand of other players).
+
+## S 0x0504
+layout: u64 leader guid, i32 n, n x u64 follower guid
+drives: Sets each follower's leader (unit+0x640): pets/escorts follow [I].
+
+## S 0x0505
+layout: u64 player guid, i32 map, f32 x, f32 y, f32 z, f32 facing
+drives: Teleport a player (vfunc +0x348, SetRotateY, SetPosition). For the hero: cancels air autorun, stores the position, closes UI (IGM::CloseUIWhenTeleport), keeps the loading state when the map is unchanged; then Unit::SetUnitTeleported, which sends C2S 0x0506.
+
+## S 0x0509
+layout: u64 (skipped), i32 n, n x { u64 (skipped item guid), Item::LoadFromCreatePacket body }, then CharacterAttribute::read @0x10010a1fc (72 u32 stats)
+drives: Inspect window (DlgWatching): the other player's equipment and stats. Answer to C2S 0x0508.
+
+## S 0x0511
+layout: u8 allowed, u64 NPC guid
+drives: DlgNPCChat::DealTeleport (teleporter NPC). Answer to C2S 0x0510.
+
+## S 0x0512
+layout: u32 (skipped)
+drives: DlgLimitedAccount warning 0 (free account reached its maximum level).
+
+## S 0x0514
+layout: u32 cooldown (hero+0x89e0)
+drives: SOS button cooldown (PopupMenuOption::CoolDownSOSButton).
+
+## S 0x0515
+layout: u32 String_Script id, u32 colour index (DAT_100fdb7f0[n]), i32 has-arg; has-arg 1: i32 arg kind: 1 = u32 (skipped; printed with the plain text), 0 = str16 argument formatted into the text
+drives: Red/coloured script message line (Hero::ReportError), "\n" escapes and text tags replaced.
+
+## S 0x051E
+layout: i32 result: 2 -> 0x2d3, 0 -> 0x5ec, else nothing
+drives: Report player result.
+
+## S 0x068E
+layout: u32 creature entry, u32 (skipped), u32 percent
+drives: Special track line "<creature name> <0x152>: N%" (UISpecialTrackMgr; e.g. boss HP / escort progress [I]).
+
+## S 0x068F
+layout: empty
+drives: Removes that special track line.
+
+## S 0x0691
+layout: u8 mode, u32 error (0 = ok)
+drives: DlgTeamSetting::SetDungeonMode(mode) on success, else reverts the switch and shows GetErrorMessage(error). Answer to C2S 0x0690.
+
+## S 0x0692
+layout: u8 mode
+drives: DlgTeamSetting::SetDungeonMode (the party's dungeon difficulty).
+
+# ================================================================ S2C: channels, NPC state, achievements, titles, mounts, misc
+
+## S 0x0889
+layout: u8 (skipped), str16 zone id as decimal text
+drives: "Left channel <zone>" line 0x209c (only when the zone id is a known zone).
+
+## S 0x088A
+layout: u64 guid (unit, or static object with high word 0x12), u32 disabled
+drives: LocatableObject::DisableMe(disabled); when re-enabled the client asks its quest status again (C2S 0x0443).
+
+## S 0x088B
+layout: str16 message, u8 flag a, u8 flag b (no bounds check on the flags)
+drives: Server notice box (Game::SetWarning(text, a, b)).
+
+## S 0x0896
+layout: u32 (skipped), i32 n, n x u32 (skipped)
+drives: Nothing visible [C] (achievement list update).
+
+## S 0x0897
+layout: u64 (skipped), u32 achievement id
+drives: Achievement unlocked toast (DlgAchievementHint::AddAchievement).
+
+## S 0x089D
+layout: u64 player guid, u32 title id
+drives: Player title over the head (unit+0x100) and nameplate refresh; DlgAchievement::UpdateTitle when open. Answer to C2S 0x089C.
+
+## S 0x089E
+layout: u64 (skipped), u32 title id
+drives: Chat line 0x7ec with the title name (title earned).
+
+## S 0x089F
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x08A0
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x08A2
+layout: u64 player guid, u64 (skipped), then the player's vfunc +0x388 reads the rest [U]
+drives: Guild achievements of a player.
+
+## S 0x0900
+layout: u64 unit guid (no bounds check), then Unit::ReceiveMountPacket @0x10015156c: u32, u32, u32, u32, u32 (mount display/spell/speed [U])
+drives: Mount up (vfunc +0xb0).
+
+## S 0x0901
+layout: u64 unit guid (no bounds check)
+drives: Dismount (vfunc +0xb8). Answer to C2S 0x0903.
+
+## S 0x0904
+layout: i32 result: 0 -> error 0x6bb; 1 -> 0x6ba then u32 creature entry, chat 0x6bd with its name; 2 -> i32 sub, u32 creature entry: chat 0x6be (sub 0) or 0x6bc
+drives: Pet capture result.
+
+## S 0x0A00
+layout: u32 sound id (no bounds check)
+drives: CSoundUtility::PlaySoundItem (2D sound).
+
+## S 0x0A14
+layout: i32 kind: 1 = 7-day login share event available (no more fields); 3/4 = three u32 (skipped); 5 = u32 (skipped); 6 = u32 lotto item for sharing (CStoreLotto::s_LottoItemIdForSNS)
+drives: Social-network share events.
+
+## S 0x0A16
+layout: u32 share kind (0..6)
+drives: Hero::SetGotSNSReward(kind) (share reward claimed).
+
+## S 0x0A54
+layout: u8 show
+drives: CRandDungeon::s_bIsShowNewDungeon (new dungeon badge).
+
+## S 0x0A55
+layout: empty
+drives: Error 0x7c8 (mail limited).
+
+## S 0x0A56
+layout: u32, u32 (skipped)
+drives: Empty error line (function limited).
+
+## S 0x0A5A
+layout: u8 model/physics data good (default 1 when missing)
+drives: _bModelPhyGood / _b_DataFull; re-allows C2S 0x0A59.
+
+# ================================================================ S2C: stickers, leaderboards, events, chat mute, talents, runtime samples
+
+## S 0x0A61
+layout: i32 result, u32 sticker package id. 1 = bought (message 0x76e with the package name, unlock sound, slot +0x308 = package); 2 = not enough currency (opens the store); other = error 0x209e
+drives: Chat sticker purchase (BuyStickerSlot::OnBuyStickerResp). Also synthesized by the client from S2C 0x0071.
+
+## S 0x0A63
+layout: AnimateStickerMgr::OnStickerPackageUnlockUpdate @0x100084ee0: i32 n, n x u32 unlocked package id
+drives: Unlocked chat sticker packages (DlgChatControl refresh).
+
+## S 0x0A71
+layout: CLeaderBoard::LoadInfoFromPacket @0x100349c38 (returns the board id; u16 board/theme ids and per-entry records via FUN_10034acac) [U] full record
+drives: Board id < 1001: DlgLeaderBoard (refresh, or SetLBTypeAndShow); >= 1001: DlgTabLeaderBoard::OnLeaderBoardUpdate (event boards).
+
+## S 0x0A73
+layout: CLeaderBoard::LoadSelfInfoFromPacket @0x10034bb60: u16 board id, u32 own rank, then [U] own score fields
+drives: The hero's own leaderboard line.
+
+## S 0x0A76
+layout: u16 board id, str16 text, u8 suppress (0 shows it)
+drives: Leaderboard broadcast hint (DlgLeaderboardHint::AddHint).
+
+## S 0x0A78
+layout: empty
+drives: Error line 0x771 (item sent notice) in magenta.
+
+## S 0x0AB1
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x0AB3
+layout: anything (handler is empty)
+drives: Nothing [C].
+
+## S 0x0AC2
+layout: CLeaderBoard::LoadListFromPacket @0x100348dbc: entries until the packet ends (FUN_100349100 per event), no count; same body as 0x0AC1
+drives: Adds daily events to the event book.
+
+## S 0x0AC3
+layout: CLeaderBoard::RemoveDailyEventData @0x1003494e8: u16 event id (the rest [U])
+drives: Removes a daily event.
+
+## S 0x0AC7
+layout: CDailyDungeon::LoadCompleteDunFromPacket @0x1002f0f68: until the packet ends: { u32 dungeon id, u32 (skipped) } (each marks that dungeon completed today)
+drives: DlgEventBook::OnDailyDungeonUpdate. Answer to C2S 0x0AC6.
+
+## S 0x0AF0
+layout: u8 muted, u64 mute end (client time units), u64 now (server)
+drives: Chat mute state (session+0x631/0x638/0x640): while muted C2S 0x0420 is blocked locally (ShowChatMuteWarning).
+
+## S 0x0AF1
+layout: u8 muted, u64 mute end, u64 now
+drives: As 0x0AF0 and shows the mute warning at once.
+
+## S 0x0AF2
+layout: exactly 44 bytes: u8 active, u8 kind (< 2), u8 a (<= 4), u8 b (<= 2), u8 c (<= 3), u8 must be 1, u16 must be 0, u64 session key, u32 seq (must grow), u32 total, u32 elapsed, u64 start, u64 end (end - start == elapsed for c = 1..3)
+drives: Talent indicator state (session+0x608..0x62c); packets that fail the checks are dropped.
+
+## S 0x0B01
+layout: exactly 60 bytes: an encrypted RuntimeSample challenge (RuntimeSample::DecodeChallenge with the runtime key)
+drives: Client integrity sampling; the client answers with an encoded response (EncodeResponse, protocol 0x79, version 0x30e0a). Not needed for play [I].
+
+## S 0x0B03
+layout: exactly 56 bytes: encrypted RuntimeSample ack (DecodeAck)
+drives: Ends the sampling window.
+
+## S 0x0B21
+layout: FUN_10006c1e0 parses the talent preset reply (preset list / pages) [U]; then FUN_10006c818 applies it to the session (+0x400)
+drives: Talent presets (DlgTalent); may request the list again (C2S 0x0B20 op 0).
+
+# ================================================================ S2C: sent by the server, layouts summarised from its modules
+
+## S 0x0143
+layout: u64 unit guid
+drives: Unit::SetInCombat(false); for the hero DlgHUD::NotifyHeroCombatState(false). (0x0142 is the same with true.) See protocol/combat.py.
+
+## S 0x0223
+layout: u64 unit guid, MoveInfo (MoveInfo::init; the same body as C2S movement, MoveInfo::write @0x1003d96d4). One handler (HandlePlayerMovement @0x100062a80) serves 0x0223..0x022C except 0x0225.
+drives: Other units' movement (start/stop/jump/fall/turn per opcode). Server: session.py relays player movement, bots.py moves bots.
+
+## S 0x0224
+layout: as 0x0223 (u64 unit guid, MoveInfo)
+
+## S 0x0226
+layout: as 0x0223 (u64 unit guid, MoveInfo): landing
+
+## S 0x0227
+layout: as 0x0223 (u64 unit guid, MoveInfo)
+
+## S 0x0228
+layout: as 0x0223 (u64 unit guid, MoveInfo)
+
+## S 0x0229
+layout: as 0x0223 (u64 unit guid, MoveInfo): turn
+
+## S 0x022A
+layout: as 0x0223 (u64 unit guid, MoveInfo)
+
+## S 0x022B
+layout: as 0x0223 (u64 unit guid, MoveInfo)
+
+## S 0x022C
+layout: as 0x0223 (u64 unit guid, MoveInfo)
+
+## S 0x0230
+layout: u32 from, u32 to, u32 copper (HandleBusTeleportCost -> DlgAreaMap::ShowTeleportCostMsg: "go to %s? It will cost %s" 0x550)
+drives: Teleport price question; yes sends C2S 0x0231. See travel.py.
+
+## S 0x0246
+layout: spell book, talents, UI config and both slot bars in one packet: u16 spell count, n x u32 spell id, then the talent block, UI config and slot bars (full layout in protocol/spell.py)
+drives: Hero spells/talents/action bars after world entry.
+
+## S 0x0296
+layout: the _LoadTalent block (all trees, all talents), as in 0x0246 (protocol/spell.py, talents.py)
+drives: Talent reset result.
+
+## S 0x0298
+layout: u64 (skipped), the _LoadTalent block; only the hero's own guid is answered (talents.py)
+drives: Talent query result (answer to C2S 0x0297).
+
+## S 0x030C
+layout: HandleLootMsg @0x10005d040: u64 guid, u32 message kind, then kind-specific fields: item links (FUN_10005e2a0), player names (FUN_10005c8dc reads a str16), guids and counts [U] per kind
+drives: Loot chat lines (who received / rolled what).
+note: Read HandleLootMsg per kind before sending it.
+
+## S 0x0311
+layout: u32 storage type, u32 kind, u32 new size (storage.py build_upgrade_resp)
+drives: Bag/bank upgrade result (answer to C2S 0x0310).
+
+## S 0x032B
+layout: u8 done (bit 0 ends the sort animation)
+drives: Bag sort finished (after the 0x0314 swaps). See storage.py.
+
+## S 0x040C
+layout: one member record (Team::LoadMemberByPacket @0x100148948; same record as in 0x0410, protocol/team.py)
+drives: "%s joined this team." (0x4dc), party frames.
+
+## S 0x044E
+layout: u32 quest entry, u32 objective index, u32 count (QuestLog::OnQuestUpdateTrigger; the trigger/explore form of 0x044C)
+drives: Quest objective progress for area/trigger objectives.
+
+## S 0x0451
+layout: u32 OBJECT_TYPE, u32 entry -> Hero::RemoveQuestObjective (see 0x0450, protocol/quest.py)
+drives: Quest objective marker removed.
+
+## S 0x068A
+layout: u32 code, u8 ok (ok 0 shows GetErrorMessage(code))
+drives: Instance reset result. See instances.py.
+
+## S 0x068B
+layout: str16 caster name, u32 map, f32 x, f32 y, f32 z
+drives: Summon question "%s summons you to %s." (0x5e3); answer C2S 0x068C. See travel.py.
+
+## S 0x068D
+layout: u64 caster guid, str16 caster name, u64 target guid, str16 target name, u32 code (0 answered, 0xa003 refused, 0xa017 level too low)
+drives: Summoner's dialog result. See travel.py.
+
+## S 0x080E
+layout: i32 result (> 0 "Auction cancellation successful." 0x52c, <= 0 "Someone has bid on this item" 0x5be)
+drives: Cancel auction result. See protocol/auction.py.
+
+## S 0x080F
+layout: i32 result (> 0 "Bid successful." 0x52a then a code-10 query for the row; 0 data updated 0x525; -1 already bid 0x20a4)
+drives: Bid result.
+
+## S 0x0810
+layout: i32 result (> 0 "Purchase successful." 0x52b; 0 data updated 0x525)
+drives: Buyout result.
+
+## S 0x0811
+layout: empty
+drives: Opens DlgAuction for the targeted auctioneer (answer to C2S 0x0806).
+
+## S 0x0A0E
+layout: u32 result (0 ok: "left the queue" 0x70d; 2 accepted quietly)
+drives: Dungeon queue left. See dungeon_queue.py.

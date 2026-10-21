@@ -119,19 +119,20 @@ def code_text(text):
 
 
 def sent_s2c(s2c_ops):
-    """{opcode: {files}} for S2C opcodes the server emits."""
+    """{opcode: {files}} for S2C opcodes the server emits. Opcodes are written with four hex
+    digits in the server code (0x0A0B); shorter literals are field values, not opcodes."""
     texts = {p: code_text(p.read_text()) for p in sorted(SERVER.rglob('*.py')) if p.name != 'opcodes.py'}
     hits = {}
     for p, text in texts.items():
         rel = str(p.relative_to(SERVER))
         for l in text.splitlines():
             if CALL.search(l) or re.search(r'^\s*0[xX][0-9a-fA-F]+\s*:', l) or re.search(r'\bopcode\s*=', l):
-                for v in re.findall(r'0[xX][0-9a-fA-F]{2,4}\b', l):
+                for v in re.findall(r'\b0[xX][0-9a-fA-F]{4}\b', l):
                     if int(v, 16) in s2c_ops:
                         hits.setdefault(int(v, 16), set()).add(rel)
         for m in re.finditer(r'^\s*([A-Z_][A-Z0-9_]*(?:\s*,\s*[A-Z_][A-Z0-9_]*)*)\s*=\s*(\([^)]*\)|[^\n]+)', text, re.M):
             names = [n.strip() for n in m.group(1).split(',')]
-            for n, v in zip(names, re.findall(r'0[xX][0-9a-fA-F]+', m.group(2))):
+            for n, v in zip(names, re.findall(r'\b0[xX][0-9a-fA-F]{4}\b', m.group(2))):
                 v = int(v, 16)
                 if v not in s2c_ops:
                     continue
@@ -172,7 +173,7 @@ def server_layouts():
                 op = int(m.group(1), 16)
                 if op in found or i >= len(code) or code[i][m.start():m.end()].strip():
                     continue
-                if re.sub(r'#|\"\"\"|\b(S2C|C2S)\b|\s', '', line[:m.start()]):
+                if re.sub(r'#|\"\"\"|\[[CIU]\]|\b(S2C|C2S)\b|\s', '', line[:m.start()]):
                     continue                        # mentioned mid-sentence, not a layout line
                 text = [line[m.start():].strip().strip('"').strip()]
                 for nxt in lines[i + 1:i + 8]:
