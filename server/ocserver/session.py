@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from . import (auction, channels, gm, groups, guilds, hero_stats, instances, loot, mail, menu_replies,
-               npcs, progression, quests, server_tables, social, talents, titles, travel)
+               npcs, progression, quests, server_tables, services, social, talents, titles, travel)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -123,6 +123,7 @@ class WorldSession:
         self.handlers.update(guilds.handlers(self))
         self.handlers.update(channels.handlers(self))
         self.handlers.update(titles.handlers(self))
+        self.handlers.update(services.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -398,6 +399,7 @@ class WorldSession:
                 from .bots import Bots
                 Bots.of(self.server).entered(self)          # party bots; dungeons fill the group
             guilds.of(self).entered()                       # the bots' guild name tags
+            services.entered(self)                          # daily login bonus (0x0A01)
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)

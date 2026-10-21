@@ -497,6 +497,8 @@ def main():
     write_json(out.with_name('storage_upgrade.json'), build_storage_upgrades(args.assets))
     def ios(name):
         return parse_ftable(read_gbmp_zip_entry(Path(args.assets) / 'tables.bin', 'tables/' + name + '.tbl'))[1]
+    from .services import build_daily_bonus
+    write_json(out.with_name('daily_bonus.json'), build_daily_bonus(ios('daily_bonus')))
     scripts = {}
     if args.apk_tables:
         scripts = {r['id']: r['1'] for r in parse_ftable(read_gbmp_zip_entry(

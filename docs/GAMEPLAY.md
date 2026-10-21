@@ -580,6 +580,42 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   the trailing u32; the system-letter parameter format (types 1..10), so auction letters are
   plain text.
 
+### Character services and daily systems
+`services.py`, wire `protocol/services.py` (every layout with its [C] address; the cached decompiles
+are in `re/data/dec/`), tests `test_services.py`. Message texts are string.bin `strings/en.bar`
+(u32 count at 0x1e, then that many u32 offsets, NUL-terminated UTF-8 after the table).
+- **Daily / repeatable quests** (quests.tbl col 14 flag 2 / 4, quests.py): a daily counts as turned
+  in only on the server-local day it was (`character_flags` key `daily:<id>`); a repeatable never
+  does, so its giver offers it again at once. Taking one again replaces its old row.
+- **Rename**: 0x0041 from character select (free) and 0x0057 in game (10 Hero Emblems [I]) ->
+  0x0042 u32 (0 ok). Names 2..16 characters, no spaces, unique. The client says it applies at the
+  next login.
+- **Appearance**: 0x0A02 -> 0x0A03 prices (race 20, look 5, `OWP1` + gender 10 emblems [I]); the
+  client opens its appearance scene; 0x0A04 (race, gender, 5 looks, u32 [U]) charges the client's own
+  rule (race > gender > look) and saves race/gender/appearance -> 0x0A05 0x500d (the client asks
+  to log out to see it), 0x1002 not enough emblems.
+- **No runes** (owner rule): rune prices are paid in Hero Emblems (10946), one per rune [I].
+- **Daily login bonus**: first world entry of the day at level 5+: login streak 1..7 (reset on a
+  missed day, back to 1 after 7), reward from the client's daily_bonus table (`daily_bonus.json`,
+  one pool item per streak cycle) into the bag or the mailbox, then 0x0A01 (days + items) fills
+  DlgDailyBonus.
+- **Exchange codes** (`exchange_codes.json`, e.g. WELCOME): once per account, reward by mail ->
+  0x0A5C 6000; unknown 0, expired 1, not started 2, used 3.
+- **VIP quests**: no VIP status yet, so 0x0ACC lists none and 0x0ACE answers VIP level 0.
+- **Quest sharing**: 0x0449 -> each other player in the group gets 0x045A (Accept/Decline box);
+  their 0x044A adds the quest under their own rules; 0x0452 tells both sides (accepted, refused,
+  level, prior quest, finished, log full...). Bots are skipped.
+- **Aura cancel** 0x02B5 removes the buff (icon and modifiers; periodic ticks already queued still
+  run). **Sitting** 0x0500 -> 0x0503 to the hero and players on the map. **SOS / Auto-Break Away**
+  0x0513: nearest graveyard, 300 s cooldown (0x0514). **Report** 0x051D -> 0x051E (0 + a GM letter,
+  2 = no such character). **Inspect** 0x0508 -> 0x0509 worn items + CharacterAttribute of a
+  player or a party bot (DlgWatching). **Tab target** 0x0139 -> 0x0144: the next living creature
+  within 30 m, nearest first. **Tutorial / character options** (0x050C, 0x0525) are stored in
+  `character_flags`; no S2C answer exists. 0x0A06, 0x0AB0, 0x0AB2 (empty client handlers) and
+  0x0011 track events are accepted silently.
+- **Talents**: 0x0297 TalentQuery is answered only for the hero: its reply (0x0298) loads into the
+  hero's own talent state (_LoadTalent on the hero), so another player's block would overwrite it.
+
 ## Configuration / extracted data
 
 From `server/`:

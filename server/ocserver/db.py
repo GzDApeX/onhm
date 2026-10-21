@@ -130,6 +130,8 @@ class Database:
             self.conn.executescript(TALENT_TABLE)
             from .storage import STORAGE_TABLE
             self.conn.executescript(STORAGE_TABLE)
+            from .services import FLAGS_TABLE
+            self.conn.executescript(FLAGS_TABLE)
 
     def _migrate(self):
         with self._lock:
@@ -465,7 +467,8 @@ class Database:
 
     def add_quest(self, guid, quest_id, slot):
         with self._lock, self.conn:
-            self.conn.execute('INSERT INTO character_quests (character_guid, quest_id, slot) '
+            # OR REPLACE: a daily/repeatable quest taken again replaces its turned-in row
+            self.conn.execute('INSERT OR REPLACE INTO character_quests (character_guid, quest_id, slot) '
                               'VALUES (?, ?, ?)', (guid, quest_id, slot))
 
     def set_quest_kills(self, guid, quest_id, kills):
