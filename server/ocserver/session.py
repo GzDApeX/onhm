@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import struct
 import time
 from pathlib import Path
 
@@ -483,6 +484,14 @@ class WorldSession:
         pos = (r.f32(), r.f32(), r.f32())
         if self.selected_guid is not None and guid == character.wire_guid(self.selected_guid) and all(math.isfinite(v) for v in pos):
             self.hero_pos = pos
+            # MoveInfo after the position [C data, captures]: f32 facing, u32 0, u8 moving, then
+            # (moving) f32 speed, f32 x3 direction: the way the hero runs is "forward" for the
+            # bots' formation (bots.py).
+            if len(payload) >= 45 and payload[28]:
+                dx, _dy, dz = struct.unpack_from('<3f', payload, 33)
+                norm = math.hypot(dx, dz)
+                if norm > 0.1 and math.isfinite(norm):
+                    self.hero_facing = (dx / norm, dz / norm)
             self.travel.moved()
 
     # -- hero stats ---------------------------------------------------------

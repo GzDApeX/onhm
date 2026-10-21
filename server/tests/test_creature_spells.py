@@ -212,7 +212,7 @@ class CreatureSpellFlowTests(tq.QuestFlowTests):
         bot.ready_at = 0
         self.assertTrue(bot.fight())
         frames = await self.frames()
-        self.assertIn(0x96, [op for op, _ in frames])
+        self.assertIn(0x223, [op for op, _ in frames])          # the bot runs out (MoveInfo)
         import math
         self.assertGreater(math.dist(bot.pos, self.mob['pos']), 4.0)
 

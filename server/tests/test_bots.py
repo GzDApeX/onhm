@@ -95,12 +95,15 @@ class BotFlowTests(tq.QuestFlowTests):
         self.session.hero_pos = (x + 20, y, z)
         bot.follow()
         frames = await self.frames()
-        moves = [b for op, b in frames if op == 0x96]
+        moves = [b for op, b in frames if op == 0x223]        # a player's run (MoveInfo)
         self.assertEqual(len(moves), 1)
-        self.assertEqual(struct.unpack_from('<Q', moves[0])[0], bot.guid)
+        guid, *_pos, facing, _zero, moving, speed, dx, dy, dz = struct.unpack('<Q4fIB4f', moves[0])
+        self.assertEqual((guid, moving, speed), (bot.guid, 1, self.session.cfg.run_speed))
+        self.assertGreater(dx, 0.9)                               # towards the hero, +x
         self.assertLess(abs(bot.pos[0] - (x + 20)), 6)
+        bot.stop_walk()
         bot.follow()                                      # already on its spot: no move
-        self.assertNotIn(0x96, [op for op, _ in await self.frames()])
+        self.assertNotIn(0x223, [op for op, _ in await self.frames()])
 
     async def test_bot_attacks_what_fights_the_hero(self):
         await self.chat('.bot add warrior Grim')
@@ -113,7 +116,7 @@ class BotFlowTests(tq.QuestFlowTests):
         self.game.combat.aggro(wolf)
         self.game.target = wolf
         bot.tick()                                        # walks into melee range first
-        self.assertIn(0x96, [op for op, _ in await self.frames()])
+        self.assertIn(0x223, [op for op, _ in await self.frames()])
         self.assertLess(__import__('math').dist(bot.pos, mob['pos']), bots.MELEE)
         bot.ready_at = 0                                  # skip the walking time
         before = mob['hp']

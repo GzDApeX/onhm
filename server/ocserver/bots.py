@@ -42,6 +42,7 @@ Policy [I]:
 import logging
 import math
 import random
+import struct
 import time
 
 from . import bot_brain as brain
@@ -131,6 +132,14 @@ POTION_HP, POTION_MANA, POTION_COOLDOWN = 0.3, 0.2, 60.0
 # fanned out by SPREAD degrees per slot so one area spell does not catch them all.
 RANGED_STAND, SPREAD = 12.0, 35.0
 SNAP_CLIMB = 15.0                   # [I] metres above/below the mesh a bot position is snapped from
+
+
+def build_move_info(guid, pos, facing, motion=None):
+    """S2C 0x0223..0x022c body (HandlePlayerMovement @0x100062a80, MoveInfo::init) as a hero's
+    own client writes it [C data, captures]: u64 guid, f32 x/y/z, f32 facing, u32 0, u8 moving,
+    then when moving f32 speed and the f32 x/y/z direction (unit vector, y 0)."""
+    body = struct.pack('<Q4fIB', guid, *pos, facing, 0, 1 if motion else 0)
+    return body + struct.pack('<4f', *motion) if motion else body
 
 
 def threat_mult(bot):
@@ -243,6 +252,7 @@ class Bot(gr.Member):
         self.shown = True
 
     def hide(self):
+        self.stop_walk()
         if self.shown and self.online:
             self.master.send(0x009c, it.build_object_remove(self.guid))
         self.shown = False
@@ -286,24 +296,67 @@ class Bot(gr.Member):
         """[pos, corner, ..., end] on the navmesh to `goal`, stopping `short` before it; the
         straight line where the map has no navmesh or no path is found."""
         nav = self.nav()
+        start = self.where()                  # mid-walk: from where the client shows the bot
         path = None
         if nav is not None:
-            self.pos, goal = self.snap(self.pos, nav), self.snap(goal, nav)
-            path = nav.find_path(self.pos, goal)
+            start, goal = self.snap(start, nav), self.snap(goal, nav)
+            path = nav.find_path(start, goal)
         if not path or len(path) < 2:
-            path = [tuple(self.pos), tuple(goal)]
+            path = [tuple(start), tuple(goal)]
         if short:
             path = navmesh.trim_end(path, short)
         if len(path) > MAX_PATH_POINTS:
             path = path[:MAX_PATH_POINTS]
         return path
 
+    walk_timer = None
+    facing = 0.0
+
     def move_along(self, path, speed):
-        """Send the walk (0x0096 with the corner points) and take the end as the bot's place."""
-        end = path[-1]
-        self.master.send(0x0096, build_creature_move(self.guid, self.pos, end, speed, path))
-        self.pos = tuple(end)
-        return navmesh.path_length(path)
+        """Walk the path as a player runs (MoveInfo, build_move_info): one 0x0223 per leg, then
+        0x0224 stop at the end; the client's Player::PredictMove animates it. The end is the
+        bot's place for the server at once."""
+        self.stop_walk()
+        points = [tuple(p) for p in path]
+        self.walking = (points, time.monotonic(), speed)
+        self.leg(points, 0, speed)
+        self.pos = points[-1]
+        return navmesh.path_length(points)
+
+    walking = None                  # (points, start time, speed) of the walk under way
+
+    def where(self):
+        """Where the client shows the bot now: along its walk, else its place."""
+        if self.walking is None:
+            return self.pos
+        points, start, speed = self.walking
+        here, rest = navmesh.walk(points, speed * (time.monotonic() - start))
+        if len(rest) <= 1:
+            self.walking = None
+            return self.pos
+        return tuple(here)
+
+    def leg(self, points, i, speed):
+        self.walk_timer = None
+        if not (self.online and self.shown):
+            return
+        while i < len(points) - 1 and math.dist(points[i], points[i + 1]) < 0.05:
+            i += 1
+        if i >= len(points) - 1:
+            self.master.send(0x0224, build_move_info(self.guid, points[-1], self.facing))
+            return
+        a, b = points[i], points[i + 1]
+        d = math.dist(a, b)
+        dx, dz = (b[0] - a[0]) / d, (b[2] - a[2]) / d
+        self.facing = math.atan2(dx, dz)
+        self.master.send(0x0223, build_move_info(self.guid, a, self.facing, (speed, dx, 0.0, dz)))
+        self.walk_timer = self.master.server.loop.call_later(d / max(speed, 0.1), self.leg, points, i + 1, speed)
+
+    def stop_walk(self):
+        if self.walk_timer is not None:
+            self.walk_timer.cancel()
+            self.walk_timer = None
+        self.walking = None
 
     # -- combat -------------------------------------------------------------------
     casting = False
@@ -784,6 +837,7 @@ class Bot(gr.Member):
         if math.dist(self.pos, dest) <= FOLLOW_SLACK:
             return
         if math.dist(self.pos, dest) > 60:          # far behind (teleport, fell off): catch up
+            self.stop_walk()
             self.pos = dest
             return self.show()
         self.move_along(self.route(dest), self.master.cfg.run_speed)
