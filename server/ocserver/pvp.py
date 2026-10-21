@@ -59,6 +59,11 @@ def hero_guid(session):
     return ch.wire_guid(session.selected_guid)
 
 
+def _sees(viewer, session):
+    from .visibility import Visibility
+    return Visibility.of(session.server).sees(viewer, session)
+
+
 # -- fighters ----------------------------------------------------------------------------------
 class Fighter:
     team = 0
@@ -115,9 +120,9 @@ class HeroFighter(Fighter):
 
     def set_hp(self, hp, viewers):
         hp = max(0, min(self.max_hp, hp))
-        self.s.gm.set_fields({ch.F_HP: hp})
+        self.s.gm.set_fields({ch.F_HP: hp})          # players who see the hero get it (visibility.py)
         for v in viewers:
-            if v is not self.s:
+            if v is not self.s and not _sees(v, self.s):
                 v.send(0x009e, world.build_value_update(self.guid, {ch.F_HP: hp}))
 
     def die(self, killer, viewers):
@@ -125,7 +130,7 @@ class HeroFighter(Fighter):
         if game is not None:
             game.combat.hero_died(killer)
         for v in viewers:
-            if v is not self.s:
+            if v is not self.s and not (game is not None and _sees(v, self.s)):
                 v.send(UNIT_DEAD, build_unit_dead(self.guid, self.pos))
 
 
