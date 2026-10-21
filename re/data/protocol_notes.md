@@ -239,19 +239,19 @@ drives: DlgAreaMap teleport confirmation box.
 
 ## C Hero::BeginAirAutorun
 layout: 11 x i32 (FUN_100032b6c): run seq (hero+0x7eec), 3, ms since airborne, vx*1000, vy*1000, vz*1000, speed*1000, start param (hero+0x7ef8), x*1000, y*1000, z*1000 (rounded half away from zero)
-drives: Gliding/air auto-run start (C2S 0x0AE0). [U] server reply none found.
+drives: Air auto-run start: sent once per jump/drop while the hero moves on airborne (kind 1 jump, 2 drop at the 8th word). No S2C reply exists [C]; the server only takes the position (airborne.py). Not a flight path: the client has no taxi/flight-path code.
 
 ## C Hero::SendAirAutorunLand
 layout: i32 run seq
-drives: Air auto-run landed (C2S 0x0AE1).
+drives: Air auto-run landed (C2S 0x0AE1). No reply (airborne.py).
 
 ## C Hero::BeginAirAutorunAirborne
 layout: i32 run seq (new, hero+0x7ee8 + 1)
-drives: Air auto-run became airborne (C2S 0x0AE2); arms a 7000 ms window.
+drives: Air auto-run became airborne (C2S 0x0AE2): Hero::OnAirborneJumpDescending @0x100110af4 (top of a jump) or OnAirborneDropStateEntered @0x100110b60 (a drop), not in water; arms a 7000 ms window. No reply (airborne.py).
 
 ## C Hero::RideDownMount
 layout: empty
-drives: Dismount button (C2S 0x0903). Server answers S2C 0x0901.
+drives: Dismount button (C2S 0x0903), sent after the client dismounted itself. Server answers S2C 0x0901 and restores the run speed (mounts.py).
 
 ## C Unit::SetUnitTeleported
 layout: u64 unit guid
@@ -283,9 +283,8 @@ layout: u64 player guid
 drives: [U] no caller found (vtable or unused); answer S2C 0x0298.
 
 ## C RequestTalentPreset
-layout: C2S 0x0B20 built by FUN_10006b270 (u32 preset op, u32 seq, u64 session key this+0x400, u32 page, string); sent through FUN_10006bf9c with a length prefix.
-drives: Talent presets: save, apply, list, page switch (DlgTalent). Answer S2C 0x0B21.
-note: [U] exact field order inside FUN_10006b270 not yet read.
+layout: FUN_10006b270: u8 1, u8 op (0 open, 1 list, 2 save, 3 apply, 4 clear [I]), u32 seq (session+0x40c + 1), u64 session key (0 for op 0), u8 page (0 for ops 0/1, 1..8 else), u8 name length, name (op 2 only; FUN_10006dbe0: 1..32 bytes UTF-8, at most 8 characters, no controls/spaces). Copied raw into the packet by FUN_10006bf9c.
+drives: Talent presets (DlgTalent::RequestPresetListIfNeeded op 1, SavePreset op 2, ApplyPreset op 3). Only sent once an unsolicited S2C 0x0B21 op-0 reply set session+0x42a. Answer S2C 0x0B21 (talent_presets.py).
 
 ## C SendDisableTutorial
 layout: u32 hint/tip id, u8 enable
@@ -1568,7 +1567,11 @@ drives: Nothing visible [C] (achievement list update).
 
 ## S 0x0897
 layout: u64 (skipped), u32 achievement id
-drives: Achievement unlocked toast (DlgAchievementHint::AddAchievement).
+drives: Achievement earned toast (DlgAchievementHint::AddAchievement(int) @0x1001b3f1c). Sent with the rewards (achievements.py).
+
+## S 0x0899
+layout: u64 player guid, then Player::LoadAchievement @0x100135b10: u32 count, per achievement u32 id (ids missing from the client table end the entry there), u8 completed (+0x194), 10 x u32 progress (+0x16c.., one per criterion, compared with the required counts at +0xbc by Achievement::UpdateProcess)
+drives: DlgAchievement progress and completed marks. Answer to C2S 0x0898; achievements.py sends every table row.
 
 ## S 0x089D
 layout: u64 player guid, u32 title id
@@ -1591,8 +1594,8 @@ layout: u64 player guid, u64 (skipped), then the player's vfunc +0x388 reads the
 drives: Guild achievements of a player.
 
 ## S 0x0900
-layout: u64 unit guid (no bounds check), then Unit::ReceiveMountPacket @0x10015156c: u32, u32, u32, u32, u32 (mount display/spell/speed [U])
-drives: Mount up (vfunc +0xb0).
+layout: u64 unit guid (no bounds check), then Unit::ReceiveMountPacket @0x10015156c: u32 mountprototype id (+0; model, texture, sound), u32 (+4), u32 (+8), u32 (+0x10), u32 (+0xc) [U] (sent as 0)
+drives: Mount up (vfunc +0xb0); for the hero Hero::RideOnMount @0x10011b658 also shows the mount's own skill (mountprototype col 4) on the shortcut bar. Sent after a mount spell's cast (mounts.py).
 
 ## S 0x0901
 layout: u64 unit guid (no bounds check)
@@ -1697,8 +1700,8 @@ layout: exactly 56 bytes: encrypted RuntimeSample ack (DecodeAck)
 drives: Ends the sampling window.
 
 ## S 0x0B21
-layout: FUN_10006c1e0 parses the talent preset reply (preset list / pages) [U]; then FUN_10006c818 applies it to the session (+0x400)
-drives: Talent presets (DlgTalent); may request the list again (C2S 0x0B20 op 0).
+layout: FUN_10006c1e0 (40..328 bytes): u8 1, u8 op, u32 seq echo (0 = unsolicited), u64 session key, u32 hero guid low word (must match), u32 server seq, u8 page, u8 status (2 done, 1 pending), u8 a, u8 b, u32 result, u32 0 (2001 [U]), u32 mask, u8 popcount(mask), u8 entry count, entries (u8 page, u8 1 for pages 1..4 else 2, u8 has name, u8 length, name). Done replies need result = table @0x100d09958 [op] (7, 5, 2, 0, 1), a = 1 only for op 3, b = 2 for ops 2/3; op 1 lists all 8 pages, op 2 its page; errors result >= 1000 with a = b = 0 (or a 2, b 3 for op 3). FUN_10006c818 then keeps the key, seq and names (session+0x400).
+drives: Talent presets (DlgTalent). An unsolicited op-0 reply (seq 0, result 7) enables requests; the client then sends op 0 (talent_presets.py).
 
 # ================================================================ S2C: sent by the server, layouts summarised from its modules
 

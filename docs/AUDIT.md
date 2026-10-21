@@ -43,8 +43,15 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    crowd-control rotation, melee standing behind / out of cleaves, they only exist while their
    master is online, no `.bot` UI (chat commands only).
 4. Content that the original server scripted: AI/event scripts (the APK's 2172 `.graphml` names) are
-   not shipped, so boss mechanics, scripted quests and world events are approximations [I]. Festivals,
-   achievements, mounts (RideDownMount), flight paths (air autorun) and talent presets need checking.
+   not shipped, so boss mechanics, scripted quests and world events are approximations [I].
+   ~~Festivals, achievements, mounts, flight paths, talent presets~~ done 2026-10-21 (headless;
+   docs/GAMEPLAY.md "Scripted content"): festivals run by a date calendar (`festivals.py`),
+   achievements track the table's criteria with toasts and rewards (`achievements.py`), mounts work
+   from the vendors' permit/skill/bond chain to riding with speed and dismount (`mounts.py`), talent
+   presets save/list/apply 8 pages (`talent_presets.py`). Not possible: flight paths, because the
+   client has none: "air autorun" (0x0AE0..2) is jump/fall telemetry with no reply, now accepted
+   (`airborne.py`). Still approximations: festival mini-games that only ran from scripts (Run
+   Quickly, Wisdom Questions, Boss Rush), mounts' own skills, the [U] fields of 0x0900.
 5. Many numbers are local policy [I] (damage and heal formulas, gear stat use, prices of rune items in
    emblems, drop limits): playable but not the original balance.
 6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds

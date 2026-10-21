@@ -77,7 +77,9 @@ class Mounts:
     def known(self):
         if self.s.selected_guid is None:
             return set()
-        return set(self.s.db.character_spells(self.s.selected_guid, 0)) & self.spell_ids()
+        # the class column: the start kit (playercreateinfo) already saves the race's riding permit
+        klass = self.s.selected_row['class'] if self.s.selected_row else 0
+        return set(self.s.db.character_spells(self.s.selected_guid, klass)) & self.spell_ids()
 
     def name(self, spell_id):
         row = self.data['mounts'].get(spell_id) or self.data['riding'].get(spell_id) or {}

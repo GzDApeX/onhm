@@ -133,7 +133,8 @@ The skills/world part is an **experimental local prototype**:
   1 Winter Solstice, 2 Anniversary, 509 Halloween, ...; 176 templates, 1587 spawn rows such as
   snowmen and event bosses). The client never reads the festival table ([C] GetTable<Festival>
   @0x100b2eba0 has no code callers), so [I policy] they spawn (wildlife and NPCs alike) only for
-  festival ids listed in config `active_festivals` (default none). gameplay.active_spawns.
+  festivals that are running: a date calendar plus config `active_festivals` (festivals.py,
+  "Scripted content" below). gameplay.active_spawns.
 - Nearby creatures are streamed from the shipped creature_spawns data at their native
   map positions. creature_proto col 6 [I data] is the reaction: 0 aggressive, 1 friendly
   (spawned as an ambient NPC, team 0), 2 passive (attackable, only fights back once hit:
@@ -458,7 +459,8 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   names in `server/data/catalog/titles.json` from the `title` table + String_Title_en): 0x089A
   lists the owned titles (0x089B), 0x089C shows one the hero owns (0x089D to the hero and the
   map; the ObjectCreate carries it too), a new one sends 0x089E "You have gained this Title".
-  Achievements aren't served, so `.title add <id>` (GM) grants one; `.title`, `.title <id>`.
+  Achievements grant titles (achievements.py, below); `.title add <id>` (GM) grants one directly;
+  `.title`, `.title <id>`.
 - Groups (`server/ocserver/groups.py`, wire in `protocol/team.py`, tests `test_groups.py`):
   the client calls parties teams. Invite by name or guid (C2S 0x0406) -> the target gets 0x0407
   ("%s invites you to join a team.") and the inviter 0x0413 ("Invite was successfully sent.");
@@ -676,6 +678,49 @@ are in `re/data/dec/`), tests `test_services.py`. Message texts are string.bin `
   0x0011 track events are accepted silently.
 - **Talents**: 0x0297 TalentQuery is answered only for the hero: its reply (0x0298) loads into the
   hero's own talent state (_LoadTalent on the hero), so another player's block would overwrite it.
+
+### Scripted content: festivals, achievements, mounts, talent presets, air autorun
+
+Modules `festivals.py`, `achievements.py`, `mounts.py`, `talent_presets.py`, `airborne.py` (wire
+layouts and client addresses in each docstring), data `achievements.json` / `mounts.json` from
+`python3 -m ocserver.content_data --assets <ONHMAssets> --out data/catalog`, tests
+`test_scripted_content.py`. Checked headless (local server, play.py); not yet in the client.
+- **Festivals** [C] the client has no festival packet and never reads the `festival` table; a
+  festival is only its creatures (creature_proto col 64). [I] A calendar runs them by date
+  (Halloween 20 Oct - 2 Nov then Post-Halloween to 10 Nov; Winter Solstice 15 Dec - 5 Jan; Christmas
+  boss 20-31 Dec; Valentine 10-17 Feb; Anniversary 25 Jun - 10 Jul; Amusement Park 15 Jul - 20 Aug;
+  Summer ending 25 Aug - 5 Sep; Easter +-7 days; Spring Festival, Dragon Boat/Duanwu, QiXi, Mid
+  Autumn by a table of lunar dates to 2032). Config `active_festivals` adds ids, `"festival_calendar":
+  false` turns the calendar off, `.festival on|off <id>` (GM) overrides one until a restart. A hero
+  gets the festivals of the moment of each map load. Off: script-only mini-games (501, 502, 504),
+  black market merchants (11, 515), EP1/default/test (3, 13, 505, 514), 5, 511, 513.
+- **Achievements** [C] 0x0898 -> 0x0899 (every table row: completed flag + 10 progress counters),
+  0x0897 the earned toast. Criteria [C data] from the `achievement` table (10 types in use: kill
+  creature, kill player, achievement, equip item, own item, be killed, skill, quests, daily quests,
+  level). [I] Progress is server side: kills by creature entry and duel/arena kills and deaths by
+  race/class/gender are counted (`character_achievement_counters`); the rest is read from the hero
+  (level, items, learned spells, completed quests; dailies counted from now on). Checks run 2 s
+  after kills, level-ups, spell/item changes, quest turn-ins and at world entry, so heroes collect
+  what they already qualify for at their next login. Rewards [I data]: money col 76, item col 74 x
+  col 77 (mailed when the bag is full), title col 85.
+- **Mounts** [C data] vendors sell the chain: every hero starts with the race's Riding Permit
+  (playercreateinfo), Riding Skill manuals (items class 14 subclass 1) teach the race skill rank +
+  "Any Riding Skill", Bonds (subclass 0) need a riding skill and teach the mount spell (spell_new
+  col 1 = 101); temporary bonds (subclass 2) cast it directly. Learned spells join the kit (0x0257,
+  SpellInit after a relog). Casting the mount spell: 0x024a (2-3 s), 0x024b, [C] 0x0900 RideOnMount
+  (mountprototype id = the spell's aura 50 misc), run speed field 22 + the aura 52 percentage [I].
+  [C] 0x0903 (dismount button) -> 0x0901. [I] No mounting in combat or in dungeons; another spell,
+  an attack, death, a map change or the mount spell again dismounts. Players who see the hero get
+  0x0900/0x0901; one who walks up later sees it on foot [U]. The 4 other u32 of 0x0900 are [U] (0);
+  mounts' own skills (mountprototype col 4, e.g. the battlefront wolves) are not cast.
+- **Talent presets** [C] 0x0B20/0x0B21 (layouts and the client's acceptance rules in
+  PROTOCOL.md). 3 s after each map load the server pushes the opening reply the client waits for;
+  the Talent window then opens the session (op 0), lists 8 pages (op 1), saves the current talents
+  under a name (op 2), applies a page (op 3: reset, then learn the saved ranks in tier order within
+  the hero's points; 0x0296 full block) and clears one (op 4 [I]). Stored in `talent_presets`.
+- **Air autorun** [C] 0x0AE2/0x0AE0/0x0AE1 are jump/drop telemetry (no reply exists); the server
+  takes 0x0AE0's position. The client has no flight paths (no taxi code or table); travel is
+  portals, teleporters and summoning stones (travel.py).
 
 ## Configuration / extracted data
 
