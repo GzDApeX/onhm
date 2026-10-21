@@ -582,9 +582,13 @@ class Bot(gr.Member):
         self.ready_at = max(self.ready_at, time.monotonic() + (d - short) / max(speed, 0.1))
         self.pos = dest
 
+    pvp = None                      # the duel this bot fights its master in (pvp.py)
+
     def tick(self):
         if not (self.online and self.shown):
             return
+        if self.pvp is not None and self.alive:
+            return self.pvp.drive(self)
         if not self.alive:
             return self.recover()
         if not self.fight():

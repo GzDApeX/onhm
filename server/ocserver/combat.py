@@ -234,8 +234,8 @@ class CreatureAI:
         hero_pos = self.s.hero_pos
         now = time.monotonic()
         for guid, mob in list(self.g.creatures.items()):
-            if guid not in self.g.creatures or self.g.is_dummy(mob):
-                continue
+            if guid not in self.g.creatures or self.g.is_dummy(mob) or mob.get('pvp') is not None:
+                continue                           # hostile players (pvp.py) act on their own
             if mob.get('cc_until', 0) > now:       # [I] stunned / asleep (spellcast.py)
                 if mob.get('cast') is not None:
                     self.g.creature_spells.interrupt(guid, mob)

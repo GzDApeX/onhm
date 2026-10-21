@@ -539,6 +539,9 @@ class Gameplay:
         mob = self.creatures.get(target)
         if self.closed or not self.s.world_ready or mob is None:
             return
+        if mob.get('pvp') is not None:          # a hostile player (pvp.py), not a creature
+            from .pvp import struck
+            return struck(self.s, mob, entry, amount, result, attacker)
         hero = ch.wire_guid(self.s.selected_guid)
         dummy = DUMMY.search(mob['name'])
         # [C] DlgHUD::Update draws a special frame at HP < 1 that looks like a full bar,

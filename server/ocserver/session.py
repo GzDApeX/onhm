@@ -120,6 +120,10 @@ class WorldSession:
         self.handlers.update(groups.handlers(self))
         self.handlers.update(instances.handlers(self))
         self.handlers.update(travel.handlers(self))
+        from . import arena, leaderboard, pvp
+        self.handlers.update(pvp.handlers(self))            # duels, PvP zones
+        self.handlers.update(arena.handlers(self))          # arena queue, matches, top lists
+        self.handlers.update(leaderboard.handlers(self))    # weekly tournaments
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
