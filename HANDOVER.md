@@ -2,7 +2,10 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-21, creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
+Last update: 2026-10-21, guilds, guild chat, local channels and titles (workstream 4, `guilds.py`,
+`channels.py`, `titles.py`): create a guild with the Guild Stone, invite/join, ranks, kick, notice, member list,
+Guild chat, guild names under heroes (and on party bots), Local chat per zone channel, the chat player card,
+titles (`.title add`). Checked headless only; before that 2026-10-21, creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
 templates have a kit from the creature spell pool (spell_new skill line 18) with cast bars, damage, heals on
 allies, stuns; bosses (creature_proto col 3 = 4/5) fight in three HP phases; party bots take spell damage,
 step out of area spells and interrupt with Charge / Winter Sleep / Phoenix Storm. Checked headless only; before that 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
@@ -80,6 +83,21 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Guilds, channels, titles (merged 2026-10-21, `guilds.py`, `protocol/guild.py`, `channels.py`, `titles.py`,
+tests `test_guilds.py`, docs/GAMEPLAY.md "Guilds", "Local channels", "Titles"):** tables `guilds`,
+`guild_members`, `character_titles`, `character_title_current` are created by the modules (CREATE TABLE IF
+NOT EXISTS, no schema version). Buy a Guild Stone (item 3800) from a Guild Manager (creature 2393/2394),
+use it, name the guild; or `.guild create <name>` (GM, no stone). **Checked headless** (local server, two
+play.py clients, new actions gcreate/ginvite/gaccept/gmembers/gnotice/gkick/grank/local/pinfo/title):
+create, invite+accept, Guild chat, notice, member list with online flags, player card, local channel echo,
+title grant/show, a bot listed in the roster. **Needs an in-client check:** (1) does using the Guild Stone open
+the "Carve the guild name" dialog? The client sends a plain 0x031B for it and I could not find the code that
+opens DlgGuildCreate (IGM+0x508); if nothing opens, use `.guild create`. (2) The guild window (Guild button):
+member list, ranks, online/zone line, Manage page (notice, rank names), invite by name, the invite box on the
+other player, kick/promote buttons. (3) The guild name under the hero's name (and on bots; "Display guild
+names" must be on in settings). (4) "Joined Channel <zone>" in the chat on login / zone change. (5) Tapping a
+name in chat -> the player card. (6) Titles in the Achievements window (`.title add 4` then pick it); the title
+next to the name. Unknown fields sent as 0: 11 u32 in the guild block, two member fields.
 **Creature spells and boss fights (merged 2026-10-21, `creature_spells.py`, `creature_spell_data.py`, data
 `server/data/catalog/creature_spells.json`, tests `test_creature_spells.py`, docs/GAMEPLAY.md "Creature spells and
 boss fights"):** the creature-to-spell mapping lived in the unshipped .graphml scripts (creature_proto col 59 names
@@ -400,7 +418,8 @@ main session installs builds there.
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Showing other players' models to each other (needed for groups to look right), guilds, a nightly DB
+Showing other players' models to each other (needed for groups to look right), achievements (they grant
+titles), a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and a real-device run of the
 Android build.
 
