@@ -1,6 +1,7 @@
 """Empty menu/HUD replies (protocol/menus.py, menu_replies.py): exact bytes, and that the
 world session answers each request with its reply."""
 import asyncio
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -122,7 +123,9 @@ class SessionReplyTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x089A)
         self.assertEqual(await self.expect(0x089B), menus.build_player_titles(self.guid))
         self.send(0x0898)
-        self.assertEqual(await self.expect(0x0899), menus.build_achievements(self.guid))
+        body = await self.expect(0x0899)                        # achievements.py: every row + progress
+        self.assertEqual(struct.unpack_from('<Q', body)[0], self.guid)
+        self.assertEqual(len(body), 12 + 45 * struct.unpack_from('<I', body, 8)[0])
         self.send(0x0816, PacketWriter().u64(self.guid).bytes())    # arena.py now (test_pvp)
         await self.expect(0x0817)
         # Captured get-list request: u32 sub-type 0, u8 1, u32 1.

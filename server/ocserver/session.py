@@ -135,6 +135,12 @@ class WorldSession:
         self.handlers.update(bank.handlers(self, self.handlers))
         for module in (gems, trade, group_loot, lotto, black_market):
             self.handlers.update(module.handlers(self))
+        # scripted content: festivals, achievements, mounts, talent presets, air autorun (wrap
+        # 0x004E / use item / cast / attack / award_kill / send; achievements replaces 0x0898)
+        from . import achievements, airborne, festivals, mounts, talent_presets
+        for module in (festivals, achievements, mounts, talent_presets):
+            self.handlers.update(module.handlers(self, self.handlers))
+        self.handlers.update(airborne.handlers(self))
         # players see each other (last: wraps the movement/map/logout handlers, send and close)
         from . import visibility
         self.handlers.update(visibility.handlers(self, self.handlers))
