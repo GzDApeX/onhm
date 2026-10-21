@@ -33,6 +33,7 @@ Actions (run in order; after each, frames are printed until the server goes quie
   A map change (0x004D, e.g. after 'say:.dungeon 14') is answered with 0x004E automatically.
   duel:GUID         ask a player to duel (0x0196; GUID hex, 'bot' = your first party bot);
                     duelout leaves the duel area (0x019F); duelok:GUID / duelno:GUID answer one
+                    ('last' = the last request); 'bot' also picks another player once seen
   arena:TYPE        join the arena queue (0x081C; 0 = 2v2, 1 = 3v3, 2 = 4v4); the enter confirm
                     (0x0824) is answered with 0x0812 like the client; arenaquit:TYPE, giveup
                     (0x0814), arenadata, toplist:TYPE, board:ID (weekly tournament 0x0A70)
@@ -62,7 +63,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
-from ocserver.protocol import auction as ap, mail as mp, messages as msg  # noqa: E402
+from ocserver.protocol import auction as ap, mail as mp, messages as msg, world  # noqa: E402
 from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder  # noqa: E402
 from ocserver.protocol.opcodes import s2c_name  # noqa: E402
 from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
@@ -146,6 +147,8 @@ class Client:
         if op == 0x824:                                        # arena: ready at once, as the client
             arena_type, match_id, _ = struct.unpack('<IQI', body)
             self.send(0x812, struct.pack('<IBQ', arena_type, 1, match_id))
+        if op == 0x197 and len(body) == 8:                     # a duel request: duelok:last answers it
+            self.duel_from = struct.unpack('<Q', body)[0]
         if op == 0x94 and len(body) >= 8 and body[4:8] == b'\x0a\x02\x00\x00':
             self.players = getattr(self, 'players', []) + [struct.unpack_from('<Q', body)[0]]
         if op == 0x94 and len(body) >= 96 and (len(body) - 96) % 8 == 0 and body[7] == 0 and body[4:6] == b'\x04\x00':
@@ -322,6 +325,12 @@ class Client:
                 note = f'creature {struct.unpack_from("<Q", body)[0]:#x}'
             elif op in (0x197, 0x199, 0x19c):
                 note = f'{r.u64():#x}'
+            elif op == 0x94 and body[4:8] == b'\x0a\x02\x00\x00':
+                r.raw(8 + 40 + 4 * len(world.UNIT_FIELDS) + 11)      # LocatableObject, Unit (world.py)
+                note = f'player {struct.unpack_from("<Q", body)[0]:#x} {r.str16()!r} at ' \
+                       f'({", ".join(f"{v:.1f}" for v in struct.unpack_from("<3f", body, 20))})'
+            elif 0x223 <= op <= 0x22c and op != 0x225:
+                note = 'player %#x moves to (%.1f, %.1f, %.1f)' % struct.unpack_from('<Q3f', body)
             elif op == 0x19a:
                 note = f'accepter {r.u64():#x} flag ({r.f32():.1f}, {r.f32():.1f})'
             elif op == 0x1a1:
@@ -528,7 +537,8 @@ class Client:
             target = next((p for p in getattr(self, 'players', []) if p != self.hero), 0) if arg == 'bot' else int(arg, 16)
             self.send(0x196, struct.pack('<Q', target))
         elif kind in ('duelok', 'duelno'):
-            self.send(0x198, struct.pack('<QBB', int(arg, 16), kind == 'duelok', 1))
+            asker = getattr(self, 'duel_from', 0) if arg == 'last' else int(arg, 16)
+            self.send(0x198, struct.pack('<QBB', asker, kind == 'duelok', 1))
         elif kind == 'duelout':
             self.send(0x19F)
         elif kind in ('arena', 'arenaquit'):

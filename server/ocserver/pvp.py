@@ -80,22 +80,13 @@ class HeroFighter(Fighter):
     def __init__(self, session):
         super().__init__()
         self.s = session
-
-    @property
-    def guid(self):
-        return hero_guid(self.s)
-
-    @property
-    def name(self):
-        return self.s.selected_row['name']
-
-    @property
-    def klass(self):
-        return self.s.selected_row['class']
+        # kept: the session forgets its hero on logout while the fight still ends with it
+        self.guid, self.name = hero_guid(session), session.selected_row['name']
+        self.klass, self._level = session.selected_row['class'], session.selected_row['level']
 
     @property
     def level(self):
-        return self.s.hero_fields.get(ch.F_LEVEL, self.s.selected_row['level'])
+        return self.s.hero_fields.get(ch.F_LEVEL, self._level)
 
     @property
     def pos(self):
@@ -111,7 +102,7 @@ class HeroFighter(Fighter):
 
     @property
     def online(self):
-        return self.s.world_ready and self.s.selected_guid is not None
+        return self.s.world_ready and self.s.selected_guid is not None and hero_guid(self.s) == self.guid
 
     @property
     def alive(self):
