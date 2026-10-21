@@ -6,8 +6,10 @@ Wire [C] (decompiles in re/data/dec, CGameSession @0x10003b1a8.. / 0x100029b08..
       into the client's 18-entry table below, CRandDungeon::GetDunInfoGivenSpecMap @0x10039144c).
   S2C 0x0A0A HandleRandDungeonQueueResult: u32 error (non-zero shows string 0x70c and stops),
       u32 estimated wait in seconds (shown with string 0x70b), queue state -> 1.
-  S2C 0x0A0B HandleRandDungeonEnterMapConfirm: u32 (kept at DAT_100fd7a50 [U]: we send the table
-      index), opens the "enter the dungeon?" box (ShowMsgBox 1).
+  S2C 0x0A0B HandleRandDungeonEnterMapConfirm: u32 the hero's role (s_randDungeon+0x88; the
+      "Found a group! Your role is" box, DlgSelRanDungeonProf::_InitText @0x1002abe78, picks its
+      text by it: 0 tank, 1 healer, 2 dps; ::Show offers tank to class 1 and healer to class 4),
+      opens the "enter the dungeon?" box (ShowMsgBox 1).
   C2S 0x0A0C SendRandDungeonEnterMapConfirmResp: u8 accept (CRandDungeon::MsgBoxCallback).
   C2S 0x0A0D SendRandDungeonQuitQueue (empty) -> S2C 0x0A0E HandleRandDungeonQuitQueueResp:
       u32 result (0 ok, shows 0x70d "left the queue"; 2 also accepted quietly).
@@ -39,8 +41,12 @@ def build_result(error, wait=0):
     return struct.pack('<II', error, wait)
 
 
-def build_confirm(index):
-    return struct.pack('<I', index)
+ROLE_TANK, ROLE_HEALER, ROLE_DPS = 0, 1, 2
+ROLE_OF_CLASS = {1: ROLE_TANK, 4: ROLE_HEALER}      # [I] warriors tank, monks heal, others dps
+
+
+def build_confirm(role):
+    return struct.pack('<I', role)
 
 
 def build_quit_resp(result=0):
@@ -84,7 +90,8 @@ class DungeonQueue:
     def pop(self):
         self.timer = None
         if self.pending and self.s.world_ready:
-            self.s.send(CONFIRM, build_confirm(self.pending[0]))
+            klass = (self.s.selected_row or {}).get('class', 0)
+            self.s.send(CONFIRM, build_confirm(ROLE_OF_CLASS.get(klass, ROLE_DPS)))
 
     def on_confirm(self, payload):
         accept = bool(payload[:1] and payload[0])

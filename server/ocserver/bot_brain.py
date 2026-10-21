@@ -138,9 +138,10 @@ def best_potion(book, catalog, level, effect_type):
     `level` [I: bots carry an endless supply]."""
     best = None
     for entry, spell_id in getattr(book, 'item_spells', {}).items() if book is not None else ():
-        raw = (catalog.get(entry) or {}).get('raw') or {}
+        item = catalog.get(entry) or {}
+        raw = item.get('raw') or {}
         need = int(raw.get('16', 0) or 0)
-        if need > level:
+        if need > level or str(item.get('name', '')).startswith('Arena '):   # arena-only potions
             continue
         spell = book.get(spell_id)
         effect = next((e for e in spell.effects if not e.aura and e.type == effect_type), None) if spell else None

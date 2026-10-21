@@ -47,10 +47,11 @@ import time
 from . import bot_brain as brain
 from . import groups as gr
 from . import hero_stats, server_tables
+from . import navmesh
 from . import spells as spl
 from .protocol import character as ch, world
 from .protocol import item as it
-from .protocol.combat import (MELEE_RESULT, UNIT_DEAD, build_creature_move, build_melee_result,
+from .protocol.combat import (MAX_PATH_POINTS, MELEE_RESULT, UNIT_DEAD, build_creature_move, build_melee_result,
                               build_player_revive, build_unit_dead)
 from .protocol import spell as sp
 from .protocol import team as tp
@@ -246,13 +247,52 @@ class Bot(gr.Member):
         self.shown = False
 
     def spot(self):
-        """Where this bot should stand: its FORMATION slot behind the master's facing [I]."""
+        """Where this bot should stand: its FORMATION slot behind the master's facing [I]. In a
+        narrow corridor the slot can fall inside a wall: then the nearest navmesh point to it,
+        else straight behind the master."""
         s = self.master
         x, y, z = s.hero_pos
         fx, fz = getattr(s, 'hero_facing', (0.0, 1.0))
         right, forward = FORMATION[self.slot % len(FORMATION)]
         # right-hand vector of facing (fx, fz) is (fz, -fx)
-        return (x + right * fz + forward * fx, y, z - right * fx + forward * fz)
+        spot = (x + right * fz + forward * fx, y, z - right * fx + forward * fz)
+        nav = self.nav()
+        if nav is None:
+            return spot
+        hit = nav.find_poly(spot, reach=2.0)
+        if hit is not None:
+            return hit[1]
+        behind = (x + forward * fx, y, z + forward * fz)
+        hit = nav.find_poly(behind, reach=2.0)
+        return hit[1] if hit is not None else tuple(s.hero_pos)
+
+    def nav(self):
+        """The master's map navmesh (navmesh.py, as creatures path with), or None."""
+        game = self.master.gameplay if self.master is not None else None
+        try:
+            return game.combat.nav() if game is not None else None
+        except Exception:                      # fixtures without data paths
+            return None
+
+    def route(self, goal, short=0.0):
+        """[pos, corner, ..., end] on the navmesh to `goal`, stopping `short` before it; the
+        straight line where the map has no navmesh or no path is found."""
+        nav = self.nav()
+        path = nav.find_path(self.pos, goal) if nav is not None else None
+        if not path or len(path) < 2:
+            path = [tuple(self.pos), tuple(goal)]
+        if short:
+            path = navmesh.trim_end(path, short)
+        if len(path) > MAX_PATH_POINTS:
+            path = path[:MAX_PATH_POINTS]
+        return path
+
+    def move_along(self, path, speed):
+        """Send the walk (0x0096 with the corner points) and take the end as the bot's place."""
+        end = path[-1]
+        self.master.send(0x0096, build_creature_move(self.guid, self.pos, end, speed, path))
+        self.pos = tuple(end)
+        return navmesh.path_length(path)
 
     # -- combat -------------------------------------------------------------------
     casting = False
@@ -700,17 +740,16 @@ class Bot(gr.Member):
             self.revive()
 
     def walk(self, goal, short=0.0):
-        """Walk towards `goal`, stopping `short` metres before it."""
-        d = math.dist(self.pos, goal)
-        if d <= short:
+        """Walk towards `goal` along the navmesh, stopping `short` metres before it."""
+        if math.dist(self.pos, goal) <= short:
             return
-        k = (d - short) / d
-        dest = tuple(p + (g - p) * k for p, g in zip(self.pos, goal))
+        path = self.route(goal, short)
+        if len(path) < 2:
+            return
         speed = self.master.cfg.run_speed
-        self.master.send(0x0096, build_creature_move(self.guid, self.pos, dest, speed))
+        length = self.move_along(path, speed)
         # the client walks it there; no casting before it arrives
-        self.ready_at = max(self.ready_at, time.monotonic() + (d - short) / max(speed, 0.1))
-        self.pos = dest
+        self.ready_at = max(self.ready_at, time.monotonic() + length / max(speed, 0.1))
 
     pvp = None                      # the duel this bot fights its master in (pvp.py)
 
@@ -736,9 +775,7 @@ class Bot(gr.Member):
         if math.dist(self.pos, dest) > 60:          # far behind (teleport, fell off): catch up
             self.pos = dest
             return self.show()
-        speed = self.master.cfg.run_speed
-        self.master.send(0x0096, build_creature_move(self.guid, self.pos, dest, speed))
-        self.pos = dest
+        self.move_along(self.route(dest), self.master.cfg.run_speed)
 
 
 class Bots:
