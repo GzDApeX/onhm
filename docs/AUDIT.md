@@ -31,9 +31,9 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
 - testing_v0.5.ipa: the first-launch progress bar (built, not installed yet).
 
 ## Missing
-1. **Players can't see each other.** No player-to-player ObjectCreate yet, so other real players are
-   invisible: this blocks human groups looking right, PvP between players, trading face to face.
-   A session ("player-to-player visibility", started from the PvP work) is on it.
+1. ~~Players can't see each other~~ done 2026-10-21 (`visibility.py`, headless): heroes on one map
+   and instance see each other (create, moves, HP, casts, removal); two-player duels. Needs a
+   two-account check in the client.
 2. ~~Packets still unanswered~~ done 2026-10-21 (`dungeon_mode.py`, headless): legend difficulty,
    finder rewards, today's dungeons, teleporter permission; talents were already handled.
    Consumables from the bag (potions, food, teleport scrolls) were missing too: `consumables.py`.

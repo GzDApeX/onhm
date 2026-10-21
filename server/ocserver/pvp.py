@@ -59,6 +59,11 @@ def hero_guid(session):
     return ch.wire_guid(session.selected_guid)
 
 
+def _sees(viewer, session):
+    from .visibility import Visibility
+    return Visibility.of(session.server).sees(viewer, session)
+
+
 # -- fighters ----------------------------------------------------------------------------------
 class Fighter:
     team = 0
@@ -75,22 +80,13 @@ class HeroFighter(Fighter):
     def __init__(self, session):
         super().__init__()
         self.s = session
-
-    @property
-    def guid(self):
-        return hero_guid(self.s)
-
-    @property
-    def name(self):
-        return self.s.selected_row['name']
-
-    @property
-    def klass(self):
-        return self.s.selected_row['class']
+        # kept: the session forgets its hero on logout while the fight still ends with it
+        self.guid, self.name = hero_guid(session), session.selected_row['name']
+        self.klass, self._level = session.selected_row['class'], session.selected_row['level']
 
     @property
     def level(self):
-        return self.s.hero_fields.get(ch.F_LEVEL, self.s.selected_row['level'])
+        return self.s.hero_fields.get(ch.F_LEVEL, self._level)
 
     @property
     def pos(self):
@@ -106,7 +102,7 @@ class HeroFighter(Fighter):
 
     @property
     def online(self):
-        return self.s.world_ready and self.s.selected_guid is not None
+        return self.s.world_ready and self.s.selected_guid is not None and hero_guid(self.s) == self.guid
 
     @property
     def alive(self):
@@ -115,9 +111,9 @@ class HeroFighter(Fighter):
 
     def set_hp(self, hp, viewers):
         hp = max(0, min(self.max_hp, hp))
-        self.s.gm.set_fields({ch.F_HP: hp})
+        self.s.gm.set_fields({ch.F_HP: hp})          # players who see the hero get it (visibility.py)
         for v in viewers:
-            if v is not self.s:
+            if v is not self.s and not _sees(v, self.s):
                 v.send(0x009e, world.build_value_update(self.guid, {ch.F_HP: hp}))
 
     def die(self, killer, viewers):
@@ -125,7 +121,7 @@ class HeroFighter(Fighter):
         if game is not None:
             game.combat.hero_died(killer)
         for v in viewers:
-            if v is not self.s:
+            if v is not self.s and not (game is not None and _sees(v, self.s)):
                 v.send(UNIT_DEAD, build_unit_dead(self.guid, self.pos))
 
 

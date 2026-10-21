@@ -135,6 +135,9 @@ class WorldSession:
         self.handlers.update(bank.handlers(self, self.handlers))
         for module in (gems, trade, group_loot, lotto, black_market):
             self.handlers.update(module.handlers(self))
+        # players see each other (last: wraps the movement/map/logout handlers, send and close)
+        from . import visibility
+        self.handlers.update(visibility.handlers(self, self.handlers))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
