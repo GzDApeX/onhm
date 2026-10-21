@@ -594,9 +594,8 @@ lists), `leaderboard.py` (weekly tournaments), wire layouts with client addresse
   so the hero's spells, ranges and party bots work unchanged (Gameplay.hit hands the hit to the
   fight; the creature AI skips proxies). Hits between fighters land at half their creature value
   (`pvp.PVP_DAMAGE`).
-- Players still don't see each other (no player-to-player ObjectCreate), so the opponents are bots:
-  duel your own party bot (target it, Duel), or play arena against a bot team. Two-player duels are
-  implemented (0x0197 question / 0x0198 answer) but can only be asked once players are visible.
+- Opponents: another player in view (target them, Duel: 0x0197 question / 0x0198 answer, see
+  "Players see each other"), your own party bot, or a bot team in the arena (one player per match).
 - Duels [C packets, I rules]: 0x0196 -> a party bot accepts after 1 s -> 0x019A (flag between the
   two; "It will start in 5 seconds") -> 0x019C start. The loser stops at 1 HP: 0x019D end and
   0x01A1 "<winner> just defeated <loser> in a duel!". Leaving the 40 m duel area (the client sends
@@ -619,6 +618,29 @@ lists), `leaderboard.py` (weekly tournaments), wire layouts with client addresse
   `leaderboard.add(db, board, character_guid, amount)`. No rewards yet.
 - Headless: `play.py ... 'say:.bot add monk' duel:bot wait:8` and `play.py ... arena:0 wait:45
   giveup arenadata toplist:0 board:8`.
+### Players see each other
+
+Code: `visibility.py` (registered last in `session.py`; it wraps the movement, map-loaded, select and
+logout handlers and the session's `send`/`close`), tests `test_visibility.py`.
+
+- [C] A 0x0094 ObjectCreate with another hero's 0x20a guid builds a Player (ObjectServer::SpawnUnit
+  @0x10012f848) from the same body as the hero's (world.build_hero_object_create), as for party bots.
+  Fields sent: level, race, class, gender, HP/resource, speeds, looks, guild, PvP flags; never money or XP.
+- [C] Movement: the client's MoveInfo (C2S 0x0223..0x022c, u64 guid first) is forwarded unchanged with
+  the same opcode; HandlePlayerMovement @0x100062a80 reads it with MoveInfo::init and calls
+  Player::PredictMove (0x022a/0x022b select its turn modes).
+- Relayed from the hero's own packets to everyone who sees it: 0x009E (public fields only), 0x024A/0x024B
+  casts, 0x0507 death, 0x0502 revive, 0x0142/0x0143 combat state, 0x0232 guild name, 0x0315 equipment
+  (without the hero-only stats block).
+- [I] Same map and instance (dungeon or arena copy) within 100 m appear, beyond 120 m disappear
+  (0x009C); range is checked on every movement packet. A map change (0x004D), back to select, logout
+  and disconnect remove the hero for the others.
+- Not yet: party bots are only shown to their master (other players don't see them); a dead hero is
+  created alive for a player who walks up later; arena matches still take one player.
+- Headless: two `play.py` at once, e.g. `--account bob --create 1 Bob wait:4 duelok:last wait:16` and
+  `--account ann --create 1 Ann walk:3:7:57.5 duel:bot wait:8 cast:10258:20a00000001 wait:2`
+  (`duel:bot` picks the other player once seen; play.py prints other players' 0x0094 and moves).
+
 ### Character services and daily systems
 `services.py`, wire `protocol/services.py` (every layout with its [C] address; the cached decompiles
 are in `re/data/dec/`), tests `test_services.py`. Message texts are string.bin `strings/en.bar`

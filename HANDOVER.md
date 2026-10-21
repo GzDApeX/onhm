@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-21, items and economy (workstream 5): bank, stack split, gem sockets, Nick's shop, black market, lucky chests, player trade, group loot rolls (bots roll for gear they can wear), the account shop reply that shows Hero Emblems as the client's rune balance, VIP cards, the gift bag and the personal-loot hello (see "Items and economy" below; checked headless, not in the client yet); before that PvP (workstream 3, `pvp.py`, `arena.py`, `leaderboard.py`, docs/GAMEPLAY.md "PvP"):
+Last update: 2026-10-21, players see each other (`visibility.py`, docs/GAMEPLAY.md "Players see each other"): heroes on the same map and instance within 100 m get each other's ObjectCreate, moves (the client's MoveInfo relayed as S2C 0x0223..0x022c), HP/resource, casts, death/revive, guild name and gear, and 0x009C on leaving range, map change, select, logout or disconnect; two players can now duel (target, 0x0197 question, 0x0198 answer). Checked headless only (two play.py clients); before that items and economy (workstream 5): bank, stack split, gem sockets, Nick's shop, black market, lucky chests, player trade, group loot rolls (bots roll for gear they can wear), the account shop reply that shows Hero Emblems as the client's rune balance, VIP cards, the gift bag and the personal-loot hello (see "Items and economy" below; checked headless, not in the client yet); before that PvP (workstream 3, `pvp.py`, `arena.py`, `leaderboard.py`, docs/GAMEPLAY.md "PvP"):
 duels (with your own party bot; player-vs-player duels are coded but players can't see each other yet), the
 arena (queue, auto enter confirm, 2v2/3v3/4v4 on maps 10-12 against a server bot team, your party bots +
 temporary bots as team-mates, countdown, result, Elo ratings, arena points, top list/search) and the weekly
@@ -94,6 +94,23 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Players see each other (merged 2026-10-21; `visibility.py`, tests `test_visibility.py`, docs/GAMEPLAY.md
+"Players see each other"):** session.py only registers it (last, wrapping movement/0x004E/select/logout
+handlers and `send`/`close`). pvp.py: HeroFighter keeps its guid/name/class (a duel ending after its player
+logged out crashed in Duel._close), and fight HP/death packets skip viewers who already get the relay.
+**Checked headless (local port 7141, two play.py clients, warriors Bob and Ann):** each got the other's
+0x0094 on entry, Bob got Ann's 0x0224 moves, Ann `duel:bot` -> Bob 0x0197, `duelok:last` -> 0x019A both,
+0x019C + team 5, Ann's Swift Strike (10258) took Bob 100 -> 92 -> 84 HP (Bob saw the 0x024A/0x024B and his
+0x009E), Ann logged out -> Bob got 0x009C and "Bob defeated Ann". **Needs an in-client check (two devices
+or PlayCover + iPhone):** the other player is drawn with the right body, gear, name, guild and title; moves
+look smooth (PredictMove from relayed MoveInfo; 0x0226 landing and 0x0229 turns); the Duel button on a
+player's portrait and the accept box; the attacker's swing/spell visuals on the other screen (targets
+creature guids that both clients know); the HP bar of the other player in its target frame; disappearing at
+120 m and at map change; that relayed 0x009E resource/flags for another Player are harmless.
+**Open:** party bots are shown only to their master (bot moves/casts go to `bot.master` only); a hero who is
+dead when another player walks up is created alive; arena is one human per match (`arena.Match.s`; join
+refuses groups with other players): a second human team-mate needs Match to hold several sessions, transfer
+each into the instance, and ArenaBot show/moves/casts sent to every human in the match.
 **Items and economy (merged 2026-10-21, workstream 5; `economy.py`, `bank.py`, `gems.py`, `trade.py`,
 `group_loot.py`, `lotto.py`, `black_market.py`, tests `test_economy.py`; layouts and client addresses in
 each module's docstring):** no runes: every rune price is Hero Emblems (10946) from the bag, 1 per rune
@@ -521,7 +538,7 @@ main session installs builds there.
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Showing other players' models to each other (needed for groups to look right), achievements (they grant
+Other players seeing your party bots, arena with two human players (see "Players see each other"), achievements (they grant
 titles), a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and a real-device run of the
 Android build.

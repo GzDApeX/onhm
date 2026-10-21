@@ -13,8 +13,8 @@ the helper's address is given. S2C "server: sent" means the opcode appears in a 
 constant in `server/ocserver` (it may still be a fixed/canned payload); C2S "handled" means
 `WorldSession.handlers` has the opcode.
 
-Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
-(166 sent by the server); 524/524 entries have a documented payload.
+Coverage: 197 C→S send paths (174 handled by the server), 307 S→C handlers
+(193 sent by the server); 524/524 entries have a documented payload.
 
 
 ## Login, account, characters, purchases
@@ -33,11 +33,11 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `protocol/messages.py`, `session.py`, `PROTOCOL.md`
 
 #### 0x0006 C→S SendLogout
-`CGameSession::SendLogout(unsigned long long)` @0x10001c8d0 · server: handled (session.py)
+`CGameSession::SendLogout(unsigned long long)` @0x10001c8d0 · server: handled (visibility.py)
 - Payload: u64 account/character guid
 - Drives: Exit game / switch account (Game::ExitGameCallBack, PopupMenuOption).
 - Called from: DlgLimitedAccount::Update, Game::DoFrame, Game::ExitGameCallBack, PopupMenuOption::Update
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
 
 #### 0x0007 S→C LogoutResp
 `CGameSession::HandleLogoutResp` @0x10001fc6c · server: sent (session.py)
@@ -129,6 +129,7 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 `CGameSession::HandleRuneStoneCount` @0x10003da38 · server: **not sent**
 - Payload: u32 rune stone count
 - Drives: CStoreFacade::setRuneStoneCount (store balance). Note ROADMAP rule: the server reports Hero Emblems here.
+- See also: `economy.py`
 
 #### 0x0024 S→C RuneStoneConsumed
 `CGameSession::HandleRuneStoneConsumed` @0x10003dab0 · server: **not sent**
@@ -202,7 +203,7 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Payload: empty
 - Drives: Account gold for the transfer screen. Answer S2C 0x0034.
 - Called from: CGameSession::HandleLoginResp
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `economy.py`, `menu_replies.py`, `protocol/menus.py`
 
 #### 0x0034 S→C GetAccountGoldCountResp
 `CGameSession::HandleGetAccountGoldCountResp` @0x1000420e8 · server: sent (menu_replies.py)
@@ -228,17 +229,17 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `protocol/services.py`, `services.py`, `docs/GAMEPLAY.md`
 
 #### 0x0043 C→S HandleLoginResp
-`CGameSession::HandleLoginResp(INetPacket&)` @0x10001dbf8 · server: handled (session.py)
+`CGameSession::HandleLoginResp(INetPacket&)` @0x10001dbf8 · server: handled (visibility.py)
 - Payload: 0x0043 SelectCharacter (u64 guid) sent automatically after a successful login response.
 - Called from: (auto-select after S2C 0x0005)
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
 
 #### 0x0043 C→S SendSelectCharacter
-`CGameSession::SendSelectCharacter(unsigned long long)` @0x10001cac0 · server: handled (session.py)
+`CGameSession::SendSelectCharacter(unsigned long long)` @0x10001cac0 · server: handled (visibility.py)
 - Payload: u64 character guid
 - Drives: Character select "Enter"; also sent by HandleLoginResp to auto-select. Only while __canPlay.
 - Called from: DlgCreatePlayer::NetCheckCallback, ReconnectMgr::DoReConnect, ReconnectMgr::Update
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
 
 #### 0x0044 S→C CharacterLoginResp
 `CGameSession::HandleCharacterLoginResp` @0x10001e728 · server: sent (session.py)
@@ -247,11 +248,11 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `session.py`, `PROTOCOL.md`
 
 #### 0x0045 C→S SendLogoutCharacter
-`CGameSession::SendLogoutCharacter(unsigned long long)` @0x10001c9bc · server: handled (session.py)
+`CGameSession::SendLogoutCharacter(unsigned long long)` @0x10001c9bc · server: handled (visibility.py)
 - Payload: u64 character guid
 - Drives: Back to character select (also clears the arena ready state first).
 - Called from: ChangeOutward::ShowReloginMsg, PopupMenuOption::Update
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
 
 #### 0x0046 S→C CharacterLogoutResp
 `CGameSession::HandleCharacterLogoutResp` @0x10001fc18 · server: sent (session.py)
@@ -300,16 +301,16 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `protocol/messages.py`, `session.py`, `PROTOCOL.md`
 
 #### 0x004D S→C CharacterLoadMap
-`CGameSession::HandleCharacterLoadMap` @0x10001f734 · server: sent (instances.py, session.py)
+`CGameSession::HandleCharacterLoadMap` @0x10001f734 · server: sent (instances.py, session.py, visibility.py)
 - Payload: from the server code (`protocol/world.py`): 0x004D CharacterLoadMap [C shape]: u64 (client skips it; [U] guid), u16 map, f32 x,y,z. map_id must be a row of tables/map_info.tbl or the client's MapInfo lookup fails silently.
-- See also: `instances.py`, `protocol/world.py`, `session.py`, `PROTOCOL.md`, `docs/GAMEPLAY.md`
+- See also: `instances.py`, `protocol/world.py`, `session.py`, `visibility.py`, `PROTOCOL.md`, `docs/GAMEPLAY.md`
 
 #### 0x004E C→S SendLoadMapFinish
-`CGameSession::SendLoadMapFinish()` @0x10001d41c · server: handled (session.py)
+`CGameSession::SendLoadMapFinish()` @0x10001d41c · server: handled (visibility.py)
 - Payload: u16 map load id (Game+0x160, low 16 bits)
 - Drives: Sent when the map has loaded (GS_GamePlay::UpdateLoad, HandleCharacterLoadMap).
 - Called from: GS_GamePlay::UpdateLoad
-- See also: `instances.py`, `session.py`, `PROTOCOL.md`, `docs/GAMEPLAY.md`
+- See also: `instances.py`, `session.py`, `visibility.py`, `PROTOCOL.md`, `docs/GAMEPLAY.md`
 
 #### 0x004F S→C CharacterEnterMapResp
 `CGameSession::HandleCharacterEnterMapResp` @0x10001f21c · server: sent (session.py)
@@ -362,10 +363,11 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `protocol/services.py`, `services.py`, `docs/GAMEPLAY.md`
 
 #### 0x0058 C→S SendSubscribeVIP
-`CGameSession::SendSubscribeVIP(unsigned long long, int)` @0x100043fd0 · server: **not handled**
+`CGameSession::SendSubscribeVIP(unsigned long long, int)` @0x100043fd0 · server: handled (economy.py)
 - Payload: i32 VIP plan (param 2), u64 character guid
 - Drives: DlgVIPDesc purchase. Answer S2C 0x0AC9.
 - Called from: DlgVIPDesc::cbHandleVIPPurchase
+- See also: `economy.py`
 
 #### 0x005A S→C TopUpState
 `CGameSession::HandleTopUpState` @0x100044f5c · server: **not sent**
@@ -373,26 +375,30 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Top-up state: only re-enables a character-select button (+0x320 widget).
 
 #### 0x005B C→S SendRequestReceiveGiftBag
-`CGameSession::SendRequestReceiveGiftBag(unsigned long long)` @0x100045084 · server: **not handled**
+`CGameSession::SendRequestReceiveGiftBag(unsigned long long)` @0x100045084 · server: handled (economy.py)
 - Payload: u64 character guid
 - Drives: Gift bag claim on character select (DlgCreatePlayer::cbHandleReceiveGiftBag). Answer S2C 0x005C.
 - Called from: DlgCreatePlayer::cbHandleReceiveGiftBag
+- See also: `economy.py`
 
 #### 0x005C S→C ReceiveGiftBag
-`CGameSession::HandleReceiveGiftBag` @0x100045170 · server: **not sent**
+`CGameSession::HandleReceiveGiftBag` @0x100045170 · server: sent (economy.py)
 - Payload: empty
 - Drives: Gift bag received: message box 0x8ca on the store, re-enables the character-select button.
+- See also: `economy.py`
 
 #### 0x0070 C→S RequestAccountShop
-`CGameSession::RequestAccountShop(unsigned int, unsigned int, unsigned int)` @0x100031fb4 · server: **not handled**
+`CGameSession::RequestAccountShop(unsigned int, unsigned int, unsigned int)` @0x100031fb4 · server: handled (economy.py)
 - Payload: u32 1, i32 request seq (DAT_100fdb1c4, increments), u32 p1 (1 buy / 2 list), u32 p2 (shop id, 2 = chat stickers), u32 p3 (item index), str16 cached receipt/token string (DAT_100fdb1e0); 22 bytes + string.
 - Drives: Account shop (chat sticker shop). SendBuyChatSticker(n) = RequestAccountShop(1, 2, n); SendGetChatSticker() = RequestAccountShop(2, 2, 0). Answer S2C 0x0071.
 - Called from: BuyStickerSlot::onClicked, CGameSession::HandleCharacterListResp, CGameSession::SendBuyChatSticker, CGameSession::SendGetChatSticker, DlgCreatePlayer::CheckPlayerSelect, DlgCreatePlayer::UnlockLastCharacterQuestionCallback, DlgStoreDeathMsg::onClicked
+- See also: `economy.py`
 
 #### 0x0071 S→C AccountShop
-`CGameSession::HandleAccountShop` @0x100032338 · server: **not sent**
+`CGameSession::HandleAccountShop` @0x100032338 · server: sent (economy.py)
 - Payload: payload 0..0x800 bytes: i32 (1 = reply to our request), i32 request seq (must equal the last C2S 0x0070 seq), i32 p1 (1 buy / 2 list / 0 info), i32 shop id, u32 item/package id, u32 status (< 7; 6 = done), i32 (hero stones), i32 (7..10: unlock tier), i32 (count), str16 token (< 33 bytes, kept for the next C2S 0x0070), u32 n, n x u32 (n <= 256; must fill the rest exactly)
 - Drives: Account shop replies: chat sticker purchase (message 0x768 with the package name; HandleBuyChatSticker with a synthesized 0x0A61 packet), unlock-character cost (DlgStore::s_unlockCharacterCost 10/20/40 and s_heroStone), DlgCreatePlayer::UnLockLastCharacter.
+- See also: `economy.py`
 
 
 ## Objects, attributes, emotes
@@ -414,9 +420,9 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Object status flags.
 
 #### 0x0094 S→C ObjectCreate
-`CGameSession::HandleObjectCreate` @0x100024140 · server: sent (bots.py, crafting.py, gameplay.py, gathering.py, item_service.py, loot.py, mail.py, npcs.py, quests.py, services.py, session.py, travel.py)
+`CGameSession::HandleObjectCreate` @0x100024140 · server: sent (bank.py, bots.py, crafting.py, economy.py, gameplay.py, gathering.py, group_loot.py, item_service.py, loot.py, mail.py, npcs.py, quests.py, services.py, session.py, trade.py, travel.py, visibility.py)
 - Payload: from the server code (`protocol/staticobject.py`): 0x0094 ObjectCreate [C] CGameSession::HandleObjectCreate @0x100024140: u64 guid; a guid whose high word has bits 0x12 set goes to ObjectServer::SpawnStaticObject @0x10012fb24, which only accepts high word == 0x12 exactly (the creature check, bits 0x0a, comes after it). Body: LocatableObject::LoadFromCreatePacket @0x100122cc4 (Object::LoadFromCreatePacket @0x1001269d0 reads nothing): u32 map (+0x1c4), u64 [U] (+0x108, 0), f32 x, y, z, f32 direction x, y, z (orientation = pi - atan2(x, z)), u32 unit state (+0xb8; Hero::StartInteractive skips 3). StaticObject::LoadFromCreatePacket @0x100145c68, i
-- See also: `bots.py`, `crafting.py`, `gameplay.py`, `gathering.py`, `item_service.py`, `loot.py`, `mail.py`, `npcs.py`, `protocol/auction.py`, `protocol/staticobject.py`, `protocol/world.py`, `quests.py`, `services.py`, `session.py`, `travel.py`, `docs/GAMEPLAY.md`, `docs/ITEM_PACKET.md`
+- See also: `bank.py`, `bots.py`, `crafting.py`, `economy.py`, `gameplay.py`, `gathering.py`, `group_loot.py`, `item_service.py`, `loot.py`, `mail.py`, `npcs.py`, `protocol/auction.py`, `protocol/staticobject.py`, `protocol/world.py`, `quests.py`, `services.py`, `session.py`, `trade.py`, `travel.py`, `visibility.py`, `docs/GAMEPLAY.md`, `docs/ITEM_PACKET.md`
 
 #### 0x0096 S→C ObjectUpdatePosition
 `CGameSession::HandleObjectUpdatePosition` @0x100062668 · server: sent (bots.py, protocol/combat.py, pvp.py)
@@ -447,9 +453,9 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x009C S→C ObjectRemove
-`CGameSession::HandleObjectRemove` @0x100024400 · server: sent (bots.py, gameplay.py, gathering.py, item_service.py, loot.py, npcs.py, travel.py)
+`CGameSession::HandleObjectRemove` @0x100024400 · server: sent (bots.py, gameplay.py, gathering.py, gems.py, item_service.py, loot.py, npcs.py, trade.py, travel.py, visibility.py)
 - Payload: from the server code (`protocol/item.py`): 0x009c HandleObjectRemove @0x100024400: u64 guid; hi=4 removes an item.
-- See also: `auction.py`, `bots.py`, `crafting.py`, `gameplay.py`, `gathering.py`, `gathering.py`, `item_service.py`, `loot.py`, `mail.py`, `npcs.py`, `protocol/item.py`, `protocol/staticobject.py`, `quests.py`, `travel.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
+- See also: `auction.py`, `bots.py`, `crafting.py`, `economy.py`, `gameplay.py`, `gathering.py`, `gathering.py`, `gems.py`, `item_service.py`, `loot.py`, `mail.py`, `npcs.py`, `protocol/item.py`, `protocol/staticobject.py`, `quests.py`, `trade.py`, `travel.py`, `visibility.py`, `visibility.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
 
 #### 0x009D S→C ObjectDisappear
 `CGameSession::HandleObjectDisappear` @0x100024500 · server: **not sent**
@@ -457,9 +463,9 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Fade-out (vfunc +0x90) of a unit, or a static object that has a model; unlike 0x009C the object stays known [I].
 
 #### 0x009E S→C ObjectValueUpdate
-`CGameSession::HandleObjectValueUpdate` @0x100025fb0 · server: sent (bots.py, combat.py, creature_spells.py, gameplay.py, gm.py, guilds.py, pvp.py)
+`CGameSession::HandleObjectValueUpdate` @0x100025fb0 · server: sent (bots.py, combat.py, creature_spells.py, gameplay.py, gm.py, guilds.py, pvp.py, visibility.py)
 - Payload: from the server code (`protocol/world.py`): 0x009E ObjectValueUpdate [C]. HandleObjectValueUpdate @0x100025fb0: u64 guid (unit if (hi & 0xa)==0xa, item if hi==4), then Object::LoadUpdateValueFromPacket @0x1001269d4: CBitMask::Init @0x1003d5ae8 = u32 bit_count + ceil(bit_count/32) u32 words, then one u32 per set bit in ascending field index (Object::SetU32Value).
-- See also: `bots.py`, `combat.py`, `creature_spells.py`, `gameplay.py`, `gm.py`, `guilds.py`, `protocol/world.py`, `pvp.py`, `pvp.py`, `spellcast.py`, `docs/GAMEPLAY.md`
+- See also: `bots.py`, `combat.py`, `creature_spells.py`, `gameplay.py`, `gm.py`, `guilds.py`, `protocol/world.py`, `pvp.py`, `pvp.py`, `spellcast.py`, `visibility.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x009F S→C SOUpdateState
 `CGameSession::HandleSOUpdateState` @0x100024594 · server: sent (gathering.py)
@@ -547,13 +553,13 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 #### 0x0142 S→C ObjectCombat
 `CGameSession::HandleObjectCombat` @0x100024ab8 · server: sent (protocol/combat.py)
 - Payload: from the server code (`protocol/combat.py`): 0x0142 / 0x0143 u64 unit -> Unit::SetInCombat(true / false) @0x1001500ac (the creature plays its aggro sound); for the hero also DlgHUD::NotifyHeroCombatState.
-- See also: `protocol/combat.py`, `docs/GAMEPLAY.md`
+- See also: `protocol/combat.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x0143 S→C ObjectCombat
 `CGameSession::HandleObjectCombat` @0x100024ab8 · server: sent (protocol/combat.py)
 - Payload: u64 unit guid
 - Drives: Unit::SetInCombat(false); for the hero DlgHUD::NotifyHeroCombatState(false). (0x0142 is the same with true.) See protocol/combat.py.
-- See also: `protocol/combat.py`, `docs/GAMEPLAY.md`
+- See also: `protocol/combat.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x0144 S→C SwitchTarget
 `CGameSession::HandleSwitchTarget` @0x100020e28 · server: sent (services.py)
@@ -655,22 +661,22 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 ## Movement, transport
 
 #### 0x0223 S→C PlayerMovement
-`CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
+`CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py, visibility.py)
 - Payload: u64 unit guid, MoveInfo (MoveInfo::init; the same body as C2S movement, MoveInfo::write @0x1003d96d4). One handler (HandlePlayerMovement @0x100062a80) serves 0x0223..0x022C except 0x0225.
 - Drives: Other units' movement (start/stop/jump/fall/turn per opcode). Server: session.py relays player movement, bots.py moves bots.
-- See also: `session.py`, `docs/GAMEPLAY.md`
+- See also: `session.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x0224 C→S SendPlayerState
-`CGameSession::SendPlayerState(int, Hero*, bool)` @0x10003c608 · server: handled (session.py)
+`CGameSession::SendPlayerState(int, Hero*, bool)` @0x10003c608 · server: handled (visibility.py)
 - Payload: MoveInfo; opcode picked from the movement state: 0x0223, 0x0224 (default), 0x022A, 0x022B, 0x022C
 - Drives: Movement start/stop/jump/fall state changes (Hero::HandleMovementState and others).
 - Called from: DlgBuy::Show, DlgSell::Show, GS_GamePlay::BeginDelayedAuthorityRelocation, Hero::CastSpellAutoInteractive, Hero::HandleMovementState, Hero::OnStateChange, Hero::UpdateAutoAction, Hero::UpdateMoveheart, Hero::UpdatePosition, MCToolBar::Show, Unit::LandOnGround, Unit::StartJump
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0224 S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
 - Payload: as 0x0223 (u64 unit guid, MoveInfo)
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0225 S→C PlayerPosition
 `CGameSession::HandlePlayerPosition` @0x100062970 · server: **not sent**
@@ -678,15 +684,15 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Places a unit known to ObjectServer but not in ObjectMgr (vfunc +0x68 SetPosition).
 
 #### 0x0226 C→S Hero::SendLandingOnGround
-`Hero::SendLandingOnGround()` @0x1001107f0 · server: handled (session.py)
+`Hero::SendLandingOnGround()` @0x1001107f0 · server: handled (visibility.py)
 - Payload: MoveInfo with opcode 0x0226
 - Drives: Landing after a jump/fall.
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0226 S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
 - Payload: as 0x0223 (u64 unit guid, MoveInfo): landing
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0227 S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: **not sent**
@@ -697,31 +703,31 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Payload: as 0x0223 (u64 unit guid, MoveInfo)
 
 #### 0x0229 C→S SendStartTurn
-`CGameSession::SendStartTurn(Hero*)` @0x10003c4e8 · server: handled (session.py)
+`CGameSession::SendStartTurn(Hero*)` @0x10003c4e8 · server: handled (visibility.py)
 - Payload: MoveInfo (MoveInfo::write @0x1003d96d4) with opcode 0x0229
 - Called from: Hero::UpdateMoveheart
 - Note: Same MoveInfo body as every movement packet; parser in session.py on_player_state.
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0229 S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
 - Payload: as 0x0223 (u64 unit guid, MoveInfo): turn
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x022A S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
 - Payload: as 0x0223 (u64 unit guid, MoveInfo)
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x022B S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
 - Payload: as 0x0223 (u64 unit guid, MoveInfo)
-- See also: `session.py`
+- See also: `session.py`, `visibility.py`
 
 #### 0x022C S→C PlayerMovement
 `CGameSession::HandlePlayerMovement` @0x100062a80 · server: sent (session.py)
 - Payload: as 0x0223 (u64 unit guid, MoveInfo)
-- See also: `session.py`, `docs/GAMEPLAY.md`
+- See also: `session.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x022F C→S SentBusTeleport
 `CGameSession::SentBusTeleport(unsigned int, unsigned int)` @0x100062700 · server: handled (travel.py)
@@ -747,7 +753,7 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 `CGameSession::HandlePlayerChangeGuild` @0x1000261b8 · server: sent (guilds.py)
 - Payload: u64 player guid, str16 guild name
 - Drives: Guild name over a player's head (unit+0xe8 string, then a nameplate refresh); players only.
-- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
+- See also: `guilds.py`, `protocol/guild.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 
 ## Spells, talents, auras
@@ -788,14 +794,14 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `crafting.py`, `gathering.py`, `protocol/staticobject.py`, `session.py`, `spellcast.py`, `travel.py`, `docs/GAMEPLAY.md`
 
 #### 0x024A S→C SpellStart
-`CGameSession::HandleSpellStart` @0x10006a214 · server: sent (bots.py, crafting.py, creature_spells.py, gameplay.py, gathering.py, pvp.py, spellcast.py, travel.py)
+`CGameSession::HandleSpellStart` @0x10006a214 · server: sent (bots.py, crafting.py, creature_spells.py, gameplay.py, gathering.py, pvp.py, spellcast.py, travel.py, visibility.py)
 - Payload: from the server code (`protocol/spell.py`): 0x024a HandleSpellStart @0x10006a214: u64 caster, u32 spell id, u32 cast duration, u32 visual, SpellCastTarget.
-- See also: `bots.py`, `bots.py`, `crafting.py`, `crafting.py`, `creature_spells.py`, `gameplay.py`, `gathering.py`, `gathering.py`, `protocol/spell.py`, `pvp.py`, `spellcast.py`, `travel.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
+- See also: `bots.py`, `bots.py`, `crafting.py`, `crafting.py`, `creature_spells.py`, `gameplay.py`, `gathering.py`, `gathering.py`, `protocol/spell.py`, `pvp.py`, `spellcast.py`, `travel.py`, `visibility.py`, `visibility.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
 
 #### 0x024B S→C SpellGo
 `CGameSession::HandleSpellGo` @0x10006a67c · server: sent (bots.py, crafting.py, creature_spells.py, gameplay.py, gathering.py, pvp.py, spellcast.py, travel.py)
 - Payload: from the server code (`protocol/spell.py`): 0x024b HandleSpellGo @0x10006a67c: u64 caster, u32 spell, u32 visual, f32 missile speed, SpellCastTarget, u8 hit count + u64 hits, u8 miss count + u64 misses (explicit zero). By default a guid target supplies one hit; area spells pass every affected unit in `hits`. [C] The f32 reaches SpellEffectMgr::AddMissileEffect @0x1000fd01c -> MissileEffect ctor @0x1000f8a14 -> LocatableObject::SetSpeed; 0 left projectiles (Fireball) sitting in the caster's hand.
-- See also: `bots.py`, `bots.py`, `crafting.py`, `crafting.py`, `creature_spells.py`, `gameplay.py`, `gathering.py`, `gathering.py`, `protocol/spell.py`, `pvp.py`, `spellcast.py`, `travel.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
+- See also: `bots.py`, `bots.py`, `crafting.py`, `crafting.py`, `creature_spells.py`, `gameplay.py`, `gathering.py`, `gathering.py`, `protocol/spell.py`, `pvp.py`, `spellcast.py`, `travel.py`, `visibility.py`, `visibility.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
 
 #### 0x024D S→C SpellInterrupt
 `CGameSession::HandleSpellInterrupt` @0x10006a0d8 · server: **not sent**
@@ -929,7 +935,7 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Payload: u64 corpse/object guid, u8 open (1 open, 0 close)
 - Drives: Loot window open/close (DlgLoot::Show, PersonalLoot).
 - Called from: DlgLoot::Show, PersonalLoot::Interact, PersonalLoot::Receive
-- See also: `protocol/loot.py`, `docs/GAMEPLAY.md`
+- See also: `economy.py`, `protocol/loot.py`, `docs/GAMEPLAY.md`
 
 #### 0x0301 C→S SendPickupItem
 `CGameSession::SendPickupItem(unsigned long long, int)` @0x10004ab5c · server: handled (loot.py)
@@ -960,36 +966,42 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: StaticObject::RefreshLootState; when 0 and DlgLoot shows that object, the loot window closes (DlgLoot::CancelLoot).
 
 #### 0x0306 S→C LeaderAllotList
-`CGameSession::HandleLeaderAllotList` @0x10004db54 · server: **not sent**
+`CGameSession::HandleLeaderAllotList` @0x10004db54 · server: sent (group_loot.py)
 - Payload: u64 corpse guid, i32 loot slot, u8 n, n x { u64 player guid, str16 name }
 - Drives: Master-loot assignment list (DlgLootAssign) for the item in that slot; shown only when DlgLoot shows that corpse and the hero is the master looter.
+- See also: `group_loot.py`
 
 #### 0x0307 C→S SendAllotItemToPlayer
-`CGameSession::SendAllotItemToPlayer(unsigned long long, unsigned long long, int)` @0x10004ac4c · server: **not handled**
+`CGameSession::SendAllotItemToPlayer(unsigned long long, unsigned long long, int)` @0x10004ac4c · server: handled (group_loot.py)
 - Payload: u64 corpse guid, i32 loot slot, u64 receiver guid
 - Drives: Master loot assignment (DlgLootAssign). Server answers S2C 0x0306 list / 0x0308 error.
 - Called from: DlgLootAssign::onClicked
+- See also: `group_loot.py`
 
 #### 0x0308 S→C AllotItemError
-`CGameSession::HandleAllotItemError` @0x10004ea04 · server: **not sent**
+`CGameSession::HandleAllotItemError` @0x10004ea04 · server: sent (group_loot.py)
 - Payload: str16 player name
 - Drives: Error 0x207d with the name (cannot assign the item to that player).
+- See also: `group_loot.py`
 
 #### 0x0309 S→C LootRollStart
-`CGameSession::HandleLootRollStart` @0x10004ddec · server: **not sent**
+`CGameSession::HandleLootRollStart` @0x10004ddec · server: sent (group_loot.py)
 - Payload: u64 corpse guid, u32 (skipped), u64 (skipped item guid), item body (Item::LoadFromCreatePacket; see docs/ITEM_PACKET.md)
 - Drives: Group loot roll window (DlgLootDice::SetItem); answer C2S 0x030A.
+- See also: `group_loot.py`
 
 #### 0x030A C→S SendRollRequest
-`CGameSession::SendRollRequest(unsigned long long, int, bool)` @0x10004ad9c · server: **not handled**
+`CGameSession::SendRollRequest(unsigned long long, int, bool)` @0x10004ad9c · server: handled (group_loot.py)
 - Payload: u64 corpse guid, i32 loot slot, u8 need (1 roll, 0 pass)
 - Drives: Group loot roll dice (DlgLootDice). Rolls start with S2C 0x0309, end with 0x030B.
 - Called from: DlgLootDice::GiveupItems, DlgLootDice::onClicked
+- See also: `group_loot.py`
 
 #### 0x030B S→C RollOver
-`CGameSession::HandleRollOver` @0x10004e040 · server: **not sent**
+`CGameSession::HandleRollOver` @0x10004e040 · server: sent (group_loot.py)
 - Payload: u64 corpse guid, i32 loot slot
 - Drives: Roll over: DlgLoot::SetItemStatus(slot, 0).
+- See also: `group_loot.py`
 
 #### 0x030C S→C LootMsg
 `CGameSession::HandleLootMsg` @0x10005d040 · server: **not sent**
@@ -998,20 +1010,23 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Note: Read HandleLootMsg per kind before sending it.
 
 #### 0x030D C→S SendItemStorageOpenBank
-`CGameSession::SendItemStorageOpenBank(unsigned long long)` @0x10004c8f0 · server: **not handled**
+`CGameSession::SendItemStorageOpenBank(unsigned long long)` @0x10004c8f0 · server: handled (bank.py)
 - Payload: u64 banker guid
 - Drives: Talk to a banker (Hero::StartInteractive). Answer S2C 0x030E (contents) and 0x030F (open/close).
 - Called from: Hero::StartInteractive
+- See also: `bank.py`
 
 #### 0x030E S→C ItemStorageBank
-`CGameSession::HandleItemStorageBank` @0x10004fca8 · server: **not sent**
+`CGameSession::HandleItemStorageBank` @0x10004fca8 · server: sent (bank.py)
 - Payload: ItemStorage::LoadFromBankPacket @0x1001216fc: u32 (storage+0xf00: bank size [I]), u32 (+0xf04 [U]), i32 n, n x { u64 item guid, item body (CreateItemByPacket: the 0x0094 item body without its guid) }; items go into their slot (< 0x1d1) if it is empty
 - Drives: Bank contents (after C2S 0x030D), then the bag UI refresh.
+- See also: `bank.py`
 
 #### 0x030F S→C ItemStorageBankOpenClose
-`CGameSession::HandleItemStorageBankOpenClose` @0x10004fc5c · server: **not sent**
+`CGameSession::HandleItemStorageBankOpenClose` @0x10004fc5c · server: sent (bank.py)
 - Payload: u8 open
 - Drives: Show/hide the bank window (DlgStorageBox vfunc +0x88).
+- See also: `bank.py`
 
 #### 0x0310 C→S SendItemStorageUpgrade
 `CGameSession::SendItemStorageUpgrade(StorageType, unsigned int, unsigned int)` @0x10004afd8 · server: handled (storage.py)
@@ -1032,32 +1047,34 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: ItemStorage::SwapItem then the hero's inventory refresh (server-driven move).
 
 #### 0x0313 C→S SendSwapItem
-`CGameSession::SendSwapItem(int, int)` @0x10004aeec · server: handled (session.py)
+`CGameSession::SendSwapItem(int, int)` @0x10004aeec · server: handled (bank.py)
 - Payload: i32 from slot, i32 to slot
 - Drives: Drag items in bags, bank, sell and auction pages.
 - Called from: CPageAuction::onButtonReleasedOutside, CPageAuction::onReleased, DlgItem::onReleased, DlgSell::ExchangeItems, DlgStorageBox::ExchangeItems
-- See also: `protocol/item.py`, `session.py`
+- See also: `bank.py`, `protocol/item.py`, `session.py`
 
 #### 0x0314 S→C ItemSwapSlot
-`CGameSession::HandleItemSwapSlot` @0x10004e1c4 · server: sent (session.py, storage.py)
+`CGameSession::HandleItemSwapSlot` @0x10004e1c4 · server: sent (bank.py, session.py, storage.py)
 - Payload: from the server code (`protocol/item.py`): 0x0314 HandleItemSwapSlot @0x10004e1c4 [C]: u64 guid at slot A, u32 slot A, u64 guid currently at slot B (0 if empty), u32 slot B. The client checks both guids against its own storage before ItemStorage::SwapItem.
-- See also: `protocol/item.py`, `session.py`, `storage.py`
+- See also: `bank.py`, `protocol/item.py`, `session.py`, `storage.py`
 
 #### 0x0315 S→C EquipAppearance
-`CGameSession::HandleEquipAppearance` @0x10004e358 · server: sent (gm.py, session.py)
+`CGameSession::HandleEquipAppearance` @0x10004e358 · server: sent (gm.py, group_loot.py, session.py, visibility.py)
 - Payload: from the server code (`protocol/item.py`): 0x0315 HandleEquipAppearance @0x10004e358 [C]: u64 player guid, equip block (23 u32), then for the hero a CharacterAttribute stats block (72 u32, hero_stats.pack_attributes).
-- See also: `gm.py`, `protocol/item.py`, `protocol/world.py`, `session.py`
+- See also: `gm.py`, `group_loot.py`, `protocol/item.py`, `protocol/world.py`, `session.py`, `visibility.py`
 
 #### 0x0316 C→S SendQueryItemProto
-`CGameSession::SendQueryItemProto(unsigned int, unsigned int, unsigned int)` @0x10004b124 · server: **not handled**
+`CGameSession::SendQueryItemProto(unsigned int, unsigned int, unsigned int)` @0x10004b124 · server: handled (bank.py)
 - Payload: u32, u32, u32 (item entry and two [U] keys)
 - Drives: Item tooltip for an item not in the local tables (DlgGoodsDesc::SetItem, DlgItemInfo). Answer S2C 0x0317.
 - Called from: DlgGoodsDesc::SetItem, DlgItemInfo::SetItemInfoAndShow
+- See also: `bank.py`
 
 #### 0x0317 S→C QueryItemProtoRespon
-`CGameSession::HandleQueryItemProtoRespon` @0x10004e474 · server: **not sent**
+`CGameSession::HandleQueryItemProtoRespon` @0x10004e474 · server: sent (bank.py)
 - Payload: u32 request kind (0x2b = DlgGoodsDesc tooltip, 0x1c = DlgItemInfo), u64 item guid (used for kind 0x1c)
 - Drives: Item tooltip after C2S 0x0316: reloads the shown item's proto (and its spells), then ShowItemInfo.
+- See also: `bank.py`
 
 #### 0x0318 C→S SendDestoryItem
 `CGameSession::SendDestoryItem(unsigned long long, int, unsigned int)` @0x10004b418 · server: handled (session.py)
@@ -1086,9 +1103,9 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `crafting.py`, `game_data.py`, `guilds.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x031C S→C ItemUpdateCount
-`CGameSession::HandleItemUpdateCount` @0x10004e860 · server: sent (item_service.py)
+`CGameSession::HandleItemUpdateCount` @0x10004e860 · server: sent (bank.py, economy.py, gems.py, item_service.py)
 - Payload: from the server code (`protocol/item.py`): 0x031c HandleItemUpdateCount @0x10004e860: u32 slot, u64 guid, u32 remaining.
-- See also: `auction.py`, `crafting.py`, `item_service.py`, `mail.py`, `protocol/item.py`, `quests.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
+- See also: `auction.py`, `bank.py`, `crafting.py`, `economy.py`, `gems.py`, `item_service.py`, `mail.py`, `protocol/item.py`, `quests.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
 
 #### 0x031D S→C ItemUpdateBind
 `CGameSession::HandleItemUpdateBind` @0x10004e918 · server: **not sent**
@@ -1116,10 +1133,11 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: "Learn %s first" style error listing the required spells/levels (strings 0x6b4 / 0x208e, 0x289 / 0x65c).
 
 #### 0x0322 C→S SendSplitItem
-`CGameSession::SendSplitItem(int, unsigned long long, unsigned int, int)` @0x10004c9dc · server: **not handled**
+`CGameSession::SendSplitItem(int, unsigned long long, unsigned int, int)` @0x10004c9dc · server: handled (bank.py)
 - Payload: i32 bag slot, u64 item guid, u32 count, i32 destination slot
 - Drives: Split stack (bags, bank, sell, auction pages).
 - Called from: CPageAuction::DoSplit, DlgItem::DoSplit, DlgSell::DoSplit, DlgStorageBox::DoSplit
+- See also: `bank.py`
 
 #### 0x0323 S→C ItemRemoveCooldown
 `CGameSession::HandleItemRemoveCooldown` @0x10005013c · server: **not sent**
@@ -1127,30 +1145,30 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: CCoolDownMgr::RemoveItemCoolDown.
 
 #### 0x0324 C→S RefreshNickShopQuote
-`CGameSession::RefreshNickShopQuote()` @0x10004bd08 · server: handled (npcs.py)
+`CGameSession::RefreshNickShopQuote()` @0x10004bd08 · server: handled (economy.py)
 - Payload: u64 Nick's guid, u32 0x4e4b5031, u32 3 (opcode 0x0324)
 - Drives: Refresh Nick's shop quote; falls back to SendHelloNick when no Nick guid is known.
 - Called from: CGameSession::HandleBuyRespon, CGameSession::SendBuyItem, DlgGoodsDesc::onClicked
-- See also: `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
+- See also: `economy.py`, `npcs.py`, `protocol/npc.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x0324 C→S SendHelloProfiteer
-`CGameSession::SendHelloProfiteer(unsigned long long)` @0x10004b990 · server: handled (npcs.py)
+`CGameSession::SendHelloProfiteer(unsigned long long)` @0x10004b990 · server: handled (economy.py)
 - Payload: u64 vendor guid; when the vendor is Nick (entry 0xa34) also u32 0x4e4b5031 ("1PKN"), u32 3
 - Drives: Talk to a vendor (Hero::StartInteractive). Answer S2C 0x0329.
 - Called from: DlgTopBar::_DoInteractive, Hero::StartInteractive
-- See also: `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
+- See also: `economy.py`, `npcs.py`, `protocol/npc.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x0325 C→S SendBuyItem
-`CGameSession::SendBuyItem(unsigned long long, unsigned int, unsigned int, unsigned int, unsigned int, Item const*)` @0x10004bf30 · server: handled (npcs.py)
+`CGameSession::SendBuyItem(unsigned long long, unsigned int, unsigned int, unsigned int, unsigned int, Item const*)` @0x10004bf30 · server: handled (economy.py)
 - Payload: u64 vendor guid, u32 tab, u32 item slot, u32 item entry, u32 count (24 bytes; protocol/npc.py); for Nick also u32 0x4e4b5031, u32 3 and the quote's three u32 (48 bytes)
 - Drives: DlgGoodsDesc buy. Server: npcs.py.
 - Called from: DlgGoodsDesc::onClicked
-- See also: `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
+- See also: `economy.py`, `npcs.py`, `protocol/npc.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x0326 S→C BuyRespon
-`CGameSession::HandleBuyRespon` @0x10004f38c · server: sent (npcs.py)
+`CGameSession::HandleBuyRespon` @0x10004f38c · server: sent (economy.py, npcs.py)
 - Payload: from the server code (`protocol/npc.py`): 0x0326 HandleBuyRespon: u32 result [C], u8 flag [C] (only picks the 0x601a message).
-- See also: `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
+- See also: `economy.py`, `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
 
 #### 0x0327 C→S SendSellItem
 `CGameSession::SendSellItem(unsigned long long, int, unsigned long long)` @0x10004c6b4 · server: handled (npcs.py)
@@ -1165,9 +1183,9 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
 
 #### 0x0329 S→C ShowMerchandises
-`CGameSession::HandleShowMerchandises` @0x10004eb6c · server: sent (npcs.py)
+`CGameSession::HandleShowMerchandises` @0x10004eb6c · server: sent (economy.py, npcs.py)
 - Payload: from the server code (`protocol/npc.py`): 0x0329 HandleShowMerchandises @0x10004eb6c (outside the nick shop): u32 tab count 1..4 [C]; per tab: u32 [U] stored at DlgBuy+0x430[tab] (0 here), u32 item count [C], u32 currency type [C] (IGM::UpdateGoodsTab @0x1003632c0 -> SetCurrencyType), then the items; the packet must end after the last tab [C]. tabs: list of lists of (entry, raw) items; slots are the item's index within its tab.
-- See also: `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
+- See also: `economy.py`, `npcs.py`, `protocol/npc.py`, `docs/GAMEPLAY.md`
 
 #### 0x032A C→S SendItemStorageSortItems
 `CGameSession::SendItemStorageSortItems(bool)` @0x10004c804 · server: handled (storage.py)
@@ -1183,24 +1201,28 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `storage.py`
 
 #### 0x032C C→S SendNickBuyItem
-`CGameSession::SendNickBuyItem(unsigned int, unsigned int, unsigned int, unsigned int)` @0x10004cb84 · server: **not handled**
+`CGameSession::SendNickBuyItem(unsigned int, unsigned int, unsigned int, unsigned int)` @0x10004cb84 · server: handled (economy.py)
 - Payload: u32 x4 (entry, quote id, count, price [I])
 - Drives: [U] no caller found (vtable). Answer S2C 0x032D.
+- See also: `economy.py`
 
 #### 0x032D S→C NickBuyRespon
-`CGameSession::HandleNickBuyRespon` @0x10004fb58 · server: **not sent**
+`CGameSession::HandleNickBuyRespon` @0x10004fb58 · server: sent (economy.py)
 - Payload: u32 or u32 + u32 (only skipped; no effect)
 - Drives: Nick buy response: nothing visible [C].
+- See also: `economy.py`
 
 #### 0x032E C→S SendNickBuyConfirmation
-`CGameSession::SendNickBuyConfirmation(unsigned int, unsigned int, unsigned int, unsigned int)` @0x10004cd28 · server: **not handled**
+`CGameSession::SendNickBuyConfirmation(unsigned int, unsigned int, unsigned int, unsigned int)` @0x10004cd28 · server: handled (economy.py)
 - Payload: u32 x4 (same as SendNickBuyItem [I])
 - Drives: [U] no caller found. Answer S2C 0x032F.
+- See also: `economy.py`
 
 #### 0x032F S→C NickBuyConfirmRespon
-`CGameSession::HandleNickBuyConfirmRespon` @0x10004fb88 · server: **not sent**
+`CGameSession::HandleNickBuyConfirmRespon` @0x10004fb88 · server: sent (economy.py)
 - Payload: u32, u8 (only skipped; no effect)
 - Drives: Nick buy confirm response: nothing visible [C].
+- See also: `economy.py`
 
 
 ## Team (party)
@@ -1515,7 +1537,7 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 #### 0x0502 S→C PlayerRevive
 `CGameSession::HandlePlayerRevive` @0x10002050c · server: sent (bots.py, protocol/combat.py)
 - Payload: from the server code (`protocol/combat.py`): 0x0502 HandlePlayerRevive @0x10002050c: u64 guid, f32 x, y, z, f32 direction x, y, z, u32 field 7 (HP), u32 field 8 (max HP), u32 field 10, u32 field 11 (resource / max) -> SetU32Value x4, SetDirection, SetPosition, OnRevive (Hero::OnRevive @0x10010bb30 resets the camera and closes DlgRevival). Opcode slots [C]: InitPacketHandlerTable @0x1000229d8 stores the handlers at this+0x6a8 + 16*opcode (0x96 @0x100022b54, 0x502 @0x10002338c, 0x507 @0x10002337c).
-- See also: `bots.py`, `combat.py`, `protocol/combat.py`, `docs/GAMEPLAY.md`
+- See also: `bots.py`, `combat.py`, `protocol/combat.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x0503 S→C UnitStandState
 `CGameSession::HandleUnitStandState` @0x10005ea80 · server: sent (services.py)
@@ -1546,7 +1568,7 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 #### 0x0507 S→C UnitDead
 `CGameSession::HandleUnitDead` @0x10005e608 · server: sent (protocol/combat.py)
 - Payload: from the server code (`protocol/combat.py`): 0x0507 HandleUnitDead @0x10005e608: u64 guid, f32 x, y, z (placed on the ground), then vtable +0x218 OnDead (Hero::OnDead @0x10010b6b4 -> Unit::ApplyAuthoritativeDeadState). An optional tail (u64 killer, u32, u8, u8) is only read when bytes remain; it only feeds arena messages, so it is omitted. Hero::UpdateReborn @0x10010b7ac then opens DlgRevival (status 1) 2 s into the "die" animation; its release button sends SendReleaseSoul (C2S 0x0501, empty, @0x1000623a4).
-- See also: `bots.py`, `loot.py`, `protocol/combat.py`, `docs/GAMEPLAY.md`
+- See also: `bots.py`, `loot.py`, `protocol/combat.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x0508 C→S SendCheckTargetEquip
 `CGameSession::SendCheckTargetEquip(unsigned long long)` @0x10005b9b0 · server: handled (services.py)
@@ -1745,51 +1767,59 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 ## Trade, dungeons, summons
 
 #### 0x0685 S→C PlayerTradeStatus
-`CGameSession::HandlePlayerTradeStatus` @0x100071c3c · server: **not sent**
+`CGameSession::HandlePlayerTradeStatus` @0x100071c3c · server: sent (trade.py)
 - Payload: u64 player guid, i32 status, then for status 4: u8 locked
 - Drives: DlgTrade state. 1 = trade request from that player (DlgTrade::TradeRequest; ignored players are refused with C2S 0x0687/3). 2 = trade opened with that player (resets both offers, shows DlgTrade). 3 = refused (error 0x40f). 4 = the other side locked (u8 1) / unlocked (u8 0; also clears our lock); DlgTrade::UpdateItem. 5 = cancelled (closes, error 0x410). 6 = u32 (skipped), closed (error 0x411, trade done [I]). 7 = closed with error 0x412.
+- See also: `trade.py`
 
 #### 0x0686 S→C PlayerTradeUpdate
-`CGameSession::HandlePlayerTradeUpdate` @0x100071f90 · server: **not sent**
+`CGameSession::HandlePlayerTradeUpdate` @0x100071f90 · server: sent (trade.py)
 - Payload: u64 gold [I] (+0x8998), u32 (+0x89a0), i32 n, n x { u32 trade slot (0..5), u64 (skipped item guid), item body (Item vfunc +0x18 = LoadFromCreatePacket) }
 - Drives: The other player's offer in DlgTrade (DlgTrade::UpdateItem); clears their lock flag.
+- See also: `trade.py`
 
 #### 0x0687 C→S SendPlayerTradeAccept
-`CGameSession::SendPlayerTradeAccept(unsigned long long)` @0x1000713f8 · server: **not handled**
+`CGameSession::SendPlayerTradeAccept(unsigned long long)` @0x1000713f8 · server: handled (trade.py)
 - Payload: u64 player guid, u32 2
 - Drives: Trade request box (accept).
 - Called from: DlgTrade::MsgBoxCallback
+- See also: `trade.py`
 
 #### 0x0687 C→S SendPlayerTradeCancel
-`CGameSession::SendPlayerTradeCancel(unsigned long long)` @0x100071734 · server: **not handled**
+`CGameSession::SendPlayerTradeCancel(unsigned long long)` @0x100071734 · server: handled (trade.py)
 - Payload: u64 player guid, u32 5
 - Drives: DlgTrade close/cancel.
 - Called from: DlgTrade::CancelTrade, DlgTrade::MessageInputCallback, DlgTrade::ProcessBackKey, DlgTrade::onClicked
+- See also: `trade.py`
 
 #### 0x0687 C→S SendPlayerTradeConfirm
-`CGameSession::SendPlayerTradeConfirm(unsigned long long, bool)` @0x1000715e0 · server: **not handled**
+`CGameSession::SendPlayerTradeConfirm(unsigned long long, bool)` @0x1000715e0 · server: handled (trade.py)
 - Payload: u64 player guid, u32 4, u8 confirmed (lock / unlock)
 - Drives: DlgTrade confirm button.
 - Called from: DlgTrade::onClicked
+- See also: `trade.py`
 
 #### 0x0687 C→S SendPlayerTradeRefuse
-`CGameSession::SendPlayerTradeRefuse(unsigned long long)` @0x1000714ec · server: **not handled**
+`CGameSession::SendPlayerTradeRefuse(unsigned long long)` @0x1000714ec · server: handled (trade.py)
 - Payload: u64 player guid, u32 3
 - Drives: Trade request box (refuse), also automatic from HandlePlayerTradeStatus.
 - Called from: CGameSession::HandlePlayerTradeStatus, DlgTrade::MsgBoxCallback, DlgTrade::TradeRequest
+- See also: `trade.py`
 
 #### 0x0687 C→S SendPlayerTradeRequest
-`CGameSession::SendPlayerTradeRequest(unsigned long long)` @0x100071304 · server: **not handled**
+`CGameSession::SendPlayerTradeRequest(unsigned long long)` @0x100071304 · server: handled (trade.py)
 - Payload: u64 player guid, u32 1
 - Drives: Trade from the target portrait (DlgTopBar). Server relays S2C 0x0685.
 - Called from: DlgTopBar::_DoInteractive
+- See also: `trade.py`
 
 #### 0x0688 C→S SendPlayerTradeUpdate
-`CGameSession::SendPlayerTradeUpdate()` @0x100071828 · server: **not handled**
+`CGameSession::SendPlayerTradeUpdate()` @0x100071828 · server: handled (trade.py)
 - Payload: trade offer written by FUN_100071940 from hero+0x8920 (gold and item slots); clears both "locked" flags first
 - Drives: DlgTrade item/gold changes. Server relays S2C 0x0686.
 - Called from: DlgGoodsDesc::onClicked, DlgTrade::MessageInputCallback, DlgTrade::SetItem
 - Note: [U] field order inside FUN_100071940 not yet read.
+- See also: `trade.py`
 
 #### 0x0689 C→S SendResetInstance
 `CGameSession::SendResetInstance()` @0x10005b6f8 · server: handled (instances.py)
@@ -2313,56 +2343,63 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x088D C→S SendGetLottoList
-`CGameSession::SendGetLottoList()` @0x10003a7d0 · server: handled (menu_replies.py), canned reply
+`CGameSession::SendGetLottoList()` @0x10003a7d0 · server: handled (lotto.py)
 - Payload: empty
 - Drives: Lotto store page (CStoreLotto). Answer S2C 0x088E.
 - Called from: CStoreLotto::QuestionRegainLottoList, CStoreLotto::Refresh, CStoreLotto::onClicked, IGM::Render, QuestionOpenLottoBox
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `lotto.py`, `menu_replies.py`, `protocol/menus.py`
 
 #### 0x088E S→C GetLottoList
-`CGameSession::HandleGetLottoList` @0x100028f70 · server: sent (menu_replies.py)
+`CGameSession::HandleGetLottoList` @0x100028f70 · server: sent (lotto.py, menu_replies.py)
 - Payload: CStoreLotto::UpdateLottoList @0x1002d5138: u8 free-chance flag, i32 n (clamped 0..3), n x { u8 box kind, i32 price (0 = free), i32 (stored at +0x18 later), i32 (+0xc) }
 - Drives: Lotto boxes on the store page; a free box (price 0) on a level 70+ hero raises the lotto hint (TeachMgr 0x27). Cancels the store UIWait. Server today: count 0 (protocol/menus.py).
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `lotto.py`, `menu_replies.py`, `protocol/menus.py`
 
 #### 0x088F C→S SendOpenLottoBox
-`CGameSession::SendOpenLottoBox(unsigned int, unsigned int, unsigned int)` @0x10003a8b8 · server: **not handled**
+`CGameSession::SendOpenLottoBox(unsigned int, unsigned int, unsigned int)` @0x10003a8b8 · server: handled (lotto.py)
 - Payload: u32, u32, u32 (box id, slot, cost type [I])
 - Drives: Open a lotto box (CStoreLotto). Answer S2C 0x0890.
 - Called from: CStoreLotto::onClicked, QuestionOpenLottoBox
+- See also: `lotto.py`
 
 #### 0x0890 S→C OpenLottoBox
-`CGameSession::HandleOpenLottoBox` @0x10002901c · server: **not sent**
+`CGameSession::HandleOpenLottoBox` @0x10002901c · server: sent (lotto.py)
 - Payload: CStoreLotto::HandleOpenLottoBox @0x1002d57bc: i32 result, u32 prize item entry, u32 (+0x58c), u8 auto-accept. Results: 0x6000 ok (prize box "you got %s" 0x630 with the item tooltip; unknown entry -> 0x631; when the flag is 0 the client asks to keep it: QuestionAcceptLottoItem 0x632, answered with C2S 0x0891), 0x6004 list changed (0x63e, re-request), 0x6010 not enough currency (opens the store, 0x8cf), 0x6023 -> 0x20bf, 0x9001 -> 0x122, else 0x62f with the code
 - Drives: Lotto opening animation (SetEffectState) and result boxes.
+- See also: `lotto.py`
 
 #### 0x0891 C→S SendAcceptLottoItem
-`CGameSession::SendAcceptLottoItem(unsigned int, bool)` @0x10003aa10 · server: **not handled**
+`CGameSession::SendAcceptLottoItem(unsigned int, bool)` @0x10003aa10 · server: handled (lotto.py)
 - Payload: u8 accept (param 2), u32 (param 1: prize id [I]); 5 bytes
 - Drives: Keep/decline the prize. Answer S2C 0x0892.
 - Called from: CStoreLotto::TipForMessageBox, QuestionAcceptLottoItem, QuestionOpenLottoBox
+- See also: `lotto.py`
 
 #### 0x0892 S→C AcceptLottoItem
-`CGameSession::HandleAcceptLottoItem` @0x1000290c8 · server: **not sent**
+`CGameSession::HandleAcceptLottoItem` @0x1000290c8 · server: sent (lotto.py)
 - Payload: CStoreLotto::HandleAcceptLottoItem @0x1002d6740: i32 result, u32 item entry. 0x6000 -> 0x63a, 0x6004/0x601e -> 0x63b, 0x601d -> 0x63c (with the item name)
 - Drives: Prize accepted / declined message; re-enables the store close button.
+- See also: `lotto.py`
 
 #### 0x0893 C→S SendGetAllLottoItemList
-`CGameSession::SendGetAllLottoItemList()` @0x10003ab10 · server: **not handled**
+`CGameSession::SendGetAllLottoItemList()` @0x10003ab10 · server: handled (lotto.py)
 - Payload: empty
 - Drives: Prize list page. Answer S2C 0x0894.
 - Called from: CStoreLotto::Refresh
+- See also: `lotto.py`
 
 #### 0x0894 S→C GetAllLottoItemList
-`CGameSession::HandleGetAllLottoItemList` @0x100029174 · server: **not sent**
+`CGameSession::HandleGetAllLottoItemList` @0x100029174 · server: sent (lotto.py)
 - Payload: CStoreLotto::UpdateAllLottoItemList @0x1002d537c: i32 n (up to 3 boxes), n x { i32 m, m x u32 item entry } (the last three entries of each box are kept as its highlight)
 - Drives: Prize list per lotto box.
+- See also: `lotto.py`
 
 #### 0x0895 C→S SendClickedLottoHL
-`CGameSession::SendClickedLottoHL()` @0x10003abf8 · server: **not handled**
+`CGameSession::SendClickedLottoHL()` @0x10003abf8 · server: handled (lotto.py)
 - Payload: empty
 - Drives: Lotto highlight seen (map/world map/toolbar badge). [U] no answer.
 - Called from: DlgAreaMap::onClicked, DlgWorldMap::onClicked, MCToolBar::onClicked
+- See also: `lotto.py`
 
 #### 0x0896 S→C Achievement
 `CGameSession::HandleAchievement` @0x100028b0c · server: **not sent**
@@ -2600,10 +2637,11 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Empty error line (function limited).
 
 #### 0x0A57 C→S SendHelloNick
-`CGameSession::SendHelloNick()` @0x10004bba8 · server: **not handled**
+`CGameSession::SendHelloNick()` @0x10004bba8 · server: handled (economy.py)
 - Payload: u64 constant DAT_100d09700 (C2S 0x0A57)
 - Drives: Nick's shop from the menu (MCToolBar, DlgBlackMarket, gem windows). [U] meaning of the constant.
 - Called from: CGameSession::RefreshNickShopQuote, DlgBlackMarket::onClicked, DlgGemEmbed::onClicked, DlgGemEmbedMsg::onClicked, DlgTeamSetting::ResetExhauCallback, MCToolBar::onClicked
+- See also: `economy.py`
 
 #### 0x0A58 S→C LottoPrizeMessage
 `CGameSession::HandleLottoPrizeMessage` @0x100029470 · server: **not sent**
@@ -2701,100 +2739,117 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Error line 0x771 (item sent notice) in magenta.
 
 #### 0x0A79 C→S SendUnlockItemSock
-`CGameSession::SendUnlockItemSock(unsigned int, unsigned int)` @0x1000433c0 · server: **not handled**
+`CGameSession::SendUnlockItemSock(unsigned int, unsigned int)` @0x1000433c0 · server: handled (gems.py)
 - Payload: u32 item (guid low / slot [I]), u32 socket index
 - Drives: CGemEmbed unlock socket. Answer S2C 0x0A7D.
 - Called from: CGemEmbed::_SendUnlockSlot
+- See also: `gems.py`
 
 #### 0x0A7A C→S SendEmbedItemGem
-`CGameSession::SendEmbedItemGem(unsigned int, unsigned int, unsigned int)` @0x1000435a8 · server: **not handled**
+`CGameSession::SendEmbedItemGem(unsigned int, unsigned int, unsigned int)` @0x1000435a8 · server: handled (gems.py)
 - Payload: u32 item, u32 socket index, u32 gem item
 - Drives: CGemEmbed embed. Answer S2C 0x0A7E.
 - Called from: CGemEmbed::_SendEmbed
+- See also: `gems.py`
 
 #### 0x0A7B C→S SendRemoveItemGem
-`CGameSession::SendRemoveItemGem(unsigned int, unsigned int)` @0x1000434b4 · server: **not handled**
+`CGameSession::SendRemoveItemGem(unsigned int, unsigned int)` @0x1000434b4 · server: handled (gems.py)
 - Payload: u32 item, u32 socket index
 - Drives: CGemEmbed remove gem. Answer S2C 0x0A7F.
 - Called from: CGemEmbed::_SendRemoveGem
+- See also: `gems.py`
 
 #### 0x0A7C C→S SendGemCombine
-`CGameSession::SendGemCombine(unsigned int, unsigned int)` @0x100043700 · server: **not handled**
+`CGameSession::SendGemCombine(unsigned int, unsigned int)` @0x100043700 · server: handled (gems.py)
 - Payload: u32 gem entry, u32 count
 - Drives: CGemCombined combine gems. Answer S2C 0x0A80.
 - Called from: CGemCombined::Update
+- See also: `gems.py`
 
 #### 0x0A7D S→C UnlockItemSock
-`CGameSession::HandleUnlockItemSock` @0x10002a5c8 · server: **not sent**
+`CGameSession::HandleUnlockItemSock` @0x10002a5c8 · server: sent (gems.py)
 - Payload: i32 result (1 = ok, else "unlock error %d"), then on ok: u32 bag slot (< 0x1d1), i32 socket number (1-based)
 - Drives: Unlocks the socket (item+0xac[socket-1] = 0), inventory refresh, DlgGemEmbed::HandleServerMsg.
+- See also: `gems.py`
 
 #### 0x0A7E S→C EmbedItemGem
-`CGameSession::HandleEmbedItemGem` @0x10002a744 · server: **not sent**
+`CGameSession::HandleEmbedItemGem` @0x10002a744 · server: sent (gems.py)
 - Payload: i32 result (4 = ok, 0x11 = error 0x828, else "embed error %d"), then on ok: u32 bag slot, i32 socket number (1-based), u32 gem entry
 - Drives: Writes the gem into item+0xac[socket-1]; inventory refresh; DlgGemEmbed::HandleServerMsg.
+- See also: `gems.py`
 
 #### 0x0A7F S→C RemoveItemGem
-`CGameSession::HandleRemoveItemGem` @0x10002a8f4 · server: **not sent**
+`CGameSession::HandleRemoveItemGem` @0x10002a8f4 · server: sent (gems.py)
 - Payload: i32 result (10 = ok, 9 = error 0x20d8, else "remove gem error %d"), then on ok: u32 bag slot, i32 socket number (1-based)
 - Drives: Clears the socket; inventory refresh; DlgGemEmbed::HandleServerMsg.
+- See also: `gems.py`
 
 #### 0x0A80 S→C GemCombine
-`CGameSession::HandleGemCombine` @0x10002aa88 · server: **not sent**
+`CGameSession::HandleGemCombine` @0x10002aa88 · server: sent (gems.py)
 - Payload: u32 result code
 - Drives: CGemCombined::_ShowErrMsg(code) (combine result / error text).
+- See also: `gems.py`
 
 
 ## Black market, events, VIP
 
 #### 0x0AA0 C→S SendBlackMarketBid
-`CGameSession::SendBlackMarketBid(unsigned char, unsigned char, unsigned int, bool)` @0x100043e1c · server: **not handled**
+`CGameSession::SendBlackMarketBid(unsigned char, unsigned char, unsigned int, bool)` @0x100043e1c · server: handled (black_market.py)
 - Payload: u8 goods index, u8 (param 2), u32 amount, u8 (param 4)
 - Drives: DlgBlackMarketBid bid. Answer S2C 0x0AA1.
 - Called from: DlgBlackMarketBid::onClicked
+- See also: `black_market.py`
 
 #### 0x0AA1 S→C BlackMarketBid
-`CGameSession::HandleBlackMarketBid` @0x10002acd0 · server: **not sent**
+`CGameSession::HandleBlackMarketBid` @0x10002acd0 · server: sent (black_market.py)
 - Payload: u8 success. 1: CBlackMarketData::LoadFromPacketBidSuccess @0x100189eb4: u8 goods index, u32 new top bid, u8 (1 = not the hero's own bid [I]); message 0x801, or 0x802 when that returns non-zero. 0: u8 (skipped), u8 reason (0 -> 0x20db, else 0x20dd), u8 (skipped), u8 kind (2 -> 0x823 instead)
 - Drives: Bid result message box; DlgBlackMarket refresh. The hero's name is stored as the top bidder unless the last flag is set ("*****" otherwise).
+- See also: `black_market.py`
 
 #### 0x0AA2 C→S SendGetBlackMarketGoods
-`CGameSession::SendGetBlackMarketGoods()` @0x100043b58 · server: **not handled**
+`CGameSession::SendGetBlackMarketGoods()` @0x100043b58 · server: handled (black_market.py)
 - Payload: empty
 - Drives: Black market open. Answer S2C 0x0AA3.
 - Called from: DlgBlackMarket::onClicked, Hero::StartInteractive
+- See also: `black_market.py`
 
 #### 0x0AA3 S→C GetBlackMarketGoods
-`CGameSession::HandleGetBlackMarketGoods` @0x10002aad4 · server: **not sent**
+`CGameSession::HandleGetBlackMarketGoods` @0x10002aad4 · server: sent (black_market.py)
 - Payload: CBlackMarketData::LoadGoodsFromPacket @0x1001899fc: exactly 8 x goods { u8 index, u32 item entry, u8, u8 (skipped), u8 list (0 = second list at +0x20, else first at +0x08), u32 current bid, str16 top bidder }, then u32 (+0x38: time left / refresh [I])
 - Drives: Black market goods (DlgBlackMarket shows or refreshes; DlgBlackMarketBid content).
+- See also: `black_market.py`
 
 #### 0x0AA4 C→S SendGetBlackMarketBidList
-`CGameSession::SendGetBlackMarketBidList()` @0x100043c40 · server: **not handled**
+`CGameSession::SendGetBlackMarketBidList()` @0x100043c40 · server: handled (black_market.py)
 - Payload: empty
 - Drives: Black market "my bids" tab. Answer S2C 0x0AA5.
 - Called from: DlgBlackMarket::_ShowTab, DlgBlackMarket::onClicked
+- See also: `black_market.py`
 
 #### 0x0AA5 S→C GetBlackMarketBidList
-`CGameSession::HandleGetBlackMarketBidList` @0x10002ab84 · server: **not sent**
+`CGameSession::HandleGetBlackMarketBidList` @0x10002ab84 · server: sent (black_market.py)
 - Payload: CBlackMarketData::LoadFromPacketBidList @0x10018a254: u8 n, u32 (+0x38), n x { u8 goods index, u32 item entry, u8, u8 (skipped), u8, u32, u32 my bid, str16 bidder }
 - Drives: "My bids" tab.
+- See also: `black_market.py`
 
 #### 0x0AA6 C→S SendGetBlackMarketGoodsBidderList
-`CGameSession::SendGetBlackMarketGoodsBidderList(unsigned char)` @0x100043d28 · server: **not handled**
+`CGameSession::SendGetBlackMarketGoodsBidderList(unsigned char)` @0x100043d28 · server: handled (black_market.py)
 - Payload: u8 goods index
 - Drives: DlgBlackMarketBid bidders. Answer S2C 0x0AA7.
 - Called from: DlgBlackMarketBid::onClicked
+- See also: `black_market.py`
 
 #### 0x0AA7 S→C GetBlackMarketGoodsBidderList
-`CGameSession::HandleGetBlackMarketGoodsBidderList` @0x10002ac14 · server: **not sent**
+`CGameSession::HandleGetBlackMarketGoodsBidderList` @0x10002ac14 · server: sent (black_market.py)
 - Payload: CBlackMarketData::LoadFromPacketBidderList @0x10018a770: u8 goods index, u8 n, n x { str16 bidder name, u32 bid }; the first entry also becomes the goods' top bid/bidder
 - Drives: DlgBlackMarketBidderList, DlgBlackMarketBid, DlgBlackMarket refresh.
+- See also: `black_market.py`
 
 #### 0x0AA9 S→C BlackMarketLostBid
-`CGameSession::HandleBlackMarketLostBid` @0x10002aec4 · server: **not sent**
+`CGameSession::HandleBlackMarketLostBid` @0x10002aec4 · server: sent (black_market.py)
 - Payload: u32 item entry (read; formatted as item link 0x822 with prefix 0)
 - Drives: Chat line: you were outbid on that item.
+- See also: `black_market.py`
 
 #### 0x0AB0 C→S SendGetDailyEvent
 `CGameSession::SendGetDailyEvent()` @0x1000437f4 · server: handled (services.py)
@@ -2866,14 +2921,15 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: DlgEventBook::OnDailyDungeonUpdate. Answer to C2S 0x0AC6.
 
 #### 0x0AC8 S→C GetItemStorage
-`CGameSession::HandleGetItemStorage` @0x10002b0ac · server: sent (crafting.py, gathering.py, item_service.py, loot.py, mail.py, npcs.py, quests.py, services.py, session.py)
+`CGameSession::HandleGetItemStorage` @0x10002b0ac · server: sent (crafting.py, economy.py, gathering.py, group_loot.py, item_service.py, loot.py, mail.py, npcs.py, quests.py, services.py, session.py)
 - Payload: from the server code (`protocol/item.py`): 0x0ac8: [C] HandleGetItemStorage @0x10002b0ac reads hero guid, then ItemStorage::LoadFromCreatePacket @0x100121498 reads u32 x4 capacity fields (+0xef8 bag, +0xefc gem bag, +0xf00 bank, +0xf04 gem bank), u32 item count, item records. [C] FindFreeInventorySubSlot @0x100120dd0 uses them as capacities and the bag UI shows bag / 12 pages. Sizes come from storage.py (the storage_upgrade table). Zero records here; individual 0x94s follow. This is sent before replay so CleanStorage cannot erase newly created items.
-- See also: `crafting.py`, `gathering.py`, `item_service.py`, `loot.py`, `mail.py`, `npcs.py`, `protocol/item.py`, `quests.py`, `services.py`, `session.py`, `session.py`, `storage.py`, `docs/ITEM_PACKET.md`
+- See also: `crafting.py`, `economy.py`, `gathering.py`, `group_loot.py`, `item_service.py`, `loot.py`, `mail.py`, `npcs.py`, `protocol/item.py`, `quests.py`, `services.py`, `session.py`, `session.py`, `storage.py`, `docs/ITEM_PACKET.md`
 
 #### 0x0AC9 S→C SubscribeVIP
-`CGameSession::HandleSubscribeVIP` @0x1000440cc · server: **not sent**
+`CGameSession::HandleSubscribeVIP` @0x1000440cc · server: sent (economy.py)
 - Payload: i32 result: 1 = u64 character guid, then VIP info (Player::LoadFromVipInfoPacket via DlgCreatePlayer::SetPlayerVipInfo) and message 0x873 / 0x874 (new or extended); 2 = not enough currency (opens the store); always closes store dialog 9
 - Drives: VIP purchase result.
+- See also: `economy.py`
 
 #### 0x0ACB S→C GetVIPStatus
 `CGameSession::HandleGetVIPStatus` @0x100044b6c · server: **not sent**
@@ -2948,19 +3004,19 @@ Coverage: 197 C→S send paths (144 handled by the server), 307 S→C handlers
 - Drives: Ends the sampling window.
 
 #### 0x0B10 C→S SendPersonalLoot
-`CGameSession::SendPersonalLoot(unsigned char, unsigned long long, unsigned long long, unsigned int, unsigned long long, unsigned short)` @0x100051520 · server: **not handled**
+`CGameSession::SendPersonalLoot(unsigned char, unsigned long long, unsigned long long, unsigned int, unsigned long long, unsigned short)` @0x100051520 · server: handled (economy.py)
 - Payload: u8 version (4, or 5 when DAT_100fdb560 == 0), u8 action (not sent for 6), u64 a, u64 b, u32 request id (PersonalLoot::RegisterRequest), u32 c, u64 d, u16 e, u8 language, u8 0
 - Drives: PersonalLoot (BeginSession, Discover, Open, Interact, Claim, Reroll, Receive, Tick). Answer S2C 0x0B11.
 - Called from: PersonalLoot::BeginSession, PersonalLoot::Claim, PersonalLoot::Discover, PersonalLoot::Interact, PersonalLoot::Open, PersonalLoot::Receive, PersonalLoot::Reroll, PersonalLoot::Tick
 - Note: [U] meaning of a..e per action; read PersonalLoot::* callers next.
-- See also: `protocol/loot.py`
+- See also: `economy.py`, `protocol/loot.py`
 
 #### 0x0B11 S→C PersonalLoot
-`CGameSession::HandlePersonalLoot` @0x100054374 · server: **not sent**
+`CGameSession::HandlePersonalLoot` @0x100054374 · server: sent (economy.py)
 - Payload: PersonalLoot::Receive @0x100052a68: the whole remaining payload is copied (20..13016 bytes accepted), u8 version (4, or 5 when DAT_100fdb560 == 0), u8 action (6 ignored), then FUN_100053110 parses the session record (u64 corpse guid, u64 item/session, u32 request id, ...) [U]
 - Drives: Personal loot sessions: claim / reroll states, Creature::RefreshLootState, RefreshPersonalLootUI; may answer with C2S 0x0B10 action 4 (within 10 m) or C2S 0x0300 (open the corpse).
 - Note: Read FUN_100053110 for the exact record (not yet decompiled).
-- See also: `protocol/loot.py`, `protocol/menus.py`
+- See also: `economy.py`, `protocol/loot.py`, `protocol/menus.py`
 
 #### 0x0B20 C→S RequestTalentPreset
 `CGameSession::RequestTalentPreset(unsigned int, unsigned int, std::string const&)` @0x10006b0b0 · server: **not handled**
