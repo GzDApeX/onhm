@@ -19,6 +19,12 @@ class GuidTests(unittest.TestCase):
         self.assertFalse(bots.is_bot_guid(0x20a00000001))
 
 
+class FacingTests(unittest.TestCase):
+    def test_facing_matches_the_heros_own_runs(self):
+        for (dx, dz), facing in (((0.0, -1.0), 0.0), ((-0.50, -0.87), -0.56), ((0.17, -0.99), 0.17)):
+            self.assertAlmostEqual(bots.facing_of(dx, dz), facing, delta=0.05)
+
+
 class PartyTests(unittest.TestCase):
     def test_party_is_tank_healer_and_two_dps(self):
         self.assertEqual(bots.party_for(1), [4, 2, 3])          # warrior tanks: monk, mage, ranger

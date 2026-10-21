@@ -143,9 +143,10 @@ def build_move_info(guid, pos, facing, motion=None):
 
 
 def facing_of(dx, dz):
-    """MoveInfo facing for a run along world (dx, dz) [I: hero captures, a run starting at
-    facing 2.99 heads (-0.15, -0.99)]."""
-    return math.atan2(-dx, dz)
+    """MoveInfo facing for a run along world (dx, dz) [C data: the hero's own runs; the
+    direction field is world space, facing 0 runs towards -z, (-0.50, -0.87) is -0.56 and
+    (0.17, -0.99) is 0.23]."""
+    return math.atan2(dx, -dz)
 
 
 def threat_mult(bot):
