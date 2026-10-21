@@ -2,7 +2,24 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
+Last update: 2026-10-21, items and economy (workstream 5): bank, stack split, gem sockets, Nick's shop, black market, lucky chests, player trade, group loot rolls (bots roll for gear they can wear), the account shop reply that shows Hero Emblems as the client's rune balance, VIP cards, the gift bag and the personal-loot hello (see "Items and economy" below; checked headless, not in the client yet); before that PvP (workstream 3, `pvp.py`, `arena.py`, `leaderboard.py`, docs/GAMEPLAY.md "PvP"):
+duels (with your own party bot; player-vs-player duels are coded but players can't see each other yet), the
+arena (queue, auto enter confirm, 2v2/3v3/4v4 on maps 10-12 against a server bot team, your party bots +
+temporary bots as team-mates, countdown, result, Elo ratings, arena points, top list/search) and the weekly
+tournament boards (Arena and Arena Point filled by the arena). Enemies are made attackable with 0x009B
+ChangeFaction (team 5) and sit in the hero's creature list as proxies. Checked headless only; before that
+character services and daily systems (workstream 6, `services.py`): daily quests
+reset at local midnight and repeatables are offered again at once; rename, appearance change, daily login
+bonus, exchange codes, quest sharing, SOS, inspect, tab target and the other menu buttons answer.
+Checked headless only; before that guilds, guild chat, local channels and titles (workstream 4, `guilds.py`,
+`channels.py`, `titles.py`): create a guild with the Guild Stone, invite/join, ranks, kick, notice, member list,
+Guild chat, guild names under heroes (and on party bots), Local chat per zone channel, the chat player card,
+titles (`.title add`). Checked headless only; before that creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
+templates have a kit from the creature spell pool (spell_new skill line 18) with cast bars, damage, heals on
+allies, stuns; bosses (creature_proto col 3 = 4/5) fight in three HP phases; party bots take spell damage,
+step out of area spells and interrupt with Charge / Winter Sleep / Phoenix Storm. Checked headless only; before that protocol reference complete (workstream 7): `docs/PROTOCOL.md` documents all 524 entries (197 C2S send paths, 307 S2C handlers + extra senders); 55 entries still have [U] parts (personal loot record FUN_100053110, LootMsg kinds, leaderboard records, talent presets, DlgChatPlayerInfo/ShowShareQuery readers). Regenerate with `python3 re/tools/protocol_doc.py` after merges so the status column stays true; before that protocol reference part 2 merged: S2C layouts for loot/items/bank, trade, gems, black market, lotto, personal loot (header only), VIP, appearance change, rename, account shop, daily bonus, dungeon finder; S2C the server already sends quote the layout from the server docstrings; 379/524 entries documented (`docs/PROTOCOL.md`); before that protocol reference part 1 merged (workstream 7, branch `protocol`): `docs/PROTOCOL.md` has one entry per opcode (all 197 C2S send paths with layouts, callers and server status; S2C duel/arena/guild layouts so far, the other S2C entries list address/status and say "not yet documented"). Edit `re/data/protocol_notes.md` and rerun `python3 re/tools/protocol_doc.py` (status comes from the live server code, so rerun after merges); before that 2026-10-21, testing_v0.5 built (`../ipas/testing_v0.5.ipa`, not yet installed or checked in
+PlayCover/iPhone): v0.4 + a first-launch progress bar (`re/tools/progress_tweak/`, see "Client builds"
+below); before that 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
 (item 10946, 1 per rune; docs/ROADMAP.md). Bag/bank steps priced in runes now take Hero Emblems
 (storage.py). The emblem count still has to be reported as the client's rune balance (items-economy
 workstream), until then the client blocks those buttons itself; before that seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
@@ -77,6 +94,128 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Items and economy (merged 2026-10-21, workstream 5; `economy.py`, `bank.py`, `gems.py`, `trade.py`,
+`group_loot.py`, `lotto.py`, `black_market.py`, tests `test_economy.py`; layouts and client addresses in
+each module's docstring):** no runes: every rune price is Hero Emblems (10946) from the bag, 1 per rune
+(`economy.emblems(session)`, `economy.spend_emblems(session, n)`, `economy.give(session, entry, n)` stacks;
+storage.py and services.py still have their own emblem take, switch them over when convenient). The
+client's rune balance (DlgStore::s_heroStone) is only set by replies to its own requests: 0x0070 account
+shop on the character list now answers 0x0071 with the emblem count (the largest among the account's
+characters on the list, the hero's in game), status 0, 5 slots unlocked. Nick (creature 2612, or the HUD
+button 0x0A57): 4 tabs (gem tools, Dim/Ordinary gems, VIP pets) priced in emblems with the client's
+'NKP1' price quote; buying checks the quote. Bank: 0x030D at an NPC in range -> 0x030E items + 0x030F
+open; 0x0313 moves bag<->bank (gem bag/bank take gems only), capacity from storage.py; 0x0322 split into
+the client's chosen slot. Items now carry 3 gem sockets in their body (protocol/item.py: gear of quality
+2+ gets 3 locked sockets coloured by entry; state stored in `item_sockets`): unlock (150 gold, then 1 / 3
+Drilling Cones), embed (gem colour must match), remove (1/3/5/10/20/0/30 Removal Pliers by gem level, gem
+back), combine 3 same gems -> next tier at 80/40/40/1 %; all costs are the client's own tables. Embedded gem
+stats do not count in hero stats yet. Lucky chests: 3 chests at 5/20/50 emblems, each free once a day,
+one item of quality 2/4/5 at or below the hero's level. Black market: 8 Epic+ items a day, bids in emblems
+(taken at once, refunded by mail when outbid), the winner gets the item by mail the next day. Trade:
+request/accept/refuse, offers (6 bag items + money), lock both -> all-or-nothing swap, cancel. Group loot
+(the team settings' methods: 0 Free, 1 Loot in turn, 2 Team allotment, 3 Leader allotment; items at the
+group's loot quality or better): Team allotment rolls (dice window 0x0309, Want/Drop 0x030A, 30 s,
+highest 1..100 among Want wins; bots Want only gear their class can wear that beats what they wear, and
+put it on when they win), Leader allotment (leader gets the 0x0306 member list, 0x0307 gives it), Loot in
+turn (one member per corpse, in join order). VIP week/month card at the character list: 30/100 emblems,
+stored in `character_vip` (the 6 VIP words of 0x0AC9 are [U]; nothing uses VIP status yet, services.py's
+VIP quests could read it). Gift bag (0x005B): one Package of Hero Emblems by mail per account. Personal
+loot 0x0B10 hello: answered "off" (status 1), so the client stops retrying and uses normal corpse loot.
+0x0316 item-proto query: closed with an empty 0x0317 (only sent for entries missing from the client).
+**Checked headless (local server 7215):** `.spawn 10946 40`, 0x0070 -> 0x0071 shows 40; 0x0A57 -> Nick's
+0x0329; lotto list and a 20-emblem chest (emblems 40 -> 20, prize in the bag); black market goods 0x0AA3;
+personal-loot hello -> 55-byte 0x0B11. Bank, split, sockets, rolls with a bot and a two-player trade are
+covered by the tests.
+**Needs an in-client check:** the rune balance on the character list and in the bag-upgrade button after a
+relog (does s_heroStone stay set in game?); Nick's tab opening with the price quote (the client rejects
+the whole list on any mismatch); the bank window from a banker and dragging items in/out; the split
+dialog; sockets showing locked/coloured in the gem window and embed/remove/combine; the lotto window and
+its free countdown; the black market list and bid dialog; the trade window between two players (players
+can't see each other yet, so the trade request needs a target guid: test with two clients); the dice
+window in a party with bots on Team allotment; DlgLootAssign on Leader allotment; VIP purchase at the
+character list (the 6 VIP words are guesses).
+
+**PvP (merged 2026-10-21, workstream 3; `pvp.py`, `arena.py`, `leaderboard.py`, `protocol/pvp.py`, tests
+`test_pvp.py`, docs/GAMEPLAY.md "PvP: duels, arena, weekly leaderboards", PROTOCOL.md entries updated):**
+**Checked headless (local server 7131):** `.bot add monk` + `duel:bot`: 0x019A flag, 0x019C start, field 0x43=8 on
+both, 0x009B team 5; the monk hit the hero to 1 HP, 0x019D + 0x01A1 "Oswin defeated Duelist2", team back to 0.
+Level-20 ranger `arena:0`: 0x081D ok, 0x0824, map 10 Eristar Ruin, 0x0821 red [hero, warrior bot] blue [ranger,
+warrior], countdown, both teams cast real spells, bots won, 0x0820, rating 1484 (-16), 5 points; `giveup`
+returned to map 1 and 0x0815; top list and Arena Point board show the stored values. Shared-code hooks: one line
+each in Gameplay.hit, CreatureAI.tick and Bot.tick (`pvp`), session.py registration, menu_replies' placeholder
+0x0816/0x0A74 replies removed. **Needs an in-client check:** the Duel button on a party bot's portrait and the
+accept/countdown/"Start!" lines; whether 0x009B makes the bot attackable (red name, spells allowed) and back;
+the PvP window (DlgPVPSetting: join 2v2/4v4, "In arena queue...", quit), the arena load (y of the start points
+on maps 10-12), the team list, the big countdown numbers, the VICTORY/DEFEAT animation and result table, the
+30 s auto-leave, the rating/points panel and top list/search, the weekly tournament window. **Open:** player
+visibility (so two players can duel / queue together), arena bot movement is straight-line (no navmesh on 10-12),
+party bots still jump their server position when they walk (Bot.walk), 0x01A2 (no caller found) only records a
+flag, Honor/other tournament boards need feeds from their systems, draws, rewards, rated bots.
+**Character services and daily systems (merged 2026-10-21, `services.py`, `protocol/services.py`, data
+`daily_bonus.json` (from game_data) and `exchange_codes.json`, table `character_flags` / `account_codes`
+(outside the numbered schema), tests `test_services.py`, docs/GAMEPLAY.md "Character services and daily
+systems"):** dailies (quests.tbl col 14 flag 2) count as done only on the day they were turned in;
+repeatables (flag 4) never stay done. Rename: 0x0041 at character select free, 0x0057 in game 10 Hero
+Emblems; appearance (0x0A02/0x0A04) priced race 20 / gender 10 / look 5 emblems [I], saved, the client
+then asks to relog. Daily bonus at the first entry of a day (level 5+, streak 1..7, client table) into the
+bag/mail + 0x0A01. Exchange codes by mail, once per account (WELCOME = 5 Healing Potions, 5 Hero
+Emblems, 10 silver). VIP quests: empty list, VIP level 0 (no VIP status yet). Quest sharing between group
+players (bots skipped) with the client's reason messages. Aura cancel, sitting (0x0503), SOS =
+Auto-Break Away to the nearest graveyard (300 s), report (GM letter back), tutorial/options stored,
+inspect 0x0509 (players and bots), tab target 0x0144. TalentQuery stays hero-only: its reply loads into
+the hero's own talents. **Checked headless (local port 7166):** appearance refused without emblems and
+paid with 30; paid rename -> next login as the new name; daily bonus at login (0x0A01 day 1, Minor
+Healing Potion x5); SOS moved the hero + 0x0514; inspect 780 B; WELCOME mailed; tab target cycled.
+**Needs an in-client check:** the daily bonus dialog pops up after entry (s_bHasDailyBonus is set; who
+opens it is unknown); the appearance scene opens on 0x0A03, its price labels (shown as runes), and
+whether the client blocks Change/Rename itself for lack of runes (like the bag steps, until the
+emblem count is reported as the rune balance); 0x0A04's u32 order (race, gender, 5 looks assumed: the
+server log prints all 8); the rename box result texts; the quest share Accept/Decline box and
+messages (two players); DlgWatching with a bot's gear; the SOS cooldown on the button; tab target
+via the client's target-switch button; aura cancel by tapping a buff icon.
+**Guilds, channels, titles (merged 2026-10-21, `guilds.py`, `protocol/guild.py`, `channels.py`, `titles.py`,
+tests `test_guilds.py`, docs/GAMEPLAY.md "Guilds", "Local channels", "Titles"):** tables `guilds`,
+`guild_members`, `character_titles`, `character_title_current` are created by the modules (CREATE TABLE IF
+NOT EXISTS, no schema version). Buy a Guild Stone (item 3800) from a Guild Manager (creature 2393/2394),
+use it, name the guild; or `.guild create <name>` (GM, no stone). **Checked headless** (local server, two
+play.py clients, new actions gcreate/ginvite/gaccept/gmembers/gnotice/gkick/grank/local/pinfo/title):
+create, invite+accept, Guild chat, notice, member list with online flags, player card, local channel echo,
+title grant/show, a bot listed in the roster. **Needs an in-client check:** (1) does using the Guild Stone open
+the "Carve the guild name" dialog? The client sends a plain 0x031B for it and I could not find the code that
+opens DlgGuildCreate (IGM+0x508); if nothing opens, use `.guild create`. (2) The guild window (Guild button):
+member list, ranks, online/zone line, Manage page (notice, rank names), invite by name, the invite box on the
+other player, kick/promote buttons. (3) The guild name under the hero's name (and on bots; "Display guild
+names" must be on in settings). (4) "Joined Channel <zone>" in the chat on login / zone change. (5) Tapping a
+name in chat -> the player card. (6) Titles in the Achievements window (`.title add 4` then pick it); the title
+next to the name. Unknown fields sent as 0: 11 u32 in the guild block, two member fields.
+**Creature spells and boss fights (merged 2026-10-21, `creature_spells.py`, `creature_spell_data.py`, data
+`server/data/catalog/creature_spells.json`, tests `test_creature_spells.py`, docs/GAMEPLAY.md "Creature spells and
+boss fights"):** the creature-to-spell mapping lived in the unshipped .graphml scripts (creature_proto col 59 names
+them), so kits are [I]: family by name (wolves bite and howl, spiders poison and web, casters curse and heal, golems
+crush, humanoids Knockdown / Cut Wound...), 1 spell for normal creatures, 2 for rare/elite, 4 for bosses. Every boss
+lands in the humanoid fallback (Knockdown, Cut Wound, Thunder Clap, Crack Knee). Note: Human Prisoner Capo 2690 is
+elite (col 3 = 2, 8 spawns), not a boss; Knahswahs' bosses are Executioner of Knahswahs 2666 and Ariel 2668. Bosses:
+phase 2 at 66 % adds the area spell, phase 3 under 33 % enrages (25 % faster); their area spells get a 2 s cast bar so
+bots can step out. A stunned creature (hero or bot stun) loses its cast (0x0251 from the creature, 0x8006). Stun /
+sleep / fear / silence on the hero block its casts server-side. **Checked headless (local server):** Executioner vs a
+lone level-20 hero cast Cut Wound and Knockdown and killed it in 19 s; Hathraad 2651 vs hero + 3 bots entered phase 2
+and the bots stepped out of its Thunder Clap. **Not yet checked in the real client:** creature cast bars and visuals,
+aura icons (hero, party frames), whether the hero can't move while stunned (client side, [U]), the interrupt clearing
+the creature's cast bar. Follow-ups: per-boss kits if better data turns up (creature_shout yells, boss scripts' names),
+tank swaps, ranged creatures keeping their distance.
+**Client builds: testing_v0.5 (2026-10-21, `re/tools/progress_tweak/README.md`):** v0.4 plus
+`Frameworks/ONHMProgress.dylib`, loaded by an LC_LOAD_DYLIB that `re/tools/insert_load_dylib.py` adds
+after the last existing one (header padding; ordinals unchanged). The dylib rebinds `open` and
+`CC_SHA256_Update` in the executable only (vendored fishhook) and, while
+`ONHMNativeGameView._assetPreparing` is set, shows a progress bar and "NN %  ·  x.xx / 3.15 GB" under
+"Preparing files…" (manifest files in order: 1 hash pass for a file already in the set, 3 for a copy).
+Rebuild from the repo root: `sh re/tools/progress_tweak/build_ipa.sh build/v0.4 build/v0.5
+../ipas/testing_v0.5.ipa testing_v0.5` (needs Xcode's iPhoneOS SDK; signs the dylib then the app ad hoc,
+`zip -0 -r`, then `scripts/fix_ipa_utf8.py`). Same CFBundleVersion 200202 and manifest as v0.4, so an
+existing v0.4 asset set is reused (one verify pass, about 3.1 GB hashed). Checked: the hooks and the
+progress math in a Mac Catalyst harness (fresh copy and already-installed cases), `codesign -v --strict
+--deep`, the fixups still bind to libSystem. **Not yet checked:** running in PlayCover and on the iPhone
+(look for `[ONHMProgress] watching 269 files` in the log), the bar's placement on screen.
 **Travel (merged 2026-10-20, `travel.py`, data `server/data/catalog/travel.json` from
 `game_data.build_travel`, tests `test_travel.py`, docs/GAMEPLAY.md "Travel" and "Dungeon instances"):**
 the game's portals are invisible static objects (staticobject_proto type 102) with a radius in
@@ -382,7 +521,8 @@ main session installs builds there.
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Showing other players' models to each other (needed for groups to look right), guilds, a nightly DB
+Showing other players' models to each other (needed for groups to look right), achievements (they grant
+titles), a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and a real-device run of the
 Android build.
 

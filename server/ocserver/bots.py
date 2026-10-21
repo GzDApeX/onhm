@@ -215,11 +215,12 @@ class Bot(gr.Member):
         return f
 
     def show(self):
+        from .guilds import tag
         s = self.master
         self.map_id = s.map_id
         s.send(0x0094, world.build_hero_object_create(
             self.guid, s.map_id, *self.pos, name=self.name, fields=self.fields(), equip=self.equipment(),
-            instance=gr.instance_id(s)))
+            instance=gr.instance_id(s), guild_name=tag(s)[1]))     # the master's guild (guilds.py)
         self.shown = True
 
     def hide(self):
@@ -459,6 +460,9 @@ class Bot(gr.Member):
         game = self.game()
         if game is None or self.casting or self.master.map_id != self.map_id:
             return bool(self.casting)
+        cs = getattr(game, 'creature_spells', None)
+        if cs is not None and cs.bot_react(self, time.monotonic()):
+            return True                       # controlled, dodging an area spell or interrupting
         if Bots.of(self.master.server).clearing(self.master) and self.puller() and self.pull(game):
             return True
         if not any(self.book.values()):
@@ -520,6 +524,24 @@ class Bot(gr.Member):
         if self.hp == 0:
             self.die(mob_guid)
 
+    def take_spell(self, caster, spell_id, amount, rng=None):
+        """A creature spell's hit (creature_spells.py); `rng` = a weapon effect, which the
+        bot's defence rolls against like a swing."""
+        if not self.alive:
+            return
+        result = sp.DAMAGE_HIT
+        if rng is not None:
+            from .combat import defend
+            result, amount = defend(amount, self.stats['attributes'], rng)
+        amount = min(self.hp, amount)
+        hero = ch.wire_guid(self.master.selected_guid)
+        self.master.send(0x0256, sp.build_spell_damage_log(caster, self.guid, spell_id, result, amount, hero))
+        if amount == 0:
+            return
+        self.set_hp(self.hp - amount)
+        if self.hp == 0:
+            self.die(caster)
+
     def die(self, killer=0):
         self.dead_since = self.master.server.loop.time()
         self.casting = False
@@ -561,9 +583,13 @@ class Bot(gr.Member):
         self.ready_at = max(self.ready_at, time.monotonic() + (d - short) / max(speed, 0.1))
         self.pos = dest
 
+    pvp = None                      # the duel this bot fights its master in (pvp.py)
+
     def tick(self):
         if not (self.online and self.shown):
             return
+        if self.pvp is not None and self.alive:
+            return self.pvp.drive(self)
         if not self.alive:
             return self.recover()
         if not self.fight():

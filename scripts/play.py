@@ -24,7 +24,18 @@ Actions (run in order; after each, frames are printed until the server goes quie
                     ID may be 'last' (newest letter in the last list shown)
   invite:NAME       invite to a team (0x0406); accept / decline answers an invite (0x0408);
                     leave (0x040A), kick:GUID (0x040D), leader:GUID (0x040E), GUID hex
+  gcreate:NAME      create a guild with the bag's Guild Stone (0x0856); ginvite:NAME (0x085A);
+                    gaccept / gdecline answer the last guild invite (0x085C); gquit (0x0858);
+                    gkick:GUID, grank:GUID:RANK (0 master .. 3 new member), gremark:GUID:TEXT,
+                    gtitle:RANK:TEXT, gnotice:TEXT, gmembers (0x0868); GUID = low 32 bits, hex
+  local:ZONE        join local channel ZONE (0x0886); pinfo:NAME a player's chat card (0x0425);
+                    title:ID shows a title (0x089C), titles lists yours (0x089A)
   A map change (0x004D, e.g. after 'say:.dungeon 14') is answered with 0x004E automatically.
+  duel:GUID         ask a player to duel (0x0196; GUID hex, 'bot' = your first party bot);
+                    duelout leaves the duel area (0x019F); duelok:GUID / duelno:GUID answer one
+  arena:TYPE        join the arena queue (0x081C; 0 = 2v2, 1 = 3v3, 2 = 4v4); the enter confirm
+                    (0x0824) is answered with 0x0812 like the client; arenaquit:TYPE, giveup
+                    (0x0814), arenadata, toplist:TYPE, board:ID (weekly tournament 0x0A70)
   walk:X:Y:Z        report the hero at X Y Z (0x0224 MoveInfo): walks into area triggers
   bus:FROM:TO       ask a teleporter for the price from stop FROM to TO (0x022F, teleport_spot
                     ids; FROM -1 = the hero's zone); busok:FROM:TO confirms and pays (0x0231)
@@ -132,6 +143,11 @@ class Client:
     def track(self, op, body):
         if op == 0x4D and getattr(self, 'in_world', False):    # map change: load "done" at once
             self.send(0x4E)
+        if op == 0x824:                                        # arena: ready at once, as the client
+            arena_type, match_id, _ = struct.unpack('<IQI', body)
+            self.send(0x812, struct.pack('<IBQ', arena_type, 1, match_id))
+        if op == 0x94 and len(body) >= 8 and body[4:8] == b'\x0a\x02\x00\x00':
+            self.players = getattr(self, 'players', []) + [struct.unpack_from('<Q', body)[0]]
         if op == 0x94 and len(body) >= 96 and (len(body) - 96) % 8 == 0 and body[7] == 0 and body[4:6] == b'\x04\x00':
             guid = struct.unpack_from('<Q', body)[0]
             slot, _, prefix, entry = struct.unpack_from('<4I', body, 8)
@@ -212,6 +228,50 @@ class Client:
                         note += f' {name} map {m} inst {inst} hp{hp}%{"" if on else " offline"}'
             elif op == 0x407:
                 note = f'{r.u64():#x} {r.str16()} invites you'
+            elif op in (0x867, 0x869):          # protocol/guild.py layouts
+                if not r.u32():
+                    note = 'no guild'
+                else:
+                    gid, gname = r.u32(), r.str16()
+                    r.raw(44)
+                    for _ in range(4):
+                        r.str16(); r.u32(); r.u32()
+                    count, notice = r.u32(), r.str16()
+                    note = f'guild {gid} {gname!r} notice {notice!r} members {count}'
+                    if op == 0x869:
+                        ms = []
+                        for _ in range(r.u32()):
+                            remark, rank, mname, lvl = r.str16(), r.u32(), r.str16(), r.u8()
+                            r.u16(); r.raw(12); r.u8(); r.u32()
+                            online, _g, mguid, _c = r.u8(), r.u8(), r.u32(), r.u8()
+                            ms.append(f'{mname}({mguid:#x} rank {rank} lv{lvl}{"" if online else " offline"})')
+                        note += ': ' + ', '.join(ms)
+            elif op == 0x85d:
+                inviter, gname, a1, b1 = r.str16(), r.str16(), r.u32(), r.u32()
+                self.guild_invite = (a1, b1)
+                note = f'{inviter} invites you to {gname!r}'
+            elif op in (0x857, 0x859, 0x85f, 0x861):
+                note = f'result {r.i32()}'
+            elif op in (0x85b, 0x85e):
+                if op == 0x85b:
+                    note = f'code {r.i32():#x} {r.str16()}'
+                else:
+                    note = f'{r.str16()} accepted={r.u32()}'
+            elif 0x86e <= op <= 0x876:
+                r.u32()
+                note = f'guild msg {r.str16()!r} {r.str16()!r} {r.str16()!r} rank {r.u32()}'
+            elif op == 0x232:
+                note = f'{r.u64():#x} guild tag {r.str16()!r}'
+            elif op in (0x887, 0x889):
+                r.u8()
+                note = f'channel {r.str16()}'
+            elif op == 0x426:
+                note = f'{r.str16()} gender {r.u8()} class {r.u8()} level {r.u8()} guild {r.str16()!r}'
+            elif op == 0x89b:
+                r.u64()
+                note = 'titles ' + ', '.join(str(r.u32()) for _ in range(r.u32()))
+            elif op in (0x89d, 0x89e):
+                note = f'{r.u64():#x} title {r.u32()}'
             elif op in (0x40b, 0x412):
                 note = (f'{r.u64():#x} ' if op == 0x40b else '') + ('kicked' if r.u8() else 'left/disbanded')
             elif op == 0x4d:
@@ -260,6 +320,41 @@ class Client:
                 note = f'caster {r.u64():#x} spell {r.u32()} visual {r.u32()}'
             elif op == 0x94 and body[4:8] == b'\x0a\x04\x00\x00':
                 note = f'creature {struct.unpack_from("<Q", body)[0]:#x}'
+            elif op in (0x197, 0x199, 0x19c):
+                note = f'{r.u64():#x}'
+            elif op == 0x19a:
+                note = f'accepter {r.u64():#x} flag ({r.f32():.1f}, {r.f32():.1f})'
+            elif op == 0x1a1:
+                note = f'{r.str16()} defeated {r.str16()}'
+            elif op == 0x9b:
+                note = f'{r.u64():#x} team {r.u32()}'
+            elif op in (0x81d, 0x81f):
+                note = f'type {r.u32()} code {r.i32():#x}'
+            elif op == 0x824:
+                note = f'type {r.u32()} match {r.u64()} {r.u32()} s'
+            elif op == 0x823:
+                note = f'{"start in" if r.u8() & 1 else "time left"} {r.i32()} s'
+            elif op == 0x821:
+                teams = []
+                r.u32()
+                for _ in range(2):
+                    teams.append(', '.join(f'{r.u64():#x} {r.str16()} c{r.u8()} L{r.u32()}' for _ in range(r.u32())))
+                note = f'red [{teams[0]}] blue [{teams[1]}]'
+            elif op == 0x820:
+                r.u32(); r.u32()
+                rows = []
+                for _ in range(r.u8()):
+                    g, k, t, dmg, heal, kills, alive, pts, chg, rating = (r.u64(), r.u8(), r.u8(), r.u32(), r.u32(),
+                                                                          r.u16(), r.u16(), r.u16(), r.i32(), r.u32())
+                    rows.append(f'{g:#x} team {t} dmg {dmg} heal {heal} kills {kills} pts {pts} {chg:+d} -> {rating}')
+                note = 'winners first: ' + '; '.join(rows)
+            elif op in (0x817, 0x819, 0x81b):
+                note = body[:24].hex()
+            elif op == 0xa71:
+                board = r.u16(); r.raw(2 + 48 + 80 + 3)
+                left, n, m = r.u32(), r.u16(), r.u16()
+                rows = [f'{r.u64():#x} {r.u32()} {r.str16()} c{r.u8()} {r.str16()!r} #{r.u32()}' for _ in range(n + m)]
+                note = f'board {board} {left // 3600} h left: ' + '; '.join(rows)
             elif op == 0x9e:
                 guid, bits = r.u64(), r.u32()
                 words = [r.u32() for _ in range((bits + 31) // 32)]
@@ -429,6 +524,54 @@ class Client:
             self.send(0x518, struct.pack('<QIII', int(guid, 16), int(link), int(gkind), int(menu)))
         elif kind in ('summonok', 'summonno'):
             self.send(0x68C, bytes([kind == 'summonok']))
+        elif kind == 'duel':
+            target = next((p for p in getattr(self, 'players', []) if p != self.hero), 0) if arg == 'bot' else int(arg, 16)
+            self.send(0x196, struct.pack('<Q', target))
+        elif kind in ('duelok', 'duelno'):
+            self.send(0x198, struct.pack('<QBB', int(arg, 16), kind == 'duelok', 1))
+        elif kind == 'duelout':
+            self.send(0x19F)
+        elif kind in ('arena', 'arenaquit'):
+            self.send(0x81C if kind == 'arena' else 0x81E, struct.pack('<I', int(arg or 0)))
+        elif kind == 'giveup':
+            self.send(0x814)
+        elif kind == 'arenadata':
+            self.send(0x816, struct.pack('<Q', self.hero))
+        elif kind == 'toplist':
+            self.send(0x818, struct.pack('<III', int(arg or 0), 0, 20))
+        elif kind == 'board':
+            self.send(0xA70, struct.pack('<HB', int(arg or 8), 0))
+        elif kind == 'gcreate':
+            stone = min(((s, g) for g, (e, s, *_) in self.bag.items() if e == 3800 and s >= 21), default=(0, 0))
+            self.send(0x856, PacketWriter().str16(arg).u64(stone[1]).u32(0).bytes())
+        elif kind == 'ginvite':
+            self.send(0x85A, PacketWriter().u32(1).str16(arg).u32(0).bytes())
+        elif kind in ('gaccept', 'gdecline'):
+            a1, b1 = getattr(self, 'guild_invite', (0, 0))
+            self.send(0x85C, struct.pack('<IIB', b1, a1, kind == 'gaccept'))
+        elif kind == 'gquit':
+            self.send(0x858, struct.pack('<II', self.hero & 0xFFFFFFFF, 0))
+        elif kind == 'gkick':
+            self.send(0x860, struct.pack('<II', int(arg, 16), 0))
+        elif kind == 'grank':
+            guid, _, rank = arg.partition(':')
+            self.send(0x862, struct.pack('<III', int(guid, 16), int(rank), 0))
+        elif kind in ('gremark', 'gtitle'):
+            head, _, text = arg.partition(':')
+            self.send(0x864 if kind == 'gremark' else 0x86A,
+                      PacketWriter().u32(int(head, 16) if kind == 'gremark' else int(head)).str16(text).u32(0).bytes())
+        elif kind == 'gnotice':
+            self.send(0x86C, PacketWriter().str16(arg).u32(0).bytes())
+        elif kind == 'gmembers':
+            self.send(0x868)
+        elif kind == 'local':
+            self.send(0x886, PacketWriter().str16(arg).bytes())
+        elif kind == 'pinfo':
+            self.send(0x425, PacketWriter().str16(arg).bytes())
+        elif kind == 'title':
+            self.send(0x89C, struct.pack('<QI', self.hero, int(arg)))
+        elif kind == 'titles':
+            self.send(0x89A, struct.pack('<Q', self.hero))
         elif kind == 'raw':
             op, _, data = arg.partition(':')
             self.send(int(op, 16), bytes.fromhex(data))

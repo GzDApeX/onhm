@@ -103,7 +103,6 @@ class SessionReplyTests(unittest.IsolatedAsyncioTestCase):
             (0x0868, b"", 0x0869, menus.build_guild_member_info()),
             (0x0886, bytes(12), 0x0887, menus.build_join_local_channel()),
             (0x0AC0, b"", 0x0AC1, b""),
-            (0x0A74, bytes.fromhex("050000"), 0x0A75, menus.build_leaderboard_time_left(5)),
             (0x0AC4, b"", 0x0AC5, menus.build_daily_dungeon()),
             (0x088D, b"", 0x088E, menus.build_lotto_list()),
         ]
@@ -124,8 +123,8 @@ class SessionReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.expect(0x089B), menus.build_player_titles(self.guid))
         self.send(0x0898)
         self.assertEqual(await self.expect(0x0899), menus.build_achievements(self.guid))
-        self.send(0x0816, PacketWriter().u64(self.guid).bytes())
-        self.assertEqual(await self.expect(0x0817), menus.build_arena_player_data(self.guid))
+        self.send(0x0816, PacketWriter().u64(self.guid).bytes())    # arena.py now (test_pvp)
+        await self.expect(0x0817)
         # Captured get-list request: u32 sub-type 0, u8 1, u32 1.
         self.send(0x050E, bytes.fromhex("000000000101000000"))
         self.assertEqual(await self.expect(0x050F), menus.build_mail_list())

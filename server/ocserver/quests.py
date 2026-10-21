@@ -13,7 +13,9 @@ the matching items in the bag.
     quest action); turning in removes the required items. Gathering is not modelled, so the
     items come from loot, vendors or the GM `.spawn` command.
   * A quest is available when the hero is at least its min level, it is not in the log or
-    turned in, and its previous quest (col 122) is turned in. Below the min level the giver
+    turned in, and its previous quest (col 122) is turned in. Daily quests (col 14 flag 2) count
+    as turned in only on the day they were (server local date, services.today); repeatable
+    quests (flag 4) never do, so they can be taken again at once. Below the min level the giver
     shows status 1 (low level). Quests an item starts (items col 75, e.g. the Letters of
     Introduction) are offered by their finisher while the hero carries that item, instead of
     opening from the item (item use is not modelled).
@@ -30,6 +32,7 @@ import json
 import logging
 from pathlib import Path
 
+from . import services
 from .item_service import delete_bag_item
 from .protocol import character as ch
 from .protocol import quest as proto
@@ -92,11 +95,12 @@ class Quests:
         self.quest_items = frozenset(pair[0] for q in self.quests.values() for pair in q.get('collect', ()) if pair)
         self.active = {}        # quest id -> dict(slot, kills, items)
         self.done = set()
+        self.day = None         # services.today() when daily turn-ins were last checked
         self.loaded_for = None
 
     # -- state ----------------------------------------------------------------
     def reset(self):
-        self.active, self.done, self.loaded_for = {}, set(), None
+        self.active, self.done, self.loaded_for, self.day = {}, set(), None, None
 
     def load(self):
         guid = self.s.selected_guid
@@ -106,12 +110,27 @@ class Quests:
         self.loaded_for = guid
         for row in self.s.db.character_quests(guid):
             if row['rewarded']:
-                self.done.add(row['quest_id'])
+                if not self.flags(row['quest_id']) & REPEATABLE:
+                    self.done.add(row['quest_id'])
             elif row['quest_id'] in self.quests:
                 self.active[row['quest_id']] = dict(
                     slot=row['slot'], kills=[row['kill0'], row['kill1'], row['kill2'], row['kill3']],
                     items=[0] * proto.OBJECTIVES)
+        self.expire_dailies()
         self.sync_items(send=False)
+
+    def flags(self, qid):
+        return self.quests.get(qid, {}).get('flags', 0)
+
+    def expire_dailies(self):
+        """Forget daily turn-ins from an earlier day (at load and when the date changes)."""
+        day = services.today()
+        if self.day == day:
+            return
+        self.day = day
+        for qid in [q for q in self.done if self.flags(q) & DAILY]:
+            if int(services.get_flag(self.s.db, self.s.selected_guid, f'daily:{qid}', 0)) != day:
+                self.done.discard(qid)
 
     def hero_level(self):
         return self.s.hero_fields.get(ch.F_LEVEL, (self.s.selected_row or {'level': 1})['level'])
@@ -162,6 +181,7 @@ class Quests:
     def availability(self, qid):
         """'ok', 'low' (below min level) or None (not offered)."""
         quest = self.quests.get(qid)
+        self.expire_dailies()
         if quest is None or not supported(quest) or qid in self.active or qid in self.done:
             return None
         if quest['prev'] and quest['prev'] not in self.done:
@@ -336,8 +356,14 @@ class Quests:
         if npc is None or qid not in self.starts(npc['entry']) or self.availability(qid) != 'ok':
             log.info('%s quest %d not available from %#x', self.s.peer, qid, guid)
             return
+        self._add(qid, guid)
+
+    def free_slot(self):
         used = {state['slot'] for state in self.active.values()}
-        slot = next((i for i in range(proto.LOG_SLOTS) if i not in used), None)
+        return next((i for i in range(proto.LOG_SLOTS) if i not in used), None)
+
+    def _add(self, qid, guid):
+        slot = self.free_slot()
         if slot is None:
             log.info('%s quest log full', self.s.peer)
             return
@@ -349,6 +375,33 @@ class Quests:
             self.s.send(0x0450, proto.build_objective(goal[1]))
         self.refresh_givers()
         log.info('%s accepted quest %d in slot %d', self.s.peer, qid, slot)
+
+    def share_check(self, qid):
+        """0 when this hero can take a quest another player shares, else the 0x0452 reason
+        (protocol/services.py SHARE_*)."""
+        from .protocol import services as share
+        self.load()
+        quest = self.quests.get(qid)
+        if quest is None or not supported(quest) or not self.for_hero(quest):
+            return share.SHARE_CANT
+        if qid in self.active:
+            return share.SHARE_HAS_IT
+        self.expire_dailies()
+        if qid in self.done:
+            return share.SHARE_FINISHED
+        if quest['prev'] and quest['prev'] not in self.done:
+            return share.SHARE_PRIOR
+        if self.hero_level() < quest['min_level']:
+            return share.SHARE_LEVEL
+        if self.free_slot() is None:
+            return share.SHARE_LOG_FULL
+        return 0
+
+    def accept_shared(self, qid):
+        code = self.share_check(qid)
+        if not code:
+            self._add(qid, 0)
+        return code
 
     def on_kill(self, mob):
         """Gameplay kill hook: count the creature for every active quest that wants it."""
@@ -426,7 +479,10 @@ class Quests:
         self._drop_objectives(qid)
         self.s.db.reward_quest(self.s.selected_guid, qid)
         del self.active[qid]
-        self.done.add(qid)
+        if self.flags(qid) & DAILY:
+            services.set_flag(self.s.db, self.s.selected_guid, f'daily:{qid}', services.today())
+        if not self.flags(qid) & REPEATABLE:
+            self.done.add(qid)
         self.s.send(0x0458, proto.build_quest_complete(qid, guid))
         self._take_items(dict(collect))
         catalog = getattr(self.s.server, 'item_catalog', {})

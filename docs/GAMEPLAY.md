@@ -428,8 +428,37 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   you enter or leave the world, and adding someone online opens their "X has added you as a
   friend. Add back?" box (0x0A77). An ignored player's chat and whispers don't reach you.
   Headless: `play.py --account aa Annie friend:Bobby 'whisper:Bobby:hi' 'chat:6:hello'` with a
-  second play.py as Bobby (`wait:15`). Not done: the chat name-tap info (0x0425/0x0426),
-  guilds. Team chat (type 4) reaches the sender's group (see Groups).
+  second play.py as Bobby (`wait:15`). Team chat (type 3) reaches the sender's group (see
+  Groups), Guild chat (type 4) the guild's online members, Local (type 5) the sender's local
+  channel (below).
+- Guilds (`server/ocserver/guilds.py`, wire and every layout in `protocol/guild.py`, tests
+  `test_guilds.py`; tables `guilds` / `guild_members`, created by the module): the Guild Manager
+  NPCs (2393/2394) sell the Guild Stone (item 3800, 5 gold) [C data]; creating (0x0856 -> 0x0857)
+  uses it up. The creator is Guild Master; master and administrators invite online players
+  (0x085A -> 0x085D "X invites you to join Y" -> 0x085C accept/decline -> 0x085E/0x085F and
+  "X has joined the guild." in the Guild channel), kick (0x0860 -> 0x0861 "You have been kicked
+  out" to the kicked), change ranks (0x0862; ranks 0 master, 1 administrator, 2 member, 3 new
+  member; handing over mastership demotes the master to administrator), and set the notice
+  (0x086C, "Guild Notice: ..." to everyone); the master renames ranks (0x086A); remarks 0x0864.
+  A master who leaves (0x0858) hands the guild to the highest rank, longest member [I]; the last
+  one out disbands it. 0x0868 (sent right after character select) answers the member list
+  0x0869, which also gives the client its guild id (Hero+0x2b40). Guild names show under heroes'
+  names: the ObjectCreate's second str16 (Player+0xe8) and 0x0232 when it changes, plus field
+  0x42 = guild id. Party bots wear their master's guild name and list as online New Members.
+  `.guild create <name>` (GM, no stone), `.guild leave`, `.guild`. Unknown: which client code
+  opens the create dialog once the stone is used (the client sends a plain 0x031B for it), the
+  11 u32 in the guild block and two member fields (sent as 0).
+- Local channels (`server/ocserver/channels.py`): the client joins the local channel of its top
+  zone itself (0x0886 str16 zone id, 0x0888 to leave the old one); the server echoes 0x0887/0x0889
+  ("Joined Channel <zone>"). Local chat reaches the same channel on the same map, or the whole map
+  for a hero without one [I]. Chat tab settings 0x0423 are answered 0x0424 (the client only logs
+  it) and kept for the session; tapping a name in chat (0x0425) gets the card 0x0426 (name, gender,
+  class, level, guild); 0x0414 voice chat is logged only.
+- Titles (`server/ocserver/titles.py`, tables `character_titles` / `character_title_current`,
+  names in `server/data/catalog/titles.json` from the `title` table + String_Title_en): 0x089A
+  lists the owned titles (0x089B), 0x089C shows one the hero owns (0x089D to the hero and the
+  map; the ObjectCreate carries it too), a new one sends 0x089E "You have gained this Title".
+  Achievements aren't served, so `.title add <id>` (GM) grants one; `.title`, `.title <id>`.
 - Groups (`server/ocserver/groups.py`, wire in `protocol/team.py`, tests `test_groups.py`):
   the client calls parties teams. Invite by name or guid (C2S 0x0406) -> the target gets 0x0407
   ("%s invites you to join a team.") and the inviter 0x0413 ("Invite was successfully sent.");
@@ -550,6 +579,81 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   against item columns 5/16; row words 1..4, 7 and the two names. [U]: row words 8, 11, 12 and
   the trailing u32; the system-letter parameter format (types 1..10), so auction letters are
   plain text.
+
+### PvP: duels, arena, weekly leaderboards
+
+Code: `pvp.py` (fighters, hostility, duels, PvP-zone flag), `arena.py` (queue, matches, ratings, top
+lists), `leaderboard.py` (weekly tournaments), wire layouts with client addresses in
+`protocol/pvp.py`, tests `test_pvp.py`. UI strings below are string.bin `strings/en.bar` ids.
+
+- How a player becomes attackable [C]: Unit::CanAttack @0x10014ebec allows a unit of another team
+  (Unit+0x3b8); Hero::IsHostile @0x100118e84 also treats a team >= 4 as hostile, and the duel
+  opponent when both have update field 0x43 bit 8. The team is changed live with S2C 0x009B
+  ChangeFaction (u64 guid, u32 team). [I] In a fight every enemy gets team 5 on the hero's client,
+  and 0 again afterwards. Server side each enemy sits in the hero's creature list as a `pvp.Proxy`,
+  so the hero's spells, ranges and party bots work unchanged (Gameplay.hit hands the hit to the
+  fight; the creature AI skips proxies). Hits between fighters land at half their creature value
+  (`pvp.PVP_DAMAGE`).
+- Players still don't see each other (no player-to-player ObjectCreate), so the opponents are bots:
+  duel your own party bot (target it, Duel), or play arena against a bot team. Two-player duels are
+  implemented (0x0197 question / 0x0198 answer) but can only be asked once players are visible.
+- Duels [C packets, I rules]: 0x0196 -> a party bot accepts after 1 s -> 0x019A (flag between the
+  two; "It will start in 5 seconds") -> 0x019C start. The loser stops at 1 HP: 0x019D end and
+  0x01A1 "<winner> just defeated <loser> in a duel!". Leaving the 40 m duel area (the client sends
+  0x019F), the map or the game loses; 3 minutes at most.
+- Arena [C packets, I rules]: types 0 = 2v2, 1 = 3v3, 2 = 4v4 (strings 0x421..0x423; the PvP window
+  offers 0 and 2). Join 0x081C -> 0x081D; 3 s later 0x0824 EnterMapConfirm, which the client answers
+  itself (0x0812). Your team is you + your party bots, filled to the type's size with temporary
+  bots; the other team is the same classes as server bots of the other side's races at your
+  level. Maps 10 Eristar Ruin, 11 Street, 12 Westwood (map_info col 2 = 3; 27/28 have scripted
+  level-70 creatures): red start staticobject 141, blue 142. 0x0821 lists both teams, 0x0823
+  counts 10 s down, then the other team turns hostile. A team loses when everyone is down or its
+  player is; after 5 minutes more HP left wins. 0x0820 result (winners first), then the client's
+  0x0814 (after its result window, or Give up = a loss) takes you back where you queued.
+  Ratings: Elo K 32 from 1500 per arena type with wins/draws/losses; arena points 15 a win, 5 a
+  loss, cap 1500 (tables `arena_ratings`, `arena_points`, made on first use). Top list 0x0818 ->
+  0x0819 and search 0x081A -> 0x081B from those; 0x0816 -> 0x0817 shows your mode and records.
+- Weekly tournaments 0x0A70/0x0A72/0x0A74 [C names]: 0 Dungeon, 1 Daily Quest, 2 Honor, 3 Epic
+  Loot, 4 Treasure, 5 Arena Point, 6 Attraction, 8 Arena. Weeks start Monday 00:00 UTC [I]; table
+  `tournament_scores`. The arena fills 8 (kills) and 5 (points); other systems can add with
+  `leaderboard.add(db, board, character_guid, amount)`. No rewards yet.
+- Headless: `play.py ... 'say:.bot add monk' duel:bot wait:8` and `play.py ... arena:0 wait:45
+  giveup arenadata toplist:0 board:8`.
+### Character services and daily systems
+`services.py`, wire `protocol/services.py` (every layout with its [C] address; the cached decompiles
+are in `re/data/dec/`), tests `test_services.py`. Message texts are string.bin `strings/en.bar`
+(u32 count at 0x1e, then that many u32 offsets, NUL-terminated UTF-8 after the table).
+- **Daily / repeatable quests** (quests.tbl col 14 flag 2 / 4, quests.py): a daily counts as turned
+  in only on the server-local day it was (`character_flags` key `daily:<id>`); a repeatable never
+  does, so its giver offers it again at once. Taking one again replaces its old row.
+- **Rename**: 0x0041 from character select (free) and 0x0057 in game (10 Hero Emblems [I]) ->
+  0x0042 u32 (0 ok). Names 2..16 characters, no spaces, unique. The client says it applies at the
+  next login.
+- **Appearance**: 0x0A02 -> 0x0A03 prices (race 20, look 5, `OWP1` + gender 10 emblems [I]); the
+  client opens its appearance scene; 0x0A04 (race, gender, 5 looks, u32 [U]) charges the client's own
+  rule (race > gender > look) and saves race/gender/appearance -> 0x0A05 0x500d (the client asks
+  to log out to see it), 0x1002 not enough emblems.
+- **No runes** (owner rule): rune prices are paid in Hero Emblems (10946), one per rune [I].
+- **Daily login bonus**: first world entry of the day at level 5+: login streak 1..7 (reset on a
+  missed day, back to 1 after 7), reward from the client's daily_bonus table (`daily_bonus.json`,
+  one pool item per streak cycle) into the bag or the mailbox, then 0x0A01 (days + items) fills
+  DlgDailyBonus.
+- **Exchange codes** (`exchange_codes.json`, e.g. WELCOME): once per account, reward by mail ->
+  0x0A5C 6000; unknown 0, expired 1, not started 2, used 3.
+- **VIP quests**: no VIP status yet, so 0x0ACC lists none and 0x0ACE answers VIP level 0.
+- **Quest sharing**: 0x0449 -> each other player in the group gets 0x045A (Accept/Decline box);
+  their 0x044A adds the quest under their own rules; 0x0452 tells both sides (accepted, refused,
+  level, prior quest, finished, log full...). Bots are skipped.
+- **Aura cancel** 0x02B5 removes the buff (icon and modifiers; periodic ticks already queued still
+  run). **Sitting** 0x0500 -> 0x0503 to the hero and players on the map. **SOS / Auto-Break Away**
+  0x0513: nearest graveyard, 300 s cooldown (0x0514). **Report** 0x051D -> 0x051E (0 + a GM letter,
+  2 = no such character). **Inspect** 0x0508 -> 0x0509 worn items + CharacterAttribute of a
+  player or a party bot (DlgWatching). **Tab target** 0x0139 -> 0x0144: the next living creature
+  within 30 m, nearest first. **Tutorial / character options** (0x050C, 0x0525) are stored in
+  `character_flags`; no S2C answer exists. 0x0A06, 0x0AB0, 0x0AB2 (empty client handlers) and
+  0x0011 track events are accepted silently.
+- **Talents**: 0x0297 TalentQuery is answered only for the hero: its reply (0x0298) loads into the
+  hero's own talent state (_LoadTalent on the hero), so another player's block would overwrite it.
 
 ## Configuration / extracted data
 
@@ -772,6 +876,49 @@ Full readers with addresses are in `server/ocserver/protocol/combat.py`. Summary
   u64 guid -> OnRevive, without position.)
 - Opcode slots 0x96/0x502/0x507 checked in InitPacketHandlerTable @0x1000229d8
   (this+0x6a8 + 16*opcode).
+
+### Creature spells and boss fights
+
+Code: `creature_spells.py` (runtime, hooks in combat.py `_chase`/`tick`/`evade`, gameplay.py
+`cast`, bots.py `fight`/`take_spell`), `creature_spell_data.py` (builds
+`server/data/catalog/creature_spells.json`; regenerate with
+`python3 -m ocserver.creature_spell_data --assets <ONHMAssets> --gameplay data/catalog/gameplay.json --out data/catalog/creature_spells.json`
+from `server/`). Tests: `test_creature_spells.py`.
+
+- Data [C data]: spell_new skill line 18 (col 2, skillset 0) is the creatures' spell pool
+  (134 rows: Knockdown, Bite, Howling, Poison Teeth, Spider Net, Cure II, Thunder Clap, Shadow
+  Curse, Hurricane, Dragon Howl...), with ordinary spell_effect rows. creature_proto col 3 is the
+  rank [I data]: 0 normal, 1 rare/named, 2 elite (all Knahswahs trash incl. Human Prisoner Capo
+  2690), 4 boss (Executioner of Knahswahs 2666, Ariel 2668, Hathraad, Kermode...), 5 world boss.
+  col 59 is the combat script in the APK `scripts` table (Capo: 654
+  human_prisoner_capo_combat.graphml); the scripts are not shipped and nothing else links a
+  creature to a spell (no creature_proto column holds pool ids; creature_skill/creature_ai are
+  test rows). Script names show the original bosses had phases (Insane_Arcadian_Boss1_combat_1/2/3,
+  flame_*_bossN_combat01..03).
+- Kits [I]: by name family (wolves Bite/Howling, spiders Poison Teeth/Spider Net, casters Shadow
+  Curse/Cure, golems Stone Strike/Crush, undead Death Scream/Pestilence, humanoids Knockdown/Cut
+  Wound...; no family = melee only unless rare or better); normal 1 spell from level 3, rare and
+  elite 2, bosses 4 always with Knockdown and Thunder Clap; the rank whose numeral is nearest
+  level/5. 1077 creatures get a kit. Every boss name falls into the humanoid fallback, so all
+  bosses share Knockdown / Cut Wound / Thunder Clap / Crack Knee until better data turns up.
+- Wire [C]: 0x024a/0x024b from the creature guid (HandleSpellStart runs SetSpellCastTime for any
+  unit), 0x0256 per unit (source = the hero), 0x02b6/0x02b8 auras. Interrupt = 0x0251 from the
+  creature with 0x8006: HandleSpellCastFailed @0x100069e8c clears that unit's cast time and its
+  spell effects.
+- Rules [I], details in the module docstring: a spell every 4..10 s by rank, heals on a hurt
+  ally (< 50 %), self buffs once, values scaled to the creature's level and clamped against its
+  swing; stun/sleep/fear/silence block and break the hero's casts and stop a bot; a stunned or
+  slept creature loses its cast. Bosses: above 66 % HP their first two spells, then the area
+  spell, under 33 % all and 25 % faster (enrage); their area spells get a 2 s wind-up.
+- Bots: spell damage on their HP (weapon effects roll their defence), they walk out of a cast
+  area / periodic ground area (the warrior waits at its edge), and a bot with a reliable stun
+  (Charge, Winter Sleep, Phoenix Storm) interrupts a cast it can land in time.
+- Checked headless (local server, 2026-10-21): Executioner of Knahswahs vs a lone level-20 hero:
+  phase 1, Cut Wound and Knockdown (stun aura on the hero), the hero died in 19 s. Hathraad 2651
+  vs hero + 3 bots: phase 2 at 66 %, Thunder Clap with a 2 s cast bar, the bots stepped out.
+  **Not yet checked in the real client:** the creature cast bar and visuals, aura icons on the
+  hero and party frames, the hero actually being unable to move while stunned, the interrupt
+  clearing the creature's cast bar.
 
 ### Quests
 
