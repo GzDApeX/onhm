@@ -1,0 +1,57 @@
+# Audit, 2026-10-21
+
+State of main at 39a5aaa: 480 tests pass, and the PC runs main. The client can send 155 packet types and
+135 are handled; the other 20 are listed under "Missing" (several are deliberate). Details for every
+feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the plan docs/ROADMAP.md.
+
+## Working and checked in the real client (testing_v0.4, PlayCover)
+- Login, character create/select, world entry, movement, the start zones; reconnect after a server restart.
+- Combat (melee/skills, defence rolls), creature AI with pathing around walls, respawns, patrols.
+- Loot from the APK loot tables (money, items, epics from bosses), gathering on the real ore spots.
+- Quests (offer/accept/turn-in flow), crafting and professions (The Apprentice), vendors.
+- Bags: real sizes per character (12 slots to start, upgrades), auto-sort; restored icons (157).
+- Travel: portals between zones, teleporter NPCs (paid routes), dungeon entrances with the level gate.
+- Groups and dungeon instances; auction house.
+- Party bots: visible as players, in the party frames, follow you, fight what you fight, warrior bots
+  tank (monsters switch to them), monks heal; the party frames no longer list you.
+- Login screen without the Chinese/social buttons; English loading text.
+
+## Built but only checked headless (needs a real-client pass)
+- Seamless dungeons: the dungeon queue (pops in 2 s) and auto-filled bot groups on dungeon entry;
+  bot looks (race/gender/appearance/names), `.bot clear` auto-pull, smart spells (AoE, Ring of Healing),
+  dungeon-level bots in class gear.
+- Creature spells and boss phases (1077 creature kits, bosses in three HP phases, bots dodge AoE).
+- PvP: duels (vs your bot), arena 2v2/3v3/4v4 against bot teams, ratings, top lists, weekly boards.
+- Guilds (Guild Stone, ranks, guild chat, names under heroes), local zone channels, titles.
+- Items and economy: bank, split stacks, gem sockets, Nick's shop, black market, lucky chests, trade,
+  group loot rolls (bots roll), account shop and VIP paid in Hero Emblems (no runes).
+- Character services: daily quest reset, repeatables, rename, appearance change, daily bonus, exchange
+  codes, quest sharing, inspect, SOS, tab-target.
+- Mail, chat between players, friends/ignore, summoning stones, the yellow vs purple quest marks.
+- testing_v0.5.ipa: the first-launch progress bar (built, not installed yet).
+
+## Missing
+1. **Players can't see each other.** No player-to-player ObjectCreate yet, so other real players are
+   invisible: this blocks human groups looking right, PvP between players, trading face to face.
+   A session ("player-to-player visibility", started from the PvP work) is on it.
+2. Packets still unanswered: talent query/active (0x0293/0x0297), teleport request (0x0510), active
+   trigger (0x050D), dungeon mode / difficulty (0x0690: "legend" dungeons use the normal instance),
+   queue reward info (0x0A0F), today's completed dungeons (0x0AC6). Deliberately left out: rune gold
+   (0x0027/0x0031, no pay-to-win), server migration (0x0051/0x0053), the asset checksum (0x0A59).
+3. Bots: no mana/resting yet, no consumables or crowd-control rotation, positioning is basic (no
+   standing behind / out of cleaves), they only exist while their master is online, no `.bot` UI
+   (chat commands only).
+4. Content that the original server scripted: AI/event scripts (the APK's 2172 `.graphml` names) are
+   not shipped, so boss mechanics, scripted quests and world events are approximations [I]. Festivals,
+   achievements, mounts (RideDownMount), flight paths (air autorun) and talent presets need checking.
+5. Many numbers are local policy [I] (damage and heal formulas, gear stat use, prices of rune items in
+   emblems, drop limits): playable but not the original balance.
+6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds
+   to other players (iPhone), Android dropped.
+
+## Suggested order
+1. A full in-client test pass of everything in "headless only" (fastest way to find what's broken).
+2. Player-to-player visibility (in progress), then real multiplayer checks with two accounts.
+3. The remaining packets in Missing 2.
+4. Bots: mana/rest, positioning, a simple party UI (gossip or chat menu).
+5. Balance pass on the [I] numbers using the APK tables where they exist.
