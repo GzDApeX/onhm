@@ -142,6 +142,12 @@ def build_move_info(guid, pos, facing, motion=None):
     return body + struct.pack('<4f', *motion) if motion else body
 
 
+def facing_of(dx, dz):
+    """MoveInfo facing for a run along world (dx, dz) [I: hero captures, a run starting at
+    facing 2.99 heads (-0.15, -0.99)]."""
+    return math.atan2(-dx, dz)
+
+
 def threat_mult(bot):
     return THREAT_MULT.get(bot.klass, 1.0) if bot is not None else 1.0
 
@@ -343,12 +349,14 @@ class Bot(gr.Member):
         while i < len(points) - 1 and math.dist(points[i], points[i + 1]) < 0.05:
             i += 1
         if i >= len(points) - 1:
+            # standing: face the way the master faces (its own MoveInfo value, session.py)
+            self.facing = getattr(self.master, 'hero_orientation', self.facing)
             self.master.send(0x0224, build_move_info(self.guid, points[-1], self.facing))
             return
         a, b = points[i], points[i + 1]
         d = math.dist(a, b)
         dx, dz = (b[0] - a[0]) / d, (b[2] - a[2]) / d
-        self.facing = math.atan2(dx, dz)
+        self.facing = facing_of(dx, dz)
         self.master.send(0x0223, build_move_info(self.guid, a, self.facing, (speed, dx, 0.0, dz)))
         self.walk_timer = self.master.server.loop.call_later(d / max(speed, 0.1), self.leg, points, i + 1, speed)
 

@@ -487,6 +487,8 @@ class WorldSession:
             # MoveInfo after the position [C data, captures]: f32 facing, u32 0, u8 moving, then
             # (moving) f32 speed, f32 x3 direction: the way the hero runs is "forward" for the
             # bots' formation (bots.py).
+            if len(payload) >= 24:
+                self.hero_orientation = struct.unpack_from('<f', payload, 20)[0]
             if len(payload) >= 45 and payload[28]:
                 dx, _dy, dz = struct.unpack_from('<3f', payload, 33)
                 norm = math.hypot(dx, dz)
