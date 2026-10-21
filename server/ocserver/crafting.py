@@ -80,6 +80,9 @@ class Crafting:
         row = next((r for r in self.bag() if r['slot'] == slot and r['guid'] == guid), None)
         book = self.handbooks.get(row['entry_id']) if row else None
         if book is None:
+            if row is not None:
+                from . import consumables
+                return consumables.use(self.g, row)        # potions, food, scrolls
             log.info('%s item use at slot %d (%#x) not supported', self.s.peer, slot, guid)
             return False
         known = self.known()

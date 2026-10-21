@@ -42,10 +42,12 @@ FRIEND_AFFECTS = {AFFECT_SELF, AFFECT_FRIEND, AFFECT_CHAIN_FRIEND, AFFECT_AREA_F
 # Immediate effect types (spell_effect col 7 with col 6 == 0) [I data labels]
 E_DAMAGE, E_HEAL, E_TRIGGER, E_MAIN_WEAPON, E_OFF_WEAPON, E_RANGED_WEAPON = 1, 3, 9, 23, 27, 28
 E_AP_DAMAGE, E_ETHEREAL_AOE = 22, 30
+E_POWER, E_TELEPORT = 6, 17          # mana potions ("Power Recover"), teleport scrolls (misc = spot)
 WEAPON_EFFECTS = {E_MAIN_WEAPON, E_OFF_WEAPON, E_RANGED_WEAPON}
 # Aura types (spell_aura_sub ids, col 7 with col 6 == 1) [C data names]
 A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_MOD_FLAT, A_MOD_PCT = 1, 2, 8, 9
 A_TRIGGER, A_PERIODIC_TRIGGER, A_PERIODIC_HEAL_PCT, A_POWER_PCT = 15, 37, 21, 22
+A_EAT, A_DRINK = 5, 6                # food: HP / resource every period [I data labels]
 A_STUN, A_SLOW, A_CHILL, A_BURN, A_SLEEP, A_SILENCE, A_BLEED = 10, 7, 11, 12, 13, 31, 32
 DEBUFF_AURAS = {A_PERIODIC_DAMAGE, A_SLOW, A_STUN, A_CHILL, A_BURN, A_SLEEP, A_SILENCE, A_BLEED,
                 25, 35, 44, 45}
@@ -164,6 +166,7 @@ class SpellBook:
         effects = skills.get('effects', {})
         self.raw = raw_spells or {}
         self.spells = {int(k): Spell.from_record(v, effects) for k, v in skills.get('spells', {}).items()}
+        self.item_spells = {int(k): v for k, v in skills.get('item_spells', {}).items()}   # item -> use spell
         self.classes = {int(k): v for k, v in skills.get('classes', {}).items()}
         self.talents = {t['id']: t for t in skills.get('talents', ())}
         self.by_line = {}

@@ -105,6 +105,14 @@ def build_skill_data(assets):
             lines=[dict(line=line, tree=rows[0]['1'], talent=taught.get(line, 0),
                         ranks=[r['id'] for r in sorted(rows, key=lambda r: r['6'])])
                    for line, rows in sorted(lines.items())])
+    # Use spells of consumables (items col 1 == 0, use spell col 58 [I data]): potions, food,
+    # scrolls; consumables.py casts them from the bag and party bots drink the potions.
+    item_spells = {}
+    for item in table('items'):
+        use = int(item.get('58') or 0)
+        if int(item.get('1') or 0) == 0 and use in spells:
+            item_spells[str(item['id'])] = use
+            wanted.add(use)
     # Spells named by trigger effects (Lightning Shield's periodic bolt, Cyclone's knock-up).
     frontier = set(wanted)
     while frontier:
@@ -119,7 +127,7 @@ def build_skill_data(assets):
     out_spells = {str(s): _spell(spells[s], names, visuals) for s in sorted(wanted)}
     used = {e for s in out_spells.values() for e in s['effects']}
     return dict(spells=out_spells, effects={str(e): _effect(effects[e]) for e in sorted(used) if e in effects},
-                talents=sorted(talents, key=lambda t: t['id']), classes=classes)
+                talents=sorted(talents, key=lambda t: t['id']), classes=classes, item_spells=item_spells)
 
 
 def main():
@@ -129,7 +137,8 @@ def main():
     args = parser.parse_args()
     data = build_skill_data(args.assets)
     write_json(Path(args.out), data)
-    print(f"Skill data: {len(data['spells'])} spells, {len(data['effects'])} effects, {len(data['talents'])} talents")
+    print(f"Skill data: {len(data['spells'])} spells, {len(data['effects'])} effects, {len(data['talents'])} talents, "
+          f"{len(data['item_spells'])} consumables")
 
 
 if __name__ == '__main__':

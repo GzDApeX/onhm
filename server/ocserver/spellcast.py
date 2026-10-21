@@ -123,12 +123,13 @@ class SpellCaster:
             return target, mob['pos'], wire.OUT_OF_RANGE
         return target, mob['pos'], None
 
-    def cast(self, entry, target):
+    def cast(self, entry, target, item=False):
+        """`item`: the use spell of a consumable (consumables.py): not in the spellbook, no cost."""
         g = self.g
         if g.combat.hero_dead:
             return False
         spell = self.book.get(entry)
-        if entry not in g.known or spell is None:
+        if (entry not in g.known and not item) or spell is None:
             return self.fail(entry, wire.INVALID_SPELL)       # [C] CanCast: unknown spell
         now = time.monotonic()
         if g.casting or now < g.ready_at:
@@ -139,7 +140,7 @@ class SpellCaster:
         if error:
             return self.fail(entry, error)
         mods = self.modifiers()
-        cost = max(0, round(sp.modified(spell.cost, spell, mods, sp.OP_COST)))
+        cost = 0 if item else max(0, round(sp.modified(spell.cost, spell, mods, sp.OP_COST)))
         if cost > self.s.hero_fields.get(ch.F_RESOURCE, 0):
             return self.fail(entry, NO_POWER_ERROR.get(spell.power, wire.NO_MANA))
         cast_ms = max(0, min(10000, round(sp.modified(spell.cast, spell, mods, sp.OP_CAST_TIME))))
@@ -289,6 +290,10 @@ class SpellCaster:
                 crit = self.crit(spell, e, mods, attributes)
                 value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
                 self.g.heal_hero(spell.id, max(1, round(value)), crit)
+            elif e.type == sp.E_POWER:
+                self.restore(self.roll(e))
+            elif e.type == sp.E_TELEPORT and depth == 0:
+                self.later(0, self.s.travel.go_spot, e.misc)
             elif e.type == sp.E_TRIGGER and depth < 2:
                 triggered = self.book.get(e.misc)
                 if triggered and self.rng.random() * 100 < (e.base or 100):
@@ -313,7 +318,7 @@ class SpellCaster:
             self.s.send(0x02b6, wire.build_aura_add(unit, hero, spell.id, spell.visual, duration, duration, debuff))
             self.later(duration / 1000, self.aura_expired, unit, spell)
         for e in auras:
-            if e.type in (sp.A_PERIODIC_DAMAGE, sp.A_PERIODIC_HEAL):
+            if e.type in (sp.A_PERIODIC_DAMAGE, sp.A_PERIODIC_HEAL, sp.A_EAT, sp.A_DRINK):
                 period = spell.period or duration
                 ticks = max(1, duration // period)
                 value = max(1, round(sp.modified(self.roll(e), spell, mods, sp.OP_PERIODIC)))
@@ -347,15 +352,24 @@ class SpellCaster:
         self.apply(spell, target if target in self.g.creatures else 0, point, mods, depth)
 
     def tick(self, spell_id, unit, kind, value):
-        if kind == sp.A_PERIODIC_HEAL:
+        if kind in (sp.A_PERIODIC_HEAL, sp.A_EAT):
             if unit == self.hero() and not self.g.combat.hero_dead:
                 self.g.heal_hero(spell_id, value)
+        elif kind == sp.A_DRINK:
+            if unit == self.hero() and not self.g.combat.hero_dead:
+                self.restore(value)
         elif unit in self.g.creatures:
             self.g.hit(spell_id, unit, value)
 
     def aura_expired(self, unit, spell):
         if unit == self.hero() or unit in self.g.creatures:
             self.s.send(0x02b8, wire.build_aura_remove(unit, spell.id, spell.visual, self.hero()))
+
+    def restore(self, amount):
+        f = self.s.hero_fields
+        cur, top = f.get(ch.F_RESOURCE, 0), f.get(ch.F_MAX_RESOURCE, 0)
+        if cur < top:
+            self.s.gm.set_fields({ch.F_RESOURCE: min(top, cur + amount)})
 
     # -- resource regeneration ---------------------------------------------------------
     def _regen(self):

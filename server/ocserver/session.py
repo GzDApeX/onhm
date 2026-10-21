@@ -586,7 +586,7 @@ class WorldSession:
             log.info('%s bag delete rejected: %s', self.peer, result['error'])
 
     def on_use_item(self, payload):
-        # [C] SendUseItem @0x10004b568 (0x31B); handbooks only (crafting.py).
+        # [C] SendUseItem @0x10004b568 (0x31B): handbooks (crafting.py), potions/food/scrolls (consumables.py).
         from .crafting import parse_use_item
         if self.gameplay and self.world_ready:
             slot, guid, *_ = parse_use_item(payload)
