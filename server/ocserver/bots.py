@@ -114,6 +114,21 @@ REST_BELOW = 0.6                    # [I] clear mode: wait for everyone above 60
 THREAT_MULT = {1: 3.0}              # [I] warrior bots hold aggro
 HEAL_THREAT = 0.5                   # [I] threat per point healed, on every creature in the fight
 REVIVE_AFTER = 10.0                 # [I] seconds out of combat before a dead bot gets up
+# Mana and resting [I]: costs as the hero's spells (col 41 in the spell's power type); regen as the
+# hero's (spellcast.py: mana 2 % of max per 2 s, morale 2 and vigor 5 per 2 s). After a fight a
+# bot under REST_HP / REST_MANA sits down (0x0503 stand state SIT) and gets REST_RATE of its max
+# back per second until REST_UNTIL, standing up early when its master walks on.
+REST_HP, REST_MANA, REST_UNTIL, REST_RATE = 0.5, 0.4, 0.95, 0.05
+REST_LEAVE = 8.0                    # metres the master may walk away before a resting bot follows
+SIT, STAND = 1, 0                   # stand states [I values]
+REGEN_PER_SECOND = {1: 1.0, 3: 2.5}    # morale / vigor points; mana classes: 1 % of max
+UPDATE_EVERY = 2.0                  # seconds between resource updates to the client
+# Potions [I]: in a fight a bot under POTION_HP drinks its best healing potion (bot_brain.
+# best_potion), a caster under POTION_MANA its best mana potion; POTION_COOLDOWN between drinks.
+POTION_HP, POTION_MANA, POTION_COOLDOWN = 0.3, 0.2, 60.0
+# Positioning [I]: ranged bots stand RANGED_STAND metres from their target on their master's side,
+# fanned out by SPREAD degrees per slot so one area spell does not catch them all.
+RANGED_STAND, SPREAD = 12.0, 35.0
 
 
 def threat_mult(bot):
@@ -163,6 +178,7 @@ class Bot(gr.Member):
         self.stats = hero_stats.compute(self.klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},
                                         start=kit['stats'] if kit else None)
         self.max_hp = self.hp = self.stats['max_hp']
+        self.max_mana = self.mana = max(1, self.stats.get('max_resource', 100))
         game = self.master.gameplay
         self.book = brain.sort_spells(game.book if game is not None else None, self.klass, self.level)
 
@@ -179,7 +195,7 @@ class Bot(gr.Member):
         x, y, z = self.pos
         return tp.Member(self.guid, self.name, race=self.race, klass=self.klass, gender=self.gender,
                          level=self.level, hp_pct=max(0, min(100, round(100 * self.hp / self.max_hp))),
-                         power_pct=100, online=self.online, map_id=self.map_id or 0,
+                         power_pct=max(0, min(100, round(100 * self.mana / self.max_mana))), online=self.online, map_id=self.map_id or 0,
                          instance=gr.instance_id(self.master) if self.master else 0, x=x, y=y, z=z)
 
     def same_place(self, other):
@@ -208,7 +224,8 @@ class Bot(gr.Member):
     def fields(self):
         f = {ch.F_LEVEL: self.level, ch.F_GENDER: self.gender, ch.F_RACE: self.race,
              ch.F_CLASS: self.klass, ch.F_DISPLAY_ID: ch.player_display_id(self.race, self.gender),
-             ch.F_HP: self.hp, ch.F_MAX_HP: self.max_hp, ch.F_RESOURCE: 100, ch.F_MAX_RESOURCE: 100,
+             ch.F_HP: self.hp, ch.F_MAX_HP: self.max_hp, ch.F_RESOURCE: int(self.mana),
+             ch.F_MAX_RESOURCE: self.max_mana,
              ch.F_WALK_SPEED: ch.f32_bits(self.master.cfg.walk_speed),
              ch.F_RUN_SPEED: ch.f32_bits(self.master.cfg.run_speed)}
         f.update(zip(ch.F_APPEARANCE, self.looks))
@@ -300,7 +317,7 @@ class Bot(gr.Member):
         return out
 
     def ready(self, spell, now):
-        return self.cooldowns.get(spell.id, 0) <= now
+        return self.cooldowns.get(spell.id, 0) <= now and spell.cost <= self.mana
 
     def reach(self, spell):
         return min(spell.range, RANGED) if spell.range else MELEE
@@ -323,6 +340,8 @@ class Bot(gr.Member):
     def cast_spell(self, spell, target, point, done):
         now = time.monotonic()
         self.cooldowns[spell.id] = now + spell.cooldown / 1000
+        if spell.cost:
+            self.set_mana(self.mana - spell.cost)
         s = self.master
         duration = max(0, min(5000, spell.cast))
         s.send(0x024a, sp.build_spell_start(self.guid, spell.id, duration, spell.visual, target, point))
@@ -413,7 +432,7 @@ class Bot(gr.Member):
                 continue
             reach = radius * 0.6 if around_me else self.reach(spell)
             if math.dist(self.pos, mob['pos']) > reach:
-                self.walk(mob['pos'], reach * 0.8)
+                self.approach(mob['pos'], reach)
                 return True
             amount = self.roll(spell)
             self.cast_spell(spell, target, mob['pos'],
@@ -423,11 +442,33 @@ class Bot(gr.Member):
         if spell is None:
             return True                          # everything on cooldown: wait
         if math.dist(self.pos, mob['pos']) > self.reach(spell):
-            self.walk(mob['pos'], self.reach(spell) * 0.8)
+            self.approach(mob['pos'], self.reach(spell))
             return True
         amount = self.roll(spell)
         self.cast_spell(spell, target, mob['pos'], lambda g: g.hit(spell.id, target, amount, attacker=self.guid))
         return True
+
+    def approach(self, goal, reach):
+        """Melee: walk up to the target. Ranged: to this bot's stand spot (stand_spot)."""
+        if reach <= MELEE * 1.5:
+            return self.walk(goal, reach * 0.8)
+        self.walk(self.stand_spot(goal, reach))
+
+    def stand_spot(self, goal, reach):
+        """RANGED_STAND (or less, inside `reach`) from `goal` towards the master, turned by
+        SPREAD degrees per slot (0, +1, -1, +2 ...)."""
+        hx, _hy, hz = self.master.hero_pos
+        dx, dz = hx - goal[0], hz - goal[2]
+        norm = math.hypot(dx, dz)
+        if norm < 0.5:                                  # the master stands on it: use the bot's side
+            dx, dz = self.pos[0] - goal[0], self.pos[2] - goal[2]
+            norm = math.hypot(dx, dz) or 1.0
+        step = (self.slot + 1) // 2 * (1 if self.slot % 2 else -1)
+        angle = math.radians(SPREAD * step)
+        ux, uz = dx / norm, dz / norm
+        rx, rz = ux * math.cos(angle) - uz * math.sin(angle), ux * math.sin(angle) + uz * math.cos(angle)
+        d = min(RANGED_STAND, reach * 0.8)
+        return (goal[0] + rx * d, goal[1], goal[2] + rz * d)
 
     def puller(self):
         """Clear mode: is this the bot that pulls (the tank bot, else the first damage bot)?"""
@@ -443,6 +484,8 @@ class Bot(gr.Member):
             return False
         if any(p[1] < REST_BELOW * p[2] for p in self.party()):
             return False                      # rest: the healer tops up meanwhile
+        if any(b.resting for b in Bots.of(self.master.server).mine(self.master)):
+            return False                      # someone is sitting down to drink
         hero = self.master.hero_pos
         targets = [(math.dist(m['pos'], hero), g) for g, m in game.creatures.items()
                    if m['hp'] > 0 and not m.get('passive') and not game.is_dummy(m)
@@ -463,6 +506,8 @@ class Bot(gr.Member):
         cs = getattr(game, 'creature_spells', None)
         if cs is not None and cs.bot_react(self, time.monotonic()):
             return True                       # controlled, dodging an area spell or interrupting
+        if self.drink(game):
+            return True
         if Bots.of(self.master.server).clearing(self.master) and self.puller() and self.pull(game):
             return True
         if not any(self.book.values()):
@@ -505,6 +550,88 @@ class Bot(gr.Member):
         for guid, mob in game.creatures.items():
             if mob.get('ai') == 'chase':
                 game.combat.add_threat(guid, self.guid, amount * HEAL_THREAT)
+
+    # -- mana, potions and rest ------------------------------------------------------
+    resting = False
+    potion_at = 0.0                 # monotonic time the next potion is allowed
+    mana_sent = 0.0                 # loop time of the last resource update
+
+    def set_mana(self, mana, send=True):
+        self.mana = max(0.0, min(float(self.max_mana), mana))
+        if send:
+            self.mana_sent = self.master.server.loop.time()
+            self.master.send(0x009e, world.build_value_update(self.guid, {ch.F_RESOURCE: int(self.mana)}))
+
+    def regen(self, dt):
+        """Every tick: the hero's resource regeneration, or REST_RATE while sitting."""
+        if not self.alive:
+            return
+        if self.resting:
+            self.set_hp(self.hp + max(1, round(REST_RATE * self.max_hp * dt)))
+            gain = REST_RATE * self.max_mana * dt
+        else:
+            gain = REGEN_PER_SECOND.get(self.klass, 0.01 * self.max_mana) * dt
+        if self.mana < self.max_mana:
+            now = self.master.server.loop.time()
+            self.set_mana(self.mana + gain, send=self.resting or now - self.mana_sent >= UPDATE_EVERY
+                          or self.mana + gain >= self.max_mana)
+
+    def uses_mana(self):
+        return self.klass not in REGEN_PER_SECOND
+
+    def low(self):
+        return self.hp < REST_HP * self.max_hp or (self.uses_mana() and self.mana < REST_MANA * self.max_mana)
+
+    def full(self):
+        return self.hp >= REST_UNTIL * self.max_hp and (not self.uses_mana() or self.mana >= REST_UNTIL * self.max_mana)
+
+    def sit(self, on):
+        if on == self.resting:
+            return
+        from .protocol.services import build_stand_state
+        self.resting = on
+        self.master.send(0x0503, build_stand_state(self.guid, SIT if on else STAND))
+        log.info('%s bot %s %s', self.master.peer, self.name, 'sits down to rest' if on else 'stands up')
+
+    def rest(self):
+        """Out of combat: sit while low and the master stays near; True while resting."""
+        if not self.resting and not self.low():
+            return False
+        if self.full() or math.dist(self.pos, self.spot()) > REST_LEAVE:
+            self.sit(False)
+            return False
+        self.sit(True)
+        return True
+
+    def drink(self, game):
+        """In a fight: a potion under POTION_HP (healing) / POTION_MANA (mana)."""
+        now = time.monotonic()
+        if now < self.potion_at or not game.creatures:
+            return False
+        catalog = getattr(self.master.server, 'item_catalog', {})
+        if self.hp < POTION_HP * self.max_hp:
+            kind = spl.E_HEAL
+        elif self.uses_mana() and self.mana < POTION_MANA * self.max_mana:
+            kind = spl.E_POWER
+        else:
+            return False
+        found = brain.best_potion(game.book, catalog, self.level, kind)
+        if found is None:
+            return False
+        spell, effect = found
+        amount = effect.base + (random.randint(0, effect.rand) if effect.rand > 0 else 0)
+        self.potion_at = now + POTION_COOLDOWN
+        s = self.master
+        s.send(0x024b, sp.build_spell_go(self.guid, spell.id, spell.visual, self.guid, self.pos, 0))
+        if kind == spl.E_HEAL:
+            before = self.hp
+            self.set_hp(self.hp + amount)
+            s.send(0x0256, sp.build_spell_damage_log(self.guid, self.guid, spell.id, sp.DAMAGE_HEAL,
+                                                     self.hp - before, ch.wire_guid(s.selected_guid)))
+        else:
+            self.set_mana(self.mana + amount)
+        log.info('%s bot %s drinks %s', s.peer, self.name, spell.name)
+        return True
 
     # -- taking hits ----------------------------------------------------------------
     def set_hp(self, hp):
@@ -554,6 +681,8 @@ class Bot(gr.Member):
     def revive(self):
         self.dead_since = None
         self.hp = self.max_hp
+        self.mana = self.max_mana
+        self.resting = False
         self.master.send(0x0502, build_player_revive(self.guid, self.pos, self.hp, self.max_hp, 100, 100))
         log.info('%s bot %s revived', self.master.peer, self.name)
 
@@ -592,7 +721,10 @@ class Bot(gr.Member):
             return self.pvp.drive(self)
         if not self.alive:
             return self.recover()
-        if not self.fight():
+        self.regen(TICK)
+        if self.fight():
+            self.sit(False)
+        elif not self.rest():
             self.follow()
 
     def follow(self):

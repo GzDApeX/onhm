@@ -6,7 +6,7 @@ import unittest
 import unittest.mock
 
 from ocserver import bot_brain as brain, bots
-from ocserver.protocol import team as tp
+from ocserver.protocol import character as ch, team as tp, world
 from ocserver.protocol.packet import PacketWriter
 import test_quests as tq
 
@@ -334,3 +334,86 @@ class QueueTests(unittest.TestCase):
         self.assertIsNone(q.resolve(1))                         # its legend entry needs 60
         self.assertIsNone(q.resolve(4))                         # Eristar needs 30
         self.assertEqual(q.resolve(-1), (2, 15))                # random: highest allowed (Swamp Eye 20)
+
+
+class UpkeepTests(tq.QuestFlowTests):
+    """Mana, resting, potions and ranged positioning (bots.py)."""
+    givers = []
+    test_offer_accept_kill_turn_in = None
+    test_low_level_list_and_relog_restores_log = None
+
+    async def chat(self, text):
+        self.send(0x420, PacketWriter().u32(3).u64(0).str16(text).str16('').bytes())
+        return await self.frames()
+
+    async def bot(self, klass='mage'):
+        await self.chat(f'.bot add {klass}')
+        return bots.Bots.of(self.server).mine(self.session)[0]
+
+    async def test_spells_cost_mana_and_it_comes_back(self):
+        from ocserver import spells as spl
+        bot = await self.bot()
+        spell = spl.Spell(9001, 'Test Bolt', cost=30)
+        bot.mana = 20
+        self.assertFalse(bot.ready(spell, 0))                  # can't afford it
+        bot.mana = 100
+        self.assertTrue(bot.ready(spell, 0))
+        bot.cast_spell(spell, 0, bot.pos, lambda g: None)
+        self.assertEqual(bot.mana, 70)
+        self.assertIn((0x9e, world.build_value_update(bot.guid, {ch.F_RESOURCE: 70})), await self.frames())
+        before = bot.mana
+        bot.regen(1.0)
+        self.assertAlmostEqual(bot.mana, min(bot.max_mana, before + 0.01 * bot.max_mana))
+
+    async def test_low_bot_sits_down_and_stands_when_full(self):
+        bot = await self.bot()
+        await self.frames()
+        bot.hp = bot.max_hp // 4
+        bot.tick()                                             # no fight: sits down
+        self.assertTrue(bot.resting)
+        self.assertIn(0x503, [op for op, _ in await self.frames()])
+        hp = bot.hp
+        bot.regen(1.0)
+        self.assertGreater(bot.hp, hp)                         # resting heals quickly
+        bot.hp, bot.mana = bot.max_hp, bot.max_mana
+        bot.tick()
+        self.assertFalse(bot.resting)                          # full: stands up
+
+    async def test_resting_bot_follows_when_the_master_walks_off(self):
+        bot = await self.bot()
+        bot.hp = bot.max_hp // 4
+        bot.tick()
+        self.assertTrue(bot.resting)
+        x, y, z = self.session.hero_pos
+        self.session.hero_pos = (x + 30, y, z)
+        bot.tick()
+        self.assertFalse(bot.resting)
+
+    async def test_hurt_bot_drinks_a_potion_in_a_fight(self):
+        from ocserver import spells as spl
+        bot = await self.bot('warrior')
+        book = self.game.book
+        book.spells[294] = spl.Spell(294, 'Healing Potion', effects=[spl.Effect(425, 1, 0, 0, spl.E_HEAL, 0, 476, 0, 0)])
+        book.item_spells[3712] = 294
+        self.server.item_catalog[3712] = dict(raw={'16': 1})
+        wolf = self.game.add_creature(tq.WOLF)
+        self.game.combat.aggro(wolf)
+        await self.frames()
+        bot.hp = 10
+        self.assertTrue(bot.drink(self.game))
+        self.assertEqual(bot.hp, min(bot.max_hp, 10 + 476))
+        bot.hp = 10
+        self.assertFalse(bot.drink(self.game))                 # cooldown
+
+    async def test_ranged_bots_fan_out_at_their_distance(self):
+        import math
+        mage = await self.bot('mage')
+        await self.chat('.bot add ranger')
+        ranger = bots.Bots.of(self.server).mine(self.session)[1]
+        x, y, z = self.session.hero_pos
+        target = (x, y, z + 30)
+        a, b = mage.stand_spot(target, 30), ranger.stand_spot(target, 30)
+        self.assertAlmostEqual(math.dist(a, target), bots.RANGED_STAND)
+        self.assertAlmostEqual(math.dist(b, target), bots.RANGED_STAND)
+        self.assertGreater(math.dist(a, b), 5)                 # not on one spot
+        self.assertLess(math.dist(a, self.session.hero_pos), 30)   # on the master's side

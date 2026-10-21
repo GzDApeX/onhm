@@ -130,3 +130,20 @@ def sort_spells(book, klass, level):
 
 def area_radius(spell):
     return max((e.radius for e in spell.effects if e.affect in AREA_AFFECTS | GROUP_HEAL_AFFECTS), default=0) or 6.0
+
+
+def best_potion(book, catalog, level, effect_type):
+    """The strongest potion spell (healing: sp.E_HEAL, mana: sp.E_POWER) a bot of `level` may
+    drink: consumables whose use spell has that immediate effect, required level (col 16) at most
+    `level` [I: bots carry an endless supply]."""
+    best = None
+    for entry, spell_id in getattr(book, 'item_spells', {}).items() if book is not None else ():
+        raw = (catalog.get(entry) or {}).get('raw') or {}
+        need = int(raw.get('16', 0) or 0)
+        if need > level:
+            continue
+        spell = book.get(spell_id)
+        effect = next((e for e in spell.effects if not e.aura and e.type == effect_type), None) if spell else None
+        if effect is not None and (best is None or effect.base > best[1].base):
+            best = (spell, effect)
+    return best
