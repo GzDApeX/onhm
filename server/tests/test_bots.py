@@ -190,6 +190,24 @@ class BotFlowTests(tq.QuestFlowTests):
         self.assertEqual(bot.hp, bot.max_hp)
         self.assertIn(0x502, [op for op, _ in await self.frames()])
 
+    async def test_dungeon_entry_fills_the_group_and_exit_dismisses_it(self):
+        from types import SimpleNamespace
+        manager = bots.Bots.of(self.server)
+        await self.chat('.bot add monk Sera')                  # added by hand: stays
+        self.session.instance = SimpleNamespace(id=1, dungeon=SimpleNamespace(map_id=14))
+        manager.entered(self.session)
+        mine = manager.mine(self.session)
+        self.assertEqual(sorted(b.klass for b in mine), [2, 3, 4])     # warrior hero: + mage, ranger
+        self.assertEqual([b.auto for b in mine], [False, True, True])
+        self.session.instance = None
+        manager.entered(self.session)
+        self.assertEqual([b.name for b in manager.mine(self.session)], ['Sera'])
+        manager.auto_off.add(self.guid)
+        self.session.instance = SimpleNamespace(id=1, dungeon=SimpleNamespace(map_id=14))
+        manager.entered(self.session)
+        self.assertEqual(len(manager.mine(self.session)), 1)
+        self.session.instance = None
+
     async def test_bot_party_fills_the_group_without_the_hero_in_its_own_frames(self):
         frames = await self.chat('.bot party')
         self.assertEqual(sorted(b.klass for b in bots.Bots.of(self.server).mine(self.session)), [2, 3, 4])
@@ -304,3 +322,15 @@ class BotFlowTests(tq.QuestFlowTests):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class QueueTests(unittest.TestCase):
+    def test_table_and_resolve(self):
+        from ocserver import dungeon_queue as dq
+        self.assertEqual(len(dq.TABLE), 18)
+        q = dq.DungeonQueue.__new__(dq.DungeonQueue)
+        q.s = type('S', (), {'hero_fields': {}, 'selected_row': {'level': 25}})()
+        self.assertEqual(q.resolve(0), (0, 14))                 # Knahswahs, level 10+
+        self.assertIsNone(q.resolve(1))                         # its legend entry needs 60
+        self.assertIsNone(q.resolve(4))                         # Eristar needs 30
+        self.assertEqual(q.resolve(-1), (2, 15))                # random: highest allowed (Swamp Eye 20)

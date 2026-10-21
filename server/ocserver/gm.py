@@ -472,11 +472,16 @@ class GMCommands:
         self.reply(f"Travelling to {data.spots[spot]['name']}.", t)
 
     def cmd_bot(self, args, t):
-        """.bot party | .bot clear | .bot stop | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list - party bots"""
+        """.bot party | .bot auto on|off | .bot clear | .bot stop | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list - party bots"""
         from .bots import Bots, CLASSES
         bots = Bots.of(self.s.server)
         sub = args[0].lower() if args else 'list'
-        if sub in ('clear', 'stop'):
+        if sub == 'auto' and len(args) == 2 and args[1].lower() in ('on', 'off'):
+            me = __import__('ocserver.protocol.character', fromlist=['wire_guid']).wire_guid(self.s.selected_guid)
+            (bots.auto_off.discard if args[1].lower() == 'on' else bots.auto_off.add)(me)
+            self.reply("Dungeons now fill your group with bots." if args[1].lower() == 'on'
+                       else "Dungeons no longer add bots to your group.", t)
+        elif sub in ('clear', 'stop'):
             if sub == 'clear' and not bots.mine(self.s):
                 raise ValueError('no bots: .bot party first')
             bots.set_clearing(self.s, sub == 'clear')

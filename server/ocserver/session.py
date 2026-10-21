@@ -388,8 +388,9 @@ class WorldSession:
             self.travel.arrived()   # standing in a trigger on arrival does not fire it
             self.social.enter()     # 0x0522 friends list after the hero exists (needs Hero)
             groups.Groups.of(self.server).entered(self)     # party frames (0x0410)
-            if getattr(self.server, "bots", None) is not None:
-                self.server.bots.entered(self)              # party bots appear beside the hero
+            if getattr(self.server, "bots", None) is not None or getattr(self, "instance", None) is not None:
+                from .bots import Bots
+                Bots.of(self.server).entered(self)          # party bots; dungeons fill the group
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)
