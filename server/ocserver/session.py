@@ -455,10 +455,11 @@ class WorldSession:
             self.gameplay.target = target if target in self.gameplay.creatures else 0
 
     def on_start_attack(self, payload):
-        # [C] SendStartAttack @0x10003760c; use saved SendChangeTarget target.
-        # [I policy] Initial prototype performs one basic hit per start request.
+        # [C] SendStartAttack @0x10003760c on the saved SendChangeTarget target: the swing loop
+        # (autoattack.py; 0x013B start, 0x013E per swing, 0x013D stop).
         if self.gameplay and self.world_ready:
-            self.gameplay.cast(5, self.gameplay.target)
+            from . import autoattack
+            autoattack.of(self.gameplay).start()
 
     def on_release_soul(self, payload):
         # [C] SendReleaseSoul @0x1000623a4 (0x501, empty) from DlgRevival -> 0x502 revive.

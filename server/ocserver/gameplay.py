@@ -165,6 +165,9 @@ class Gameplay:
             if timer:
                 timer.cancel()
         self.refresh_timer = self.cast_timer = None
+        swings = getattr(self, '_autoattack', None)
+        if swings is not None:
+            swings.stop(notify=False)                 # map change / logout ends auto attack
         self.creatures.clear()
         self.target = 0
         self.casting = False
@@ -535,9 +538,10 @@ class Gameplay:
         self.s.send(0x0256, spell.build_spell_damage_log(healer or hero, hero, entry, spell.DAMAGE_HEAL,
                                                          value - before, hero))
 
-    def hit(self, entry, target, amount, result=spell.DAMAGE_HIT, attacker=0):
+    def hit(self, entry, target, amount, result=spell.DAMAGE_HIT, attacker=0, log_damage=True):
         """`attacker`: the unit dealing it (a party bot, bots.py); the log's source stays the
-        hero, which the client needs to draw the number."""
+        hero, which the client needs to draw the number. `log_damage` False: the caller already
+        showed the number (auto attack's 0x013E swing record, autoattack.py)."""
         mob = self.creatures.get(target)
         if self.closed or not self.s.world_ready or mob is None:
             return
@@ -552,8 +556,9 @@ class Gameplay:
         mob['hp'] = max(1 if dummy else 0, mob['hp'] - amount)
         self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
         # Floating damage number (HandleSpellDamageLog); the hero is the source.
-        self.s.send(0x0256, spell.build_spell_damage_log(
-            attacker or hero, target, entry, result, before - mob['hp'], hero))
+        if log_damage:
+            self.s.send(0x0256, spell.build_spell_damage_log(
+                attacker or hero, target, entry, result, before - mob['hp'], hero))
         if dummy and mob['hp'] == 1 and not mob.get('refilling'):
             mob['refilling'] = True
             self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
