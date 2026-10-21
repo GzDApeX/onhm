@@ -475,6 +475,14 @@ def build_storage_upgrades(assets):
             for r in sorted(rows, key=lambda r: r['id'])]
 
 
+def build_dungeon_rewards(assets):
+    """dungeon_rewards.json (dungeon_mode.py): [C data] dungeon_reward col1 map, col2 1 = legend,
+    col3 reward item (the finder's box), col4 copper, col5 XP. The finder panel shows col4/col5."""
+    rows = parse_ftable(read_gbmp_zip_entry(Path(assets) / 'tables.bin', 'tables/dungeon_reward.tbl'))[1]
+    return [dict(map=r['1'], legend=r['2'], item=r['3'], copper=r['4'], xp=r['5'])
+            for r in sorted(rows, key=lambda r: r['id'])]
+
+
 def write_json(out, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.tmp')
@@ -495,6 +503,7 @@ def main():
     write_json(out.with_name('npcs.json'), build_npc_data(args.assets))
     write_json(out.with_name('quests.json'), build_quest_data(args.assets))
     write_json(out.with_name('storage_upgrade.json'), build_storage_upgrades(args.assets))
+    write_json(out.with_name('dungeon_rewards.json'), build_dungeon_rewards(args.assets))
     def ios(name):
         return parse_ftable(read_gbmp_zip_entry(Path(args.assets) / 'tables.bin', 'tables/' + name + '.tbl'))[1]
     from .services import build_daily_bonus

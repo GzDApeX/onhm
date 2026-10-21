@@ -77,9 +77,7 @@ class ModeFlowTests(test_groups.World):
         s = self.session(self.a)
         self.a.send(dm.C_REWARD_INFO, struct.pack('<i', 0))
         index, xp, copper = struct.unpack('<iII', await self.a.until(dm.REWARD_INFO))
-        self.assertEqual(index, 0)
-        self.assertGreater(xp, 0)
-        self.assertGreater(copper, 0)
+        self.assertEqual((index, xp, copper), (0, 7400, 10000))   # dungeon_reward: what the panel shows
         self.a.send(dm.C_TODAY, struct.pack('<Q', self.a.guid))
         self.assertEqual(await self.a.until(dm.TODAY), b'')
         self.a.chat('.dungeon 14')

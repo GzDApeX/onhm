@@ -32,12 +32,15 @@ Policy [I]:
   - A dungeon is finished when every boss (creature_proto col 3 in BOSS_RANKS) spawned on its map
     is dead in the instance. Then every hero inside records it for today (UTC, in memory), legend
     runs count on the Dungeon leaderboard, and heroes who came from the queue get its reward.
-  - Queue rewards: A = XP, 10 kills of the dungeon's level; B = 10 x level^2 copper; legend x2.
+  - Queue rewards: the client's dungeon_reward table (dungeon_rewards.json: XP, copper and a
+    reward box per dungeon and mode), the numbers the finder panel shows [C data].
 """
+import json
 import logging
 import statistics
 import struct
 import time
+from pathlib import Path
 
 from .protocol import character as ch
 
@@ -184,17 +187,31 @@ def creature_stats(session, level, hp):
     return DungeonModes.of(session.server).scale(level, hp, need)
 
 
-def rewards(session, spec):
-    """(xp, copper) for a queue entry."""
-    from .bot_brain import dungeon_level
+REWARDS = Path(__file__).resolve().parents[1] / 'data' / 'catalog' / 'dungeon_rewards.json'
+
+
+def reward_rows(server):
+    """(map id, legend) -> dungeon_reward row (game_data.build_dungeon_rewards)."""
+    rows = getattr(server, 'dungeon_rewards', None)
+    if rows is None:
+        raw = json.loads(REWARDS.read_text()) if REWARDS.exists() else []
+        rows = server.dungeon_rewards = {(r['map'], bool(r['legend'])): r for r in raw}
+    return rows
+
+
+def reward(session, spec):
+    """The queue entry's dungeon_reward row (xp, copper, item), or None."""
     from .dungeon_queue import TABLE
-    from . import progression
     if not 0 <= spec < len(TABLE):
-        return 0, 0
+        return None
     map_id, legend = TABLE[spec]
-    level = legend or dungeon_level(session.server, map_id) or 1
-    mult = 2 if legend else 1
-    return mult * 10 * progression.kill_xp(level, level), mult * 10 * level * level
+    return reward_rows(session.server).get((map_id, bool(legend)))
+
+
+def rewards(session, spec):
+    """(xp, copper) for a queue entry: what the client's finder panel shows (dungeon_reward)."""
+    row = reward(session, spec)
+    return (row['xp'], row['copper']) if row else (0, 0)
 
 
 def on_kill(session, mob):
@@ -237,11 +254,18 @@ def finish(session, dungeon, legend):
     from .dungeon_queue import TABLE
     if TABLE[queued][0] != dungeon.map_id:
         return
-    xp, copper = rewards(session, queued)
+    row = reward(session, queued) or dict(xp=0, copper=0, item=0)
+    xp, copper = row['xp'], row['copper']
     session.gameplay.grant_xp(xp, f'dungeon finder: {dungeon.name}')
     session.gameplay.npcs.set_money(session.gameplay.npcs.money() + copper)
-    session.party.system(f"Dungeon finder reward: {xp} XP and {copper // 10000}g "
-                         f"{copper % 10000 // 100}s {copper % 100}c.")
+    catalog = getattr(session.server, 'item_catalog', {})
+    box = ''
+    if row.get('item') in catalog:
+        from .item_service import spawn_item
+        status, _ = spawn_item(session.server, session.db, catalog, session.selected_row['name'], row['item'], 1)
+        box = f" and {catalog[row['item']].get('name', 'a reward box')}" if status == 200 else ''
+    session.party.system(f"Dungeon finder reward: {xp} XP, {copper // 10000}g "
+                         f"{copper % 10000 // 100}s {copper % 100}c{box}.")
 
 
 def handlers(session) -> dict:
