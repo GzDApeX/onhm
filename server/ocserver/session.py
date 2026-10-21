@@ -5,8 +5,8 @@ import math
 import time
 from pathlib import Path
 
-from . import (auction, gm, groups, hero_stats, instances, loot, mail, menu_replies, npcs, progression,
-               quests, server_tables, social, talents, travel)
+from . import (auction, channels, gm, groups, guilds, hero_stats, instances, loot, mail, menu_replies,
+               npcs, progression, quests, server_tables, social, talents, titles, travel)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -124,6 +124,9 @@ class WorldSession:
         self.handlers.update(pvp.handlers(self))            # duels, PvP zones
         self.handlers.update(arena.handlers(self))          # arena queue, matches, top lists
         self.handlers.update(leaderboard.handlers(self))    # weekly tournaments
+        self.handlers.update(guilds.handlers(self))
+        self.handlers.update(channels.handlers(self))
+        self.handlers.update(titles.handlers(self))
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
@@ -366,6 +369,8 @@ class WorldSession:
                       character.F_RUN_SPEED: character.f32_bits(self.cfg.run_speed)}
             for idx, v in zip(character.F_APPEARANCE, bytes(r["appearance"] or b"")):
                 fields[idx] = v
+            guild_id, guild_name = guilds.tag(self)
+            fields[guilds.F_GUILD] = guild_id
             self.hero_fields = dict(fields)
             self.hero_pos = pos
             self.send(0x0094, world.build_hero_object_create(
@@ -373,7 +378,8 @@ class WorldSession:
                 equip=self._equip_block(), attributes=hero_stats.pack_attributes(stats["attributes"]),
                 quests=self.gameplay.quests.log_records() if self.gameplay else (),
                 instance=self.instance.id if self.instance is not None else 0,
-                facing=self.travel.take_arrival_facing()))
+                facing=self.travel.take_arrival_facing(), guild_name=guild_name,
+                title=titles.current(self.db, self.selected_guid)))
             # Spell book + tutorials-complete + skill bar; without it the HUD stays hidden.
             self.send(0x0246, self.gameplay.prepare() if self.gameplay else spell.build_spell_init())
         if self.cfg.send_hero_object:
@@ -395,6 +401,7 @@ class WorldSession:
             if getattr(self.server, "bots", None) is not None or getattr(self, "instance", None) is not None:
                 from .bots import Bots
                 Bots.of(self.server).entered(self)          # party bots; dungeons fill the group
+            guilds.of(self).entered()                       # the bots' guild name tags
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)

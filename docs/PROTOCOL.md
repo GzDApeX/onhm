@@ -13,8 +13,8 @@ the helper's address is given. S2C "server: sent" means the opcode appears in a 
 constant in `server/ocserver` (it may still be a fixed/canned payload); C2S "handled" means
 `WorldSession.handlers` has the opcode.
 
-Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
-(128 sent by the server); 524/524 entries have a documented payload.
+Coverage: 197 C→S send paths (123 handled by the server), 307 S→C handlers
+(152 sent by the server); 524/524 entries have a documented payload.
 
 
 ## Login, account, characters, purchases
@@ -439,7 +439,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleChangeFaction` @0x100024a24 · server: sent (protocol/pvp.py)
 - Payload: u64 unit guid (units only), u32 faction
 - Drives: Unit faction (unit+0x3b8) and a refresh (vfunc +0xa8): hostile/friendly colour and attackability.
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x009C S→C ObjectRemove
 `CGameSession::HandleObjectRemove` @0x100024400 · server: sent (bots.py, gameplay.py, gathering.py, item_service.py, loot.py, npcs.py, travel.py)
@@ -452,9 +452,9 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Drives: Fade-out (vfunc +0x90) of a unit, or a static object that has a model; unlike 0x009C the object stays known [I].
 
 #### 0x009E S→C ObjectValueUpdate
-`CGameSession::HandleObjectValueUpdate` @0x100025fb0 · server: sent (bots.py, combat.py, creature_spells.py, gameplay.py, gm.py, pvp.py)
+`CGameSession::HandleObjectValueUpdate` @0x100025fb0 · server: sent (bots.py, combat.py, creature_spells.py, gameplay.py, gm.py, guilds.py, pvp.py)
 - Payload: from the server code (`protocol/world.py`): 0x009E ObjectValueUpdate [C]. HandleObjectValueUpdate @0x100025fb0: u64 guid (unit if (hi & 0xa)==0xa, item if hi==4), then Object::LoadUpdateValueFromPacket @0x1001269d4: CBitMask::Init @0x1003d5ae8 = u32 bit_count + ceil(bit_count/32) u32 words, then one u32 per set bit in ascending field index (Object::SetU32Value).
-- See also: `bots.py`, `combat.py`, `creature_spells.py`, `gameplay.py`, `gm.py`, `protocol/world.py`, `pvp.py`, `pvp.py`, `spellcast.py`, `docs/GAMEPLAY.md`
+- See also: `bots.py`, `combat.py`, `creature_spells.py`, `gameplay.py`, `gm.py`, `guilds.py`, `protocol/world.py`, `pvp.py`, `pvp.py`, `spellcast.py`, `docs/GAMEPLAY.md`
 
 #### 0x009F S→C SOUpdateState
 `CGameSession::HandleSOUpdateState` @0x100024594 · server: sent (gathering.py)
@@ -567,20 +567,20 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: u64 target guid (hero+0x508). Not sent when the target is not a player (type 0x20a) or is busy; then prints "requested a duel" (0x3e0) locally.
 - Drives: Duel button in the target portrait menu (DlgTopBar::_DoInteractive). Server answers S2C 0x0197 to the target.
 - Called from: DlgTopBar::_DoInteractive
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0197 S→C Duel
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
 - Payload: u64 challenger guid
 - Drives: Duel request: DlgDuel::Request (accept/decline box). Auto-declines (C2S 0x0198) when the challenger is not visible or ignored.
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0198 C→S SendAnswerDuelRequest
 `CGameSession::SendAnswerDuelRequest(unsigned long long, bool, bool)` @0x10002c1f4 · server: handled (pvp.py)
 - Payload: u64 challenger guid, u8 accept, u8 blocked
 - Drives: DlgDuel accept/decline box. HandleDuel (S2C 0x0197) auto-declines with accept=0, blocked=0 when the challenger is not visible, and blocked=1 when the challenger is on the chat ignore list (DlgChatControl::IsPlayerMaskOff).
 - Called from: CGameSession::HandleDuel, DlgDuel::MsgBoxCallback, DlgDuel::Update
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0199 S→C Duel
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
@@ -592,7 +592,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
 - Payload: u64 challenger guid, f32 flag x, f32 flag z
 - Drives: Duel countdown starts: stores the flag position (height from CPhysics::GetHeight) in hero+0x8640, Hero::ResetDuelCountDown; chat line 0x3e2 when the guid is the hero, else 0x3e3 with the opponent's name. Leaving the area sends C2S 0x019F.
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x019B S→C Duel
 `CGameSession::HandleDuel` @0x100028074 · server: **not sent**
@@ -604,13 +604,13 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
 - Payload: u64 opponent guid
 - Drives: Duel begins: Hero::SetStartDuel, DlgDuel::StartDuel, chat line 0x3e4.
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x019D S→C Duel
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
 - Payload: empty
 - Drives: Duel over for the hero: Hero::SetEndDuel, DlgDuel::EndDuel.
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x019E S→C Duel
 `CGameSession::HandleDuel` @0x100028074 · server: **not sent**
@@ -623,7 +623,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: empty
 - Drives: DlgDuel::MsgTimerCallback: the hero left the duel area (the flag position from S2C 0x019A). Server should end the duel (0x019D) / announce the loser.
 - Called from: DlgDuel::MsgTimerCallback
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x01A0 S→C Duel
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
@@ -635,7 +635,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleDuel` @0x100028074 · server: sent (protocol/pvp.py)
 - Payload: str16 winner name, str16 loser name
 - Drives: Duel result line (1000) by name, for players out of sight.
-- See also: `protocol/pvp.py`, `pvp.py`
+- See also: `protocol/pvp.py`, `pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x01A2 C→S SendIsEnterPVPZone
 `CGameSession::SendIsEnterPVPZone(bool, unsigned int)` @0x10002c34c · server: handled (pvp.py)
@@ -737,9 +737,10 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - See also: `travel.py`, `docs/GAMEPLAY.md`
 
 #### 0x0232 S→C PlayerChangeGuild
-`CGameSession::HandlePlayerChangeGuild` @0x1000261b8 · server: **not sent**
+`CGameSession::HandlePlayerChangeGuild` @0x1000261b8 · server: sent (guilds.py)
 - Payload: u64 player guid, str16 guild name
 - Drives: Guild name over a player's head (unit+0xe8 string, then a nameplate refresh); players only.
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 
 ## Spells, talents, auras
@@ -1074,7 +1075,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: i32 bag slot, u64 item guid, SpellCastTarget (SpellCastTarget::Write @0x1000f9cb8)
 - Drives: Use item.
 - Called from: DlgItemInfo::SendUseItemCallback, DlgItemInfo::SendUseItemRequest
-- See also: `crafting.py`, `game_data.py`, `session.py`, `docs/GAMEPLAY.md`
+- See also: `crafting.py`, `game_data.py`, `guilds.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x031C S→C ItemUpdateCount
 `CGameSession::HandleItemUpdateCount` @0x10004e860 · server: sent (item_service.py)
@@ -1290,9 +1291,10 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - See also: `protocol/team.py`, `docs/GAMEPLAY.md`
 
 #### 0x0414 C→S SendVoiceChatCreated
-`CGameSession::SendVoiceChatCreated(string)` @0x1000704fc · server: **not handled**
+`CGameSession::SendVoiceChatCreated(string)` @0x1000704fc · server: handled (channels.py)
 - Payload: str16 voice room id
 - Drives: [U] no caller found.
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 
 ## Chat
@@ -1306,9 +1308,9 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - See also: `gm.py`, `protocol/chat.py`, `session.py`, `social.py`
 
 #### 0x0421 S→C ChatMessage
-`CGameSession::HandleChatMessage` @0x10005ba9c · server: sent (gm.py, groups.py, social.py)
+`CGameSession::HandleChatMessage` @0x10005ba9c · server: sent (channels.py, gm.py, groups.py, guilds.py, social.py)
 - Payload: from the server code (`protocol/chat.py`): 0x0421 CGameSession::HandleChatMessage @0x10005ba9c [C prefix]: u64 from guid; if (hi & 0x20a)==0x20a: str16 from name; elif (hi & 0x40a)==0x40a: u32 creature u64 to guid; same name rule u32 type, str16 text, [u32 (read only if >= 4 bytes remain)], then type-specific tails. Type values (ChatSystem::MessageType) [C], named by the chat bar labels in DlgChatText::_UpdateName @0x1001fe2f0 (strings 0x1a8..0x1af, 0x58e, 0x61c in string.bin en.bar): 0 Speak, 1 Yell, 2 Whisper, 3 Team, 4 Guild, 5 Local, 6 Global, 7 Trade, 11 Custom; 8 is an expression (text = its number, DlgChatControl::OnMessageHandl
-- See also: `gm.py`, `groups.py`, `protocol/chat.py`, `social.py`
+- See also: `channels.py`, `gm.py`, `groups.py`, `guilds.py`, `protocol/chat.py`, `social.py`
 
 #### 0x0422 S→C ServerChatCdTimeError
 `CGameSession::HandleServerChatCdTimeError` @0x100060f3c · server: **not sent**
@@ -1316,28 +1318,30 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Drives: Chat line 0x597 (sending too fast: server chat cooldown).
 
 #### 0x0423 C→S SendChatUIConfig
-`CGameSession::SendChatUIConfig(signed char*, signed char*)` @0x10005aa18 · server: **not handled**
+`CGameSession::SendChatUIConfig(signed char*, signed char*)` @0x10005aa18 · server: handled (channels.py)
 - Payload: u32 15, 15 x i8 channel filter values, u32 12, 12 x u8 flags (bools)
 - Drives: Chat channel/language filter changes (DlgChatControl). Answer S2C 0x0424 (empty handler).
 - Called from: DlgChatControl::OnLanguageFilterChanged
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 #### 0x0424 S→C ChatUIConfigUpdate_Resp
-`CGameSession::HandleChatUIConfigUpdate_Resp` @0x10005d018 · server: **not sent**
+`CGameSession::HandleChatUIConfigUpdate_Resp` @0x10005d018 · server: sent (channels.py)
 - Payload: empty (handler only prints "CGameSession::HandleChatUIConfigUpdate_Resp")
 - Drives: Ack of C2S 0x0423.
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 #### 0x0425 C→S SendChatGetPlayerInfo
-`CGameSession::SendChatGetPlayerInfo(string)` @0x1000439c4 · server: **not handled**
+`CGameSession::SendChatGetPlayerInfo(string)` @0x1000439c4 · server: handled (channels.py)
 - Payload: str16 player name
 - Drives: Tap a name in chat (DlgPlayerLink). Answer S2C 0x0426.
 - Called from: DlgPlayerLink::onClicked
-- See also: `docs/GAMEPLAY.md`
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 #### 0x0426 S→C ChatGetPlayerInfo
-`CGameSession::HandleChatGetPlayerInfo` @0x10005d024 · server: **not sent**
+`CGameSession::HandleChatGetPlayerInfo` @0x10005d024 · server: sent (channels.py)
 - Payload: read by DlgChatPlayerInfo::HandleChatGetPlayerInfo [U] (not yet decompiled)
 - Drives: Player info popup from a chat name (answer to C2S 0x0425).
-- See also: `docs/GAMEPLAY.md`
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 
 ## Quests
@@ -1924,7 +1928,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: u32 ArenaType, u8 1, u64 (param 3: arena/match id [I]); 13 bytes
 - Drives: CGameSession::UpdateArenaReadyState: the "arena ready" confirmation. Server then S2C 0x0824/0x0821.
 - Called from: CGameSession::UpdateArenaReadyState
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0813 S→C ArenaState
 `CGameSession::HandleArenaState` @0x10006410c · server: **not sent**
@@ -1936,14 +1940,14 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleArenaGetPlayerData(INetPacket&)` @0x1000638cc · server: handled (arena.py)
 - Payload: C2S 0x0814 SendArenaAbort-style empty packet sent from inside the S2C 0x0817 handler [C] (state mismatch).
 - Called from: (sent on S2C 0x0817)
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0814 C→S SendArenaAbort
 `CGameSession::SendArenaAbort()` @0x1000634a8 · server: handled (arena.py)
 - Payload: empty
 - Drives: Leave arena (CArena box, DlgPVPBattleResult close); also auto-sent by HandleArenaGetPlayerData in some states. Answer S2C 0x0815.
 - Called from: CArena::MsgBoxCallback, CArena::Update, DlgPVPBattleResult::ProcessBackKey, DlgPVPBattleResult::onClicked
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0815 S→C ArenaAbort
 `CGameSession::HandleArenaAbort` @0x100064770 · server: sent (protocol/pvp.py)
@@ -1956,52 +1960,52 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: u64 player guid
 - Drives: PvP window, team settings, watching tabs, and on world entry. Answer S2C 0x0817.
 - Called from: CGameSession::HandleCharacterEnterMapResp, CGameSession::OnHeroCreated, DlgPVPSetting::Show, DlgTeamSetting::ShowTab, DlgWatching::ShowTab, Game::DoFrame, IGM::Update
-- See also: `protocol/menus.py`, `protocol/pvp.py`
+- See also: `protocol/menus.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0817 S→C ArenaGetPlayerData
 `CGameSession::HandleArenaGetPlayerData` @0x1000638cc · server: sent (protocol/pvp.py)
 - Payload: u64 player guid; if it is the hero: CArena::LoadPVPModeFromNetpack @0x100174e58: u32 mode (0 none, 1 queued, 2/3 matched / waiting to enter, 4 fighting -> state 5), u32 arena type (CArena+0x10), i32 seconds queued, then FUN_100175024: u16 arena points [I], u8 n, n x record (FUN_100175c28, protocol/pvp.py Record): u64 guid, str16 name, u8 class (class icon), u8 arena type, u32 rank (0-based), u16 level [I], u32 rating [I], u16 wins, u16 draws, u16 losses, u16 [U] (types 0 and 2 kept), u16 points cap [I] (default 1500). If the guid is the player shown in DlgWatching: LoadPVPModeForWatchPlayer.
 - Drives: DlgTeamSetting and DlgPVPSetting arena panels; when DlgPVPBattleResult is open and DAT_100fd75d8 < 0 the client closes it and sends C2S 0x0814.
-- See also: `protocol/menus.py`, `protocol/pvp.py`
+- See also: `protocol/menus.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0818 C→S SendArenaGetTopPlayerData
 `CGameSession::SendArenaGetTopPlayerData(int, int, int)` @0x100063588 · server: handled (arena.py)
 - Payload: i32, i32, i32 (arena type, page start, count [I])
 - Drives: DlgPVPTopList. Answer S2C 0x0819.
 - Called from: DlgPVPTopList::LoadSearchInfo, DlgPVPTopList::onClicked, DlgPVPTopList::onReleased, Hero::StartInteractive
-- See also: `protocol/pvp.py`
+- See also: `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0819 S→C ArenaGetTopPlayerData
 `CGameSession::HandleArenaGetTopPlayerData` @0x1000647c0 · server: sent (protocol/pvp.py)
 - Payload: FUN_100174c60: u32 arena type (0 / 2), u32 total entries (ScrollCycle::SetItems), u32 start index, i32 n, n x record (FUN_100175c28, protocol/pvp.py Record): u64 guid, str16 name, u8 class (class icon), u8 arena type, u32 rank (0-based), u16 level [I], u32 rating [I], u16 wins, u16 draws, u16 losses, u16 [U]
 - Drives: DlgPVPTopList refresh / show.
-- See also: `protocol/pvp.py`
+- See also: `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x081A C→S SendArenaGetSearchFromTopList
 `CGameSession::SendArenaGetSearchFromTopList(string, bool)` @0x1000636e0 · server: handled (arena.py)
 - Payload: str16 player name, u8 (param 3)
 - Drives: DlgPVPTopList search. Answer S2C 0x081B.
 - Called from: DlgPVPTopList::MessageInputCallback, DlgPVPTopList::Show, DlgPVPTopList::onClicked
-- See also: `protocol/pvp.py`
+- See also: `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x081B S→C ArenaGetSearchFromTopList
 `CGameSession::HandleArenaGetSearchFromTopList` @0x100064838 · server: sent (protocol/pvp.py)
 - Payload: DlgPVPTopList::LoadSearchInfo @0x100289b18: u8 jump, i8 n, n x record (FUN_100175c28, protocol/pvp.py Record): u64 guid, str16 name, u8 class (class icon), u8 arena type, u32 rank (0-based), u16 level [I], u32 rating [I], u16 wins, u16 draws, u16 losses, u16 [U]. Entries whose name matches fill the type 0 or 2 slot; with jump set the client requests the top list from rank - 7 (C2S 0x0818, count 20).
 - Drives: DlgPVPTopList search result.
-- See also: `protocol/pvp.py`
+- See also: `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x081C C→S SendArenaJoinQueue
 `CGameSession::SendArenaJoinQueue(int)` @0x100062fec · server: handled (arena.py)
 - Payload: u32 arena type: 0 = 2 v 2, 1 = 3 v 3, 2 = 4 v 4 (client strings 0x421..0x423, 0x443..0x445); DlgPVPSetting sends 0 and 2
 - Drives: DlgPVPSetting / DlgTeamSetting join. Answer S2C 0x081D.
 - Called from: DlgPVPSetting::onClicked, DlgTeamSetting::onClicked
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x081D S→C ArenaJoinQueueResp
 `CGameSession::HandleArenaJoinQueueResp` @0x100063b94 · server: sent (protocol/pvp.py)
 - Payload: u32 arena type, i32 result: 0 = joined (chat 0x424, CArena::SetPVPMode(type), state 1, arena buttons refresh); errors 0x1001 -> 0x20b3, 0x9001 -> 0x20ae, 0xa005 -> 0x20af, 0xa014 -> 0x20ab, 0xa015 -> 0x20b0, 0xa016 -> 0x20ac, 0xa018 -> 0x20ad, 0xe005 -> 0x20b7, else "Join queue error, error code: %d"
 - Drives: Arena queue join result.
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x081E C→S SendArenaQuitQueue
 `CGameSession::SendArenaQuitQueue(BattleGroundSpace::ArenaType)` @0x1000630e0 · server: handled (arena.py)
@@ -2020,13 +2024,13 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleArenaResult` @0x1000645b8 · server: sent (protocol/pvp.py)
 - Payload: CArena::LoadPVPResultFromNetpack @0x1001754f8: u32 [U], u32 [U], u8 n, n x result (FUN_100176228): u64 guid, u8 class [I], u8 team [I], u32 damage, u32 healing, u16 kills, u16 survival s, u16 arena points gained (GetMyThisRoundGainedArenaPoint reads it) [C], i32 rating change, u32 rating [I]. The hero in the first half of the list = result 0 = VICTORY (0x435, win animation), else DEFEAT (0x436); so the winners come first.
 - Drives: DlgPVPResultAnim win/lose animation, result sound, Hero::ShowPVPResult after 5 s.
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0821 S→C ArenaInfo
 `CGameSession::HandleArenaInfo` @0x10006414c · server: sent (protocol/pvp.py)
 - Payload: u32 mode (values other than 2/3 clear the ready state), then CArena::LoadPVPTeamFromNetpack @0x10017528c: u32 n1, n1 x member, u32 n2, n2 x member (red, blue: strings 0x42d/0x42e); member FUN_100175374 = u64 guid, str16 name, u8 class [I], u32 level [I]
 - Drives: Arena teams (both sides); hides DlgPVPSetting and DlgPVPTopList.
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0822 S→C ArenaGladiatorEnterLeave
 `CGameSession::HandleArenaGladiatorEnterLeave` @0x100064790 · server: **not sent**
@@ -2038,205 +2042,237 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 `CGameSession::HandleArenaCountDown` @0x100064200 · server: sent (protocol/pvp.py)
 - Payload: u8 counting, i32 seconds. counting=1 and seconds < 1: state 5, chat 0x430 (fight). counting=1: state 4, countdown timer 30000 - s*1000, DlgNumAnim shows the number when s < 6, else chat 0x42f with the number. counting=0: chat 0x457 with TranslateTime(seconds).
 - Drives: Arena start countdown.
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0824 S→C ArenaEnterMapConfirm
 `CGameSession::HandleArenaEnterMapConfirm` @0x10006406c · server: sent (protocol/pvp.py)
 - Payload: u32 arena type, u64 match id, u32 (ready timeout [I])
 - Drives: "Arena ready" confirmation (UpdateArenaReadyState), which answers C2S 0x0812. A repeat for the same match id only refreshes the box.
-- See also: `arena.py`, `protocol/pvp.py`
+- See also: `arena.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 
 ## Guilds, channels, lotto, achievements, titles
 
 #### 0x0856 C→S SendAddGuild
-`CGameSession::SendAddGuild(char const*, unsigned long long)` @0x100039318 · server: **not handled**
+`CGameSession::SendAddGuild(char const*, unsigned long long)` @0x100039318 · server: handled (guilds.py)
 - Payload: str16 guild name, u64 (param 2), u32 hero update field 3 (hero->fields[3])
 - Drives: DlgGuildCreate "Create". Answer S2C 0x0857.
 - Called from: DlgGuildCreate::onClicked
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0857 S→C AddGuild
-`CGameSession::HandleAddGuild` @0x100026878 · server: **not sent**
+`CGameSession::HandleAddGuild` @0x100026878 · server: sent (guilds.py)
 - Payload: i32 result: > 0 = the new guild id (chat 0x347, hero update field 0x42 = id); -3 -> error 0x516; other <= 0 -> error 0x346
 - Drives: DlgGuildCreate result; closes the create window.
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0858 C→S SendQuitGuild
-`CGameSession::SendQuitGuild()` @0x10003954c · server: **not handled**
+`CGameSession::SendQuitGuild()` @0x10003954c · server: handled (guilds.py)
 - Payload: u32 hero guid low, u32 guild id (hero+0x2b40); only when in a guild
 - Drives: Leave guild question. Answer S2C 0x0859.
 - Called from: QuitGuild, QuitGuildQuestion
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0859 S→C QuitGuild
-`CGameSession::HandleQuitGuild` @0x10002696c · server: **not sent**
+`CGameSession::HandleQuitGuild` @0x10002696c · server: sent (guilds.py)
 - Payload: i32 result (0 = failed, nothing happens)
 - Drives: Left the guild: closes the guild window, field 0x42 = 0, guild info and member count cleared.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x085A C→S SendGuildInvite
-`CGameSession::SendGuildInvite(char const*)` @0x10003964c · server: **not handled**
+`CGameSession::SendGuildInvite(char const*)` @0x10003964c · server: handled (guilds.py)
 - Payload: u32 1, str16 player name, u32 guild id
 - Drives: DlgGuildManage / DlgPlayerLink invite. Answer S2C 0x085B to the inviter, S2C 0x085D to the invitee.
 - Called from: DlgGuildManage::onClicked, DlgPlayerLink::onClicked
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x085B S→C GuildInvite
-`CGameSession::HandleGuildInvite` @0x100026a04 · server: **not sent**
+`CGameSession::HandleGuildInvite` @0x100026a04 · server: sent (guilds.py)
 - Payload: i32 result, str16 invitee name. 1 = "invited %s" (0x34e); 0x61..0x66 -> errors 0x34f, 0x350, 0x351, 0x352, 0x353, 0x542
 - Drives: Inviter feedback.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x085C C→S SendGuildInviteRecv
-`CGameSession::SendGuildInviteRecv(unsigned int, unsigned int, bool)` @0x100039844 · server: **not handled**
+`CGameSession::SendGuildInviteRecv(unsigned int, unsigned int, bool)` @0x100039844 · server: handled (guilds.py)
 - Payload: u32 b, u32 a, u8 accept  (a, b = the two u32 of S2C 0x085D in reverse order: guild id and inviter id [I])
 - Drives: Guild invite question box; auto-decline (accept 0) when the inviter is ignored.
 - Called from: CGameSession::HandleGuildInviteRecv, GuildInviteQuestion
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x085D S→C GuildInviteRecv
-`CGameSession::HandleGuildInviteRecv` @0x100026c88 · server: **not sent**
+`CGameSession::HandleGuildInviteRecv` @0x100026c88 · server: sent (guilds.py)
 - Payload: str16 inviter name, str16 guild name, u32 a (guild id [I]), u32 b (inviter id [I])
 - Drives: Guild invite box (IGM::ReceiveGuildInviteInfo); answer C2S 0x085C (b, a, accept). Ignored inviters are declined at once; with no hero object C2S 0x088C is sent with 0xa013.
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x085E S→C GuildInviteRecvInvitor
-`CGameSession::HandleGuildInviteRecvInvitor` @0x100026f98 · server: **not sent**
+`CGameSession::HandleGuildInviteRecvInvitor` @0x100026f98 · server: sent (guilds.py)
 - Payload: str16 invitee name, i32 result: 0 = declined (error 0x34c with the name), else accepted (client refreshes members: C2S 0x0868)
 - Drives: Inviter learns the answer.
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x085F S→C GuildInviteRecvReceiver
-`CGameSession::HandleGuildInviteRecvReceiver` @0x100027164 · server: **not sent**
+`CGameSession::HandleGuildInviteRecvReceiver` @0x100027164 · server: sent (guilds.py)
 - Payload: i32 result (non-zero: joined; client sends C2S 0x0868)
 - Drives: Invitee joined.
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0860 C→S SendGuildKick
-`CGameSession::SendGuildKick(unsigned int)` @0x100039ae8 · server: **not handled**
+`CGameSession::SendGuildKick(unsigned int)` @0x100039ae8 · server: handled (guilds.py)
 - Payload: u32 member id, u32 guild id
 - Drives: DlgGuildInteractor kick question. Answer S2C 0x0861.
 - Called from: DlgGuildInteractor::KickoutQuestion
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0861 S→C GuildKick
-`CGameSession::HandleGuildKick` @0x1000271cc · server: **not sent**
+`CGameSession::HandleGuildKick` @0x1000271cc · server: sent (guilds.py)
 - Payload: i32 result (non-zero: kicked)
 - Drives: Refresh members (C2S 0x0868), close the guild window, message box 0x34d.
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0862 C→S SendGuildRise
-`CGameSession::SendGuildRise(unsigned int, unsigned int)` @0x100039be4 · server: **not handled**
+`CGameSession::SendGuildRise(unsigned int, unsigned int)` @0x100039be4 · server: handled (guilds.py)
 - Payload: u32 member id, u32 new rank, u32 guild id
 - Drives: Promote / make master (DlgGuildInteractor). Answer S2C 0x0863.
 - Called from: DlgGuildInteractor::PromoteToMasterQuestion, DlgGuildInteractor::onClicked
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0863 S→C GuildRise
-`CGameSession::HandleGuildRise` @0x1000272c4 · server: **not sent**
+`CGameSession::HandleGuildRise` @0x1000272c4 · server: sent (guilds.py)
 - Payload: str16 member name, u32 (skipped)
 - Drives: Promotion done: marks the guild list dirty and sends C2S 0x0868.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x0864 C→S SendGuildChangeRemark
-`CGameSession::SendGuildChangeRemark(unsigned int, char const*)` @0x100039d44 · server: **not handled**
+`CGameSession::SendGuildChangeRemark(unsigned int, char const*)` @0x100039d44 · server: handled (guilds.py)
 - Payload: u32 member id, str16 remark, u32 guild id
 - Drives: DlgGuildInteractor remark edit. Answer S2C 0x0865.
 - Called from: DlgGuildInteractor::Update
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x0865 S→C GuildChangeRemark
-`CGameSession::HandleGuildChangeRemark` @0x100027420 · server: **not sent**
+`CGameSession::HandleGuildChangeRemark` @0x100027420 · server: sent (guilds.py)
 - Payload: str16 remark
 - Drives: Stores the remark on the member being edited in DlgGuildManage (+0x364), sends C2S 0x0868 if the list is open.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x0866 C→S SendGetGuildInfo
-`CGameSession::SendGetGuildInfo()` @0x10003a6e0 · server: **not handled**
+`CGameSession::SendGetGuildInfo()` @0x10003a6e0 · server: handled (guilds.py)
 - Payload: empty (clears the local member count first)
 - Drives: [U] no caller found. Answer S2C 0x0867.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x0867 S→C GetGuildInfo
-`CGameSession::HandleGetGuildInfo` @0x1000275a8 · server: **not sent**
+`CGameSession::HandleGetGuildInfo` @0x1000275a8 · server: sent (guilds.py)
 - Payload: u32 has guild (0 clears guild info); else GuildInfo (see 0x0869); member count taken from GuildInfo+0xd0
 - Drives: DlgGuildList::SetGuildMemberList, DlgPlayerLink::UpdateGuildInfo.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x0868 C→S SendGetGuildMemberInfo
-`CGameSession::SendGetGuildMemberInfo()` @0x10003a30c · server: handled (menu_replies.py), canned reply
+`CGameSession::SendGetGuildMemberInfo()` @0x10003a30c · server: handled (guilds.py)
 - Payload: empty
 - Drives: Guild window and every guild change. Answer S2C 0x0869.
 - Called from: CGameSession::HandleCharacterLoginResp, CGameSession::HandleGuildChangeRemark, CGameSession::HandleGuildInviteRecvInvitor, CGameSession::HandleGuildInviteRecvReceiver, CGameSession::HandleGuildKick, CGameSession::HandleGuildMsg, CGameSession::HandleGuildRise, DlgGuildInteractor::KickoutQuestion, DlgGuildList::Show, DlgPlayerLink::Show, IGM::InitIGM
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `guilds.py`, `menu_replies.py`, `protocol/guild.py`, `protocol/menus.py`, `docs/GAMEPLAY.md`
 
 #### 0x0869 S→C GetGuildInfo
-`CGameSession::HandleGetGuildInfo` @0x1000275a8 · server: sent (menu_replies.py)
+`CGameSession::HandleGetGuildInfo` @0x1000275a8 · server: sent (guilds.py, menu_replies.py)
 - Payload: u32 has guild (0 clears guild info and members); else GuildInfo, u32 member count, count x Member. GuildInfo (UnpackGuildInfo @0x10002b87c): u32 guild id, str16 name, 10 x u32 (+0x20..+0x48: [U] level, members, max members, creation date, master id, ...), 4 x { str16 rank title, u32, u32 }, u32 member count (+0xd0), str16 notice (+0xd8). Member (UnpackGuildMemberInfo @0x10002be1c, 0x58 bytes): str16 name, u32 member id (+0x30), str16 remark, u8 (+0x35), u16 level [I] (+0x36), u32, u32, u32 (+0x48..0x50), u8 rank [I] (+0x34), u32 (+0x38), u8 (+0x3c), u8 class [I] (+0x3d), u32 (+0x40), u8 online [I] (+0x44)
 - Drives: Guild window members list (DlgGuildList), player link guild info. Server today sends has-guild 0 (protocol/menus.py).
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `guilds.py`, `menu_replies.py`, `protocol/guild.py`, `protocol/menus.py`, `docs/GAMEPLAY.md`
 
 #### 0x086A C→S SendGuildChangeTitle
-`CGameSession::SendGuildChangeTitle(unsigned int, char const*)` @0x10003a118 · server: **not handled**
+`CGameSession::SendGuildChangeTitle(unsigned int, char const*)` @0x10003a118 · server: handled (guilds.py)
 - Payload: u32 rank index, str16 title, u32 guild id
 - Drives: DlgGuildManage rank names. Answer S2C 0x086B.
 - Called from: DlgGuildManage::Update
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x086B S→C GuildChangeTitle
-`CGameSession::HandleGuildChangeTitle` @0x100027704 · server: **not sent**
+`CGameSession::HandleGuildChangeTitle` @0x100027704 · server: sent (guilds.py)
 - Payload: u32 (skipped; no effect)
 - Drives: Title change ack.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x086C C→S SendGuildChangeTip
-`CGameSession::SendGuildChangeTip(char const*)` @0x100039f38 · server: **not handled**
+`CGameSession::SendGuildChangeTip(char const*)` @0x100039f38 · server: handled (guilds.py)
 - Payload: str16 notice, u32 guild id
 - Drives: DlgGuildManage guild notice. Answer S2C 0x086D.
 - Called from: DlgGuildManage::onClicked
+- See also: `guilds.py`, `protocol/guild.py`, `docs/GAMEPLAY.md`
 
 #### 0x086D S→C GuildChangeTip
-`CGameSession::HandleGuildChangeTip` @0x10002774c · server: **not sent**
+`CGameSession::HandleGuildChangeTip` @0x10002774c · server: sent (guilds.py)
 - Payload: u32 (skipped; no effect)
 - Drives: Notice change ack.
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x086E S→C GuildMsg
-`CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
+`CGameSession::HandleGuildMsg` @0x100027830 · server: sent (protocol/guild.py)
 - Payload: u32 (skipped), str16 a, str16 b, str16 c, u32 n (shared by 0x086E..0x0873 and 0x0876, HandleGuildMsg @0x100027830)
 - Drives: Guild channel system line (IGM msg type 4), format string 0x543 with the names; refreshes members if the guild list is open.
+- See also: `protocol/guild.py`
 
 #### 0x086F S→C GuildMsg
-`CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
+`CGameSession::HandleGuildMsg` @0x100027830 · server: sent (protocol/guild.py)
 - Payload: as 0x086E; string 0x544 (TextParser formatted)
+- See also: `protocol/guild.py`
 
 #### 0x0870 S→C GuildMsg
-`CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
+`CGameSession::HandleGuildMsg` @0x100027830 · server: sent (protocol/guild.py)
 - Payload: as 0x086E; string 0x545 with a, b, c (c is replaced when empty and n < 4)
+- See also: `protocol/guild.py`
 
 #### 0x0871 S→C GuildMsg
-`CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
+`CGameSession::HandleGuildMsg` @0x100027830 · server: sent (protocol/guild.py)
 - Payload: as 0x086E; string 0x546
+- See also: `protocol/guild.py`
 
 #### 0x0872 S→C GuildMsg
-`CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
+`CGameSession::HandleGuildMsg` @0x100027830 · server: sent (protocol/guild.py)
 - Payload: as 0x086E; string 0x547
+- See also: `protocol/guild.py`
 
 #### 0x0873 S→C GuildMsg
-`CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
+`CGameSession::HandleGuildMsg` @0x100027830 · server: sent (protocol/guild.py)
 - Payload: as 0x086E; string 0x548
+- See also: `protocol/guild.py`
 
 #### 0x0876 S→C GuildMsg
 `CGameSession::HandleGuildMsg` @0x100027830 · server: **not sent**
 - Payload: as 0x086E; string 0x67c
+- See also: `protocol/guild.py`
 
 #### 0x0886 C→S SendJoinLocalChannel
-`CGameSession::SendJoinLocalChannel(float, float, float)` @0x100041218 · server: handled (menu_replies.py), canned reply · sends 0x0888, 0x0886
+`CGameSession::SendJoinLocalChannel(float, float, float)` @0x100041218 · server: handled (channels.py) · sends 0x0888, 0x0886
 - Payload: on a zone change: 0x0888 str16 old zone id (decimal text) when one was joined, then 0x0886 str16 new zone id (decimal text)
 - Drives: Zone (local) chat channel, from Hero::UpdatePosition. Answers S2C 0x0889 / 0x0887.
 - Called from: Hero::UpdatePosition
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `channels.py`, `menu_replies.py`, `protocol/menus.py`, `docs/GAMEPLAY.md`
 
 #### 0x0887 S→C JoinLocalChannel
-`CGameSession::HandleJoinLocalChannel` @0x1000417b4 · server: sent (menu_replies.py)
+`CGameSession::HandleJoinLocalChannel` @0x1000417b4 · server: sent (channels.py, menu_replies.py)
 - Payload: from the server code (`protocol/menus.py`): 0x0887 JoinLocalChannel, HandleJoinLocalChannel @0x1000417b4. u8 [U] = 0, str16 zone id as text [C] = "". atoi("") is 0, so the client prints no joined channel" line. Answers 0x0886.
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `channels.py`, `menu_replies.py`, `protocol/menus.py`, `docs/GAMEPLAY.md`
 
 #### 0x0888 C→S SendJoinLocalChannel
-`CGameSession::SendJoinLocalChannel(float, float, float)` @0x100041218 · server: **not handled** · sends 0x0888, 0x0886
+`CGameSession::SendJoinLocalChannel(float, float, float)` @0x100041218 · server: handled (channels.py) · sends 0x0888, 0x0886
 - Payload: on a zone change: 0x0888 str16 old zone id (decimal text) when one was joined, then 0x0886 str16 new zone id (decimal text)
 - Drives: Zone (local) chat channel, from Hero::UpdatePosition. Answers S2C 0x0889 / 0x0887.
 - Called from: Hero::UpdatePosition
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 #### 0x0888 C→S SendLeaveLocalChannel
-`CGameSession::SendLeaveLocalChannel()` @0x100041590 · server: **not handled**
+`CGameSession::SendLeaveLocalChannel()` @0x100041590 · server: handled (channels.py)
 - Payload: str16 zone id (decimal text)
 - Drives: [U] no caller found (logout path [I]).
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 #### 0x0889 S→C LeaveLocalChannel
-`CGameSession::HandleLeaveLocalChannel` @0x1000419f0 · server: **not sent**
+`CGameSession::HandleLeaveLocalChannel` @0x1000419f0 · server: sent (channels.py)
 - Payload: u8 (skipped), str16 zone id as decimal text
 - Drives: "Left channel <zone>" line 0x209c (only when the zone id is a known zone).
+- See also: `channels.py`, `docs/GAMEPLAY.md`
 
 #### 0x088A S→C DisableNPC
 `CGameSession::HandleDisableNPC` @0x10002549c · server: **not sent**
@@ -2249,10 +2285,11 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Drives: Server notice box (Game::SetWarning(text, a, b)).
 
 #### 0x088C C→S SendGuildInviteRespon
-`CGameSession::SendGuildInviteRespon(unsigned int, unsigned int, GErrorCode)` @0x10003999c · server: **not handled**
+`CGameSession::SendGuildInviteRespon(unsigned int, unsigned int, GErrorCode)` @0x10003999c · server: handled (guilds.py)
 - Payload: u32 b, u32 a, u32 GErrorCode (0xa013 when the hero object is missing)
 - Drives: Sent by HandleGuildInviteRecv when the invite cannot be shown.
 - Called from: CGameSession::HandleGuildInviteRecv
+- See also: `guilds.py`, `protocol/guild.py`
 
 #### 0x088D C→S SendGetLottoList
 `CGameSession::SendGetLottoList()` @0x10003a7d0 · server: handled (menu_replies.py), canned reply
@@ -2329,32 +2366,35 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - See also: `menu_replies.py`, `protocol/menus.py`
 
 #### 0x089A C→S SendGetPlayerTitles
-`CGameSession::SendGetPlayerTitles()` @0x10003a5e8 · server: handled (menu_replies.py), canned reply
+`CGameSession::SendGetPlayerTitles()` @0x10003a5e8 · server: handled (titles.py)
 - Payload: u64 hero guid
 - Drives: DlgAchievement open. Answer S2C 0x089B.
 - Called from: DlgAchievement::Init, DlgAchievement::Show
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `menu_replies.py`, `protocol/menus.py`, `titles.py`, `docs/GAMEPLAY.md`
 
 #### 0x089B S→C GetPlayerTitle
-`CGameSession::HandleGetPlayerTitle` @0x100028d24 · server: sent (menu_replies.py)
+`CGameSession::HandleGetPlayerTitle` @0x100028d24 · server: sent (menu_replies.py, titles.py)
 - Payload: from the server code (`protocol/menus.py`): 0x089B GetPlayerTitle, HandleGetPlayerTitle @0x100028d24. u64 player guid [C], then Hero::LoadPlayerTitles @0x100117778: u32 count [C] = 0. Answers 0x089A.
-- See also: `menu_replies.py`, `protocol/menus.py`
+- See also: `menu_replies.py`, `protocol/menus.py`, `titles.py`, `docs/GAMEPLAY.md`
 
 #### 0x089C C→S SendChangePlayerTitle
-`CGameSession::SendChangePlayerTitle(unsigned int)` @0x10003a4ec · server: **not handled**
+`CGameSession::SendChangePlayerTitle(unsigned int)` @0x10003a4ec · server: handled (titles.py)
 - Payload: u64 hero guid, u32 title id
 - Drives: Title "use" button (AchDesc). Answer S2C 0x089D.
 - Called from: AchDesc::OnClickBtnCheck, DlgAchievement::onClicked
+- See also: `titles.py`, `docs/GAMEPLAY.md`
 
 #### 0x089D S→C PlayerTitleChange
-`CGameSession::HandlePlayerTitleChange` @0x100028c50 · server: **not sent**
+`CGameSession::HandlePlayerTitleChange` @0x100028c50 · server: sent (titles.py)
 - Payload: u64 player guid, u32 title id
 - Drives: Player title over the head (unit+0x100) and nameplate refresh; DlgAchievement::UpdateTitle when open. Answer to C2S 0x089C.
+- See also: `titles.py`, `docs/GAMEPLAY.md`
 
 #### 0x089E S→C PlayerTitleMessage
-`CGameSession::HandlePlayerTitleMessage` @0x100028dc8 · server: **not sent**
+`CGameSession::HandlePlayerTitleMessage` @0x100028dc8 · server: sent (titles.py)
 - Payload: u64 (skipped), u32 title id
 - Drives: Chat line 0x7ec with the title name (title earned).
+- See also: `titles.py`, `docs/GAMEPLAY.md`
 
 #### 0x089F S→C GuildAchievement
 `CGameSession::HandleGuildAchievement` @0x100027794 · server: **not sent**
@@ -2583,7 +2623,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: u16 leaderboard id, u8 page/type
 - Drives: DlgLeaderBoard, DlgActivity, weekly tab. Answer S2C 0x0A71.
 - Called from: DlgActivity::onClicked, DlgLeaderBoard::SetLBTypeAndShow, DlgLeaderBoard::ShowTab, DlgLeaderBoard::Update, DlgTabLeaderBoard::SetEventId, DlgWeeklyTab::Show, Hero::StartInteractive
-- See also: `protocol/pvp.py`
+- See also: `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0A71 S→C LeaderboardGetData
 `CGameSession::HandleLeaderboardGetData` @0x100029ed8 · server: sent (protocol/pvp.py)
@@ -2596,7 +2636,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: u16 leaderboard id
 - Drives: Own rank (from CLeaderBoard::LoadListFromPacket). Answer S2C 0x0A73.
 - Called from: CLeaderBoard::LoadListFromPacket
-- See also: `protocol/pvp.py`
+- See also: `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0A73 S→C LeaderboardGetInfo
 `CGameSession::HandleLeaderboardGetInfo` @0x100029f9c · server: sent (protocol/pvp.py)
@@ -2609,7 +2649,7 @@ Coverage: 197 C→S send paths (106 handled by the server), 307 S→C handlers
 - Payload: u16 leaderboard id, u8
 - Drives: DlgActivity countdown. Answer S2C 0x0A75.
 - Called from: DlgActivity::Init, DlgActivity::SetLeftTimeText, DlgActivity::Show
-- See also: `protocol/menus.py`, `protocol/pvp.py`
+- See also: `protocol/menus.py`, `protocol/pvp.py`, `docs/GAMEPLAY.md`
 
 #### 0x0A75 S→C LeaderboardGetTimeLeft
 `CGameSession::HandleLeaderboardGetTimeLeft` @0x100029fac · server: sent (protocol/pvp.py)

@@ -428,8 +428,37 @@ spell visuals and creature models. Protocol tests do not establish rendering.
   you enter or leave the world, and adding someone online opens their "X has added you as a
   friend. Add back?" box (0x0A77). An ignored player's chat and whispers don't reach you.
   Headless: `play.py --account aa Annie friend:Bobby 'whisper:Bobby:hi' 'chat:6:hello'` with a
-  second play.py as Bobby (`wait:15`). Not done: the chat name-tap info (0x0425/0x0426),
-  guilds. Team chat (type 4) reaches the sender's group (see Groups).
+  second play.py as Bobby (`wait:15`). Team chat (type 3) reaches the sender's group (see
+  Groups), Guild chat (type 4) the guild's online members, Local (type 5) the sender's local
+  channel (below).
+- Guilds (`server/ocserver/guilds.py`, wire and every layout in `protocol/guild.py`, tests
+  `test_guilds.py`; tables `guilds` / `guild_members`, created by the module): the Guild Manager
+  NPCs (2393/2394) sell the Guild Stone (item 3800, 5 gold) [C data]; creating (0x0856 -> 0x0857)
+  uses it up. The creator is Guild Master; master and administrators invite online players
+  (0x085A -> 0x085D "X invites you to join Y" -> 0x085C accept/decline -> 0x085E/0x085F and
+  "X has joined the guild." in the Guild channel), kick (0x0860 -> 0x0861 "You have been kicked
+  out" to the kicked), change ranks (0x0862; ranks 0 master, 1 administrator, 2 member, 3 new
+  member; handing over mastership demotes the master to administrator), and set the notice
+  (0x086C, "Guild Notice: ..." to everyone); the master renames ranks (0x086A); remarks 0x0864.
+  A master who leaves (0x0858) hands the guild to the highest rank, longest member [I]; the last
+  one out disbands it. 0x0868 (sent right after character select) answers the member list
+  0x0869, which also gives the client its guild id (Hero+0x2b40). Guild names show under heroes'
+  names: the ObjectCreate's second str16 (Player+0xe8) and 0x0232 when it changes, plus field
+  0x42 = guild id. Party bots wear their master's guild name and list as online New Members.
+  `.guild create <name>` (GM, no stone), `.guild leave`, `.guild`. Unknown: which client code
+  opens the create dialog once the stone is used (the client sends a plain 0x031B for it), the
+  11 u32 in the guild block and two member fields (sent as 0).
+- Local channels (`server/ocserver/channels.py`): the client joins the local channel of its top
+  zone itself (0x0886 str16 zone id, 0x0888 to leave the old one); the server echoes 0x0887/0x0889
+  ("Joined Channel <zone>"). Local chat reaches the same channel on the same map, or the whole map
+  for a hero without one [I]. Chat tab settings 0x0423 are answered 0x0424 (the client only logs
+  it) and kept for the session; tapping a name in chat (0x0425) gets the card 0x0426 (name, gender,
+  class, level, guild); 0x0414 voice chat is logged only.
+- Titles (`server/ocserver/titles.py`, tables `character_titles` / `character_title_current`,
+  names in `server/data/catalog/titles.json` from the `title` table + String_Title_en): 0x089A
+  lists the owned titles (0x089B), 0x089C shows one the hero owns (0x089D to the hero and the
+  map; the ObjectCreate carries it too), a new one sends 0x089E "You have gained this Title".
+  Achievements aren't served, so `.title add <id>` (GM) grants one; `.title`, `.title <id>`.
 - Groups (`server/ocserver/groups.py`, wire in `protocol/team.py`, tests `test_groups.py`):
   the client calls parties teams. Invite by name or guid (C2S 0x0406) -> the target gets 0x0407
   ("%s invites you to join a team.") and the inviter 0x0413 ("Invite was successfully sent.");

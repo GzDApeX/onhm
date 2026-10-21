@@ -215,11 +215,12 @@ class Bot(gr.Member):
         return f
 
     def show(self):
+        from .guilds import tag
         s = self.master
         self.map_id = s.map_id
         s.send(0x0094, world.build_hero_object_create(
             self.guid, s.map_id, *self.pos, name=self.name, fields=self.fields(), equip=self.equipment(),
-            instance=gr.instance_id(s)))
+            instance=gr.instance_id(s), guild_name=tag(s)[1]))     # the master's guild (guilds.py)
         self.shown = True
 
     def hide(self):

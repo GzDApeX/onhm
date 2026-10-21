@@ -8,7 +8,10 @@ arena (queue, auto enter confirm, 2v2/3v3/4v4 on maps 10-12 against a server bot
 temporary bots as team-mates, countdown, result, Elo ratings, arena points, top list/search) and the weekly
 tournament boards (Arena and Arena Point filled by the arena). Enemies are made attackable with 0x009B
 ChangeFaction (team 5) and sit in the hero's creature list as proxies. Checked headless only; before that
-creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
+guilds, guild chat, local channels and titles (workstream 4, `guilds.py`,
+`channels.py`, `titles.py`): create a guild with the Guild Stone, invite/join, ranks, kick, notice, member list,
+Guild chat, guild names under heroes (and on party bots), Local chat per zone channel, the chat player card,
+titles (`.title add`). Checked headless only; before that creatures cast their spells (workstream 2, `creature_spells.py`): 1077 creature
 templates have a kit from the creature spell pool (spell_new skill line 18) with cast bars, damage, heals on
 allies, stuns; bosses (creature_proto col 3 = 4/5) fight in three HP phases; party bots take spell damage,
 step out of area spells and interrupt with Charge / Winter Sleep / Phoenix Storm. Checked headless only; before that protocol reference complete (workstream 7): `docs/PROTOCOL.md` documents all 524 entries (197 C2S send paths, 307 S2C handlers + extra senders); 55 entries still have [U] parts (personal loot record FUN_100053110, LootMsg kinds, leaderboard records, talent presets, DlgChatPlayerInfo/ShowShareQuery readers). Regenerate with `python3 re/tools/protocol_doc.py` after merges so the status column stays true; before that protocol reference part 2 merged: S2C layouts for loot/items/bank, trade, gems, black market, lotto, personal loot (header only), VIP, appearance change, rename, account shop, daily bonus, dungeon finder; S2C the server already sends quote the layout from the server docstrings; 379/524 entries documented (`docs/PROTOCOL.md`); before that protocol reference part 1 merged (workstream 7, branch `protocol`): `docs/PROTOCOL.md` has one entry per opcode (all 197 C2S send paths with layouts, callers and server status; S2C duel/arena/guild layouts so far, the other S2C entries list address/status and say "not yet documented"). Edit `re/data/protocol_notes.md` and rerun `python3 re/tools/protocol_doc.py` (status comes from the live server code, so rerun after merges); before that 2026-10-21, testing_v0.5 built (`../ipas/testing_v0.5.ipa`, not yet installed or checked in
@@ -104,6 +107,21 @@ on maps 10-12), the team list, the big countdown numbers, the VICTORY/DEFEAT ani
 visibility (so two players can duel / queue together), arena bot movement is straight-line (no navmesh on 10-12),
 party bots still jump their server position when they walk (Bot.walk), 0x01A2 (no caller found) only records a
 flag, Honor/other tournament boards need feeds from their systems, draws, rewards, rated bots.
+**Guilds, channels, titles (merged 2026-10-21, `guilds.py`, `protocol/guild.py`, `channels.py`, `titles.py`,
+tests `test_guilds.py`, docs/GAMEPLAY.md "Guilds", "Local channels", "Titles"):** tables `guilds`,
+`guild_members`, `character_titles`, `character_title_current` are created by the modules (CREATE TABLE IF
+NOT EXISTS, no schema version). Buy a Guild Stone (item 3800) from a Guild Manager (creature 2393/2394),
+use it, name the guild; or `.guild create <name>` (GM, no stone). **Checked headless** (local server, two
+play.py clients, new actions gcreate/ginvite/gaccept/gmembers/gnotice/gkick/grank/local/pinfo/title):
+create, invite+accept, Guild chat, notice, member list with online flags, player card, local channel echo,
+title grant/show, a bot listed in the roster. **Needs an in-client check:** (1) does using the Guild Stone open
+the "Carve the guild name" dialog? The client sends a plain 0x031B for it and I could not find the code that
+opens DlgGuildCreate (IGM+0x508); if nothing opens, use `.guild create`. (2) The guild window (Guild button):
+member list, ranks, online/zone line, Manage page (notice, rank names), invite by name, the invite box on the
+other player, kick/promote buttons. (3) The guild name under the hero's name (and on bots; "Display guild
+names" must be on in settings). (4) "Joined Channel <zone>" in the chat on login / zone change. (5) Tapping a
+name in chat -> the player card. (6) Titles in the Achievements window (`.title add 4` then pick it); the title
+next to the name. Unknown fields sent as 0: 11 u32 in the guild block, two member fields.
 **Creature spells and boss fights (merged 2026-10-21, `creature_spells.py`, `creature_spell_data.py`, data
 `server/data/catalog/creature_spells.json`, tests `test_creature_spells.py`, docs/GAMEPLAY.md "Creature spells and
 boss fights"):** the creature-to-spell mapping lived in the unshipped .graphml scripts (creature_proto col 59 names
@@ -437,7 +455,8 @@ main session installs builds there.
   in dungeons. Builds on the class kits, creature AI/threat, combat and hero ObjectCreate we have.
 
 ## Next ideas (not started)
-Showing other players' models to each other (needed for groups to look right), guilds, a nightly DB
+Showing other players' models to each other (needed for groups to look right), achievements (they grant
+titles), a nightly DB
 backup on the PC (needs the owner's OK: it adds a scheduled task), and a real-device run of the
 Android build.
 
