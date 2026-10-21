@@ -2,7 +2,9 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
+Last update: 2026-10-21, testing_v0.5 built (`../ipas/testing_v0.5.ipa`, not yet installed or checked in
+PlayCover/iPhone): v0.4 + a first-launch progress bar (`re/tools/progress_tweak/`, see "Client builds"
+below); before that 2026-10-20, owner rule: no pay-to-win, no runes; rune prices are paid in Hero Emblems
 (item 10946, 1 per rune; docs/ROADMAP.md). Bag/bank steps priced in runes now take Hero Emblems
 (storage.py). The emblem count still has to be reported as the client's rune balance (items-economy
 workstream), until then the client blocks those buttons itself; before that seamless dungeons: the client's dungeon queue works (`dungeon_queue.py`: join pops
@@ -77,6 +79,19 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
+**Client builds: testing_v0.5 (2026-10-21, `re/tools/progress_tweak/README.md`):** v0.4 plus
+`Frameworks/ONHMProgress.dylib`, loaded by an LC_LOAD_DYLIB that `re/tools/insert_load_dylib.py` adds
+after the last existing one (header padding; ordinals unchanged). The dylib rebinds `open` and
+`CC_SHA256_Update` in the executable only (vendored fishhook) and, while
+`ONHMNativeGameView._assetPreparing` is set, shows a progress bar and "NN %  ·  x.xx / 3.15 GB" under
+"Preparing files…" (manifest files in order: 1 hash pass for a file already in the set, 3 for a copy).
+Rebuild from the repo root: `sh re/tools/progress_tweak/build_ipa.sh build/v0.4 build/v0.5
+../ipas/testing_v0.5.ipa testing_v0.5` (needs Xcode's iPhoneOS SDK; signs the dylib then the app ad hoc,
+`zip -0 -r`, then `scripts/fix_ipa_utf8.py`). Same CFBundleVersion 200202 and manifest as v0.4, so an
+existing v0.4 asset set is reused (one verify pass, about 3.1 GB hashed). Checked: the hooks and the
+progress math in a Mac Catalyst harness (fresh copy and already-installed cases), `codesign -v --strict
+--deep`, the fixups still bind to libSystem. **Not yet checked:** running in PlayCover and on the iPhone
+(look for `[ONHMProgress] watching 269 files` in the log), the bar's placement on screen.
 **Travel (merged 2026-10-20, `travel.py`, data `server/data/catalog/travel.json` from
 `game_data.build_travel`, tests `test_travel.py`, docs/GAMEPLAY.md "Travel" and "Dungeon instances"):**
 the game's portals are invisible static objects (staticobject_proto type 102) with a radius in
