@@ -791,7 +791,7 @@ class Bots:
         bot.show()
         groups.add(group, bot)
         self._start()
-        log.info('%s added bot %s (class %d, level %d)', session.peer, name, klass, bot.level)
+        log.info('%s added bot %s (class %d, level %d)', session.peer, bot.name, klass, bot.level)
         return bot
 
     def clearing(self, session):

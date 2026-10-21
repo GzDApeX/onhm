@@ -34,13 +34,14 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
 1. **Players can't see each other.** No player-to-player ObjectCreate yet, so other real players are
    invisible: this blocks human groups looking right, PvP between players, trading face to face.
    A session ("player-to-player visibility", started from the PvP work) is on it.
-2. Packets still unanswered: talent query/active (0x0293/0x0297), teleport request (0x0510), active
-   trigger (0x050D), dungeon mode / difficulty (0x0690: "legend" dungeons use the normal instance),
-   queue reward info (0x0A0F), today's completed dungeons (0x0AC6). Deliberately left out: rune gold
-   (0x0027/0x0031, no pay-to-win), server migration (0x0051/0x0053), the asset checksum (0x0A59).
-3. Bots: no mana/resting yet, no consumables or crowd-control rotation, positioning is basic (no
-   standing behind / out of cleaves), they only exist while their master is online, no `.bot` UI
-   (chat commands only).
+2. ~~Packets still unanswered~~ done 2026-10-21 (`dungeon_mode.py`, headless): legend difficulty,
+   finder rewards, today's dungeons, teleporter permission; talents were already handled.
+   Consumables from the bag (potions, food, teleport scrolls) were missing too: `consumables.py`.
+   Deliberately left out: rune gold (0x0027/0x0031, no pay-to-win), server migration
+   (0x0051/0x0053), the asset checksum (0x0A59).
+3. Bots: mana, resting, potions and ranged spread done 2026-10-21 (headless). Still missing: a
+   crowd-control rotation, melee standing behind / out of cleaves, they only exist while their
+   master is online, no `.bot` UI (chat commands only).
 4. Content that the original server scripted: AI/event scripts (the APK's 2172 `.graphml` names) are
    not shipped, so boss mechanics, scripted quests and world events are approximations [I]. Festivals,
    achievements, mounts (RideDownMount), flight paths (air autorun) and talent presets need checking.
