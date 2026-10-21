@@ -22,6 +22,7 @@ from pathlib import Path
 from . import progression, server_tables
 from .npcs import Npcs
 from .combat import CreatureAI
+from .creature_spells import CreatureSpells
 from .loot import Corpses
 from .quests import Quests
 from .spellcast import SpellCaster
@@ -149,6 +150,7 @@ class Gameplay:
         self.ready_at = 0
         self.npcs = Npcs(session, data)
         self.combat = CreatureAI(self)
+        self.creature_spells = CreatureSpells(self)
         self.corpses = Corpses(self)
         self.quests = Quests(self)
         self.book = load_spell_book(session.server, self.spells)
@@ -170,6 +172,7 @@ class Gameplay:
         self.closed = False
         self.npcs.reset()
         self.combat.reset()
+        self.creature_spells.reset()
         self.corpses.reset()
         self.quests.reset()
         self.caster.reset()
@@ -450,6 +453,8 @@ class Gameplay:
     def cast(self, entry, target):
         if self.combat.hero_dead:
             return False
+        if self.creature_spells.hero_blocked():
+            return self.fail(entry, spell.INTERRUPTED)   # stunned / silenced (creature_spells.py)
         if entry in self.crafting.recipes:
             return self.crafting.cast(entry)          # recipes: crafting.py
         if entry in GATHER_SPELLS and is_node_guid(target):

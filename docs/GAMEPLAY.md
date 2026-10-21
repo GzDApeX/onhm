@@ -773,6 +773,49 @@ Full readers with addresses are in `server/ocserver/protocol/combat.py`. Summary
 - Opcode slots 0x96/0x502/0x507 checked in InitPacketHandlerTable @0x1000229d8
   (this+0x6a8 + 16*opcode).
 
+### Creature spells and boss fights
+
+Code: `creature_spells.py` (runtime, hooks in combat.py `_chase`/`tick`/`evade`, gameplay.py
+`cast`, bots.py `fight`/`take_spell`), `creature_spell_data.py` (builds
+`server/data/catalog/creature_spells.json`; regenerate with
+`python3 -m ocserver.creature_spell_data --assets <ONHMAssets> --gameplay data/catalog/gameplay.json --out data/catalog/creature_spells.json`
+from `server/`). Tests: `test_creature_spells.py`.
+
+- Data [C data]: spell_new skill line 18 (col 2, skillset 0) is the creatures' spell pool
+  (134 rows: Knockdown, Bite, Howling, Poison Teeth, Spider Net, Cure II, Thunder Clap, Shadow
+  Curse, Hurricane, Dragon Howl...), with ordinary spell_effect rows. creature_proto col 3 is the
+  rank [I data]: 0 normal, 1 rare/named, 2 elite (all Knahswahs trash incl. Human Prisoner Capo
+  2690), 4 boss (Executioner of Knahswahs 2666, Ariel 2668, Hathraad, Kermode...), 5 world boss.
+  col 59 is the combat script in the APK `scripts` table (Capo: 654
+  human_prisoner_capo_combat.graphml); the scripts are not shipped and nothing else links a
+  creature to a spell (no creature_proto column holds pool ids; creature_skill/creature_ai are
+  test rows). Script names show the original bosses had phases (Insane_Arcadian_Boss1_combat_1/2/3,
+  flame_*_bossN_combat01..03).
+- Kits [I]: by name family (wolves Bite/Howling, spiders Poison Teeth/Spider Net, casters Shadow
+  Curse/Cure, golems Stone Strike/Crush, undead Death Scream/Pestilence, humanoids Knockdown/Cut
+  Wound...; no family = melee only unless rare or better); normal 1 spell from level 3, rare and
+  elite 2, bosses 4 always with Knockdown and Thunder Clap; the rank whose numeral is nearest
+  level/5. 1077 creatures get a kit. Every boss name falls into the humanoid fallback, so all
+  bosses share Knockdown / Cut Wound / Thunder Clap / Crack Knee until better data turns up.
+- Wire [C]: 0x024a/0x024b from the creature guid (HandleSpellStart runs SetSpellCastTime for any
+  unit), 0x0256 per unit (source = the hero), 0x02b6/0x02b8 auras. Interrupt = 0x0251 from the
+  creature with 0x8006: HandleSpellCastFailed @0x100069e8c clears that unit's cast time and its
+  spell effects.
+- Rules [I], details in the module docstring: a spell every 4..10 s by rank, heals on a hurt
+  ally (< 50 %), self buffs once, values scaled to the creature's level and clamped against its
+  swing; stun/sleep/fear/silence block and break the hero's casts and stop a bot; a stunned or
+  slept creature loses its cast. Bosses: above 66 % HP their first two spells, then the area
+  spell, under 33 % all and 25 % faster (enrage); their area spells get a 2 s wind-up.
+- Bots: spell damage on their HP (weapon effects roll their defence), they walk out of a cast
+  area / periodic ground area (the warrior waits at its edge), and a bot with a reliable stun
+  (Charge, Winter Sleep, Phoenix Storm) interrupts a cast it can land in time.
+- Checked headless (local server, 2026-10-21): Executioner of Knahswahs vs a lone level-20 hero:
+  phase 1, Cut Wound and Knockdown (stun aura on the hero), the hero died in 19 s. Hathraad 2651
+  vs hero + 3 bots: phase 2 at 66 %, Thunder Clap with a 2 s cast bar, the bots stepped out.
+  **Not yet checked in the real client:** the creature cast bar and visuals, aura icons on the
+  hero and party frames, the hero actually being unable to move while stunned, the interrupt
+  clearing the creature's cast bar.
+
 ### Quests
 
 Full layouts with addresses are in `server/ocserver/protocol/quest.py`. Summary ([C] unless marked):

@@ -179,6 +179,7 @@ class CreatureAI:
             (mob.get('threat') or {}).pop(unit, None)
 
     def evade(self, guid, mob):
+        self.g.creature_spells.drop(mob)
         mob['ai'] = 'evade'
         mob['moving'] = False
         mob.pop('threat', None)
@@ -236,6 +237,8 @@ class CreatureAI:
             if guid not in self.g.creatures or self.g.is_dummy(mob):
                 continue
             if mob.get('cc_until', 0) > now:       # [I] stunned / asleep (spellcast.py)
+                if mob.get('cast') is not None:
+                    self.g.creature_spells.interrupt(guid, mob)
                 if mob.get('moving') or mob.pop('roam_to', None) is not None:
                     mob['moving'] = False
                     self._stop(guid, mob)
@@ -351,6 +354,8 @@ class CreatureAI:
                 or math.dist(mob['pos'], target_pos) > LEASH_RADIUS):
             self.evade(guid, mob)
             return
+        if self.g.creature_spells.update(guid, mob, victim, target_pos, bot, now):
+            return                              # casting (creature_spells.py)
         if math.dist(mob['pos'], target_pos) > MELEE_RANGE:
             # Aim a little inside melee range so the next tick finds it in reach.
             self._move(guid, mob, target_pos, CHASE_SPEED, dt, short=MELEE_RANGE * 0.8)
@@ -360,7 +365,7 @@ class CreatureAI:
             mob['moving'] = False
             self._stop(guid, mob)
         if now >= mob.get('next_swing', 0):
-            mob['next_swing'] = now + SWING_SECONDS
+            mob['next_swing'] = now + SWING_SECONDS * mob.get('swing_scale', 1.0)
             if bot is not None:
                 bot.take_swing(guid, mob, self.rng)
             else:

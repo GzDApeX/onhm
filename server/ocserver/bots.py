@@ -459,6 +459,9 @@ class Bot(gr.Member):
         game = self.game()
         if game is None or self.casting or self.master.map_id != self.map_id:
             return bool(self.casting)
+        cs = getattr(game, 'creature_spells', None)
+        if cs is not None and cs.bot_react(self, time.monotonic()):
+            return True                       # controlled, dodging an area spell or interrupting
         if Bots.of(self.master.server).clearing(self.master) and self.puller() and self.pull(game):
             return True
         if not any(self.book.values()):
@@ -519,6 +522,24 @@ class Bot(gr.Member):
         self.set_hp(self.hp - amount)
         if self.hp == 0:
             self.die(mob_guid)
+
+    def take_spell(self, caster, spell_id, amount, rng=None):
+        """A creature spell's hit (creature_spells.py); `rng` = a weapon effect, which the
+        bot's defence rolls against like a swing."""
+        if not self.alive:
+            return
+        result = sp.DAMAGE_HIT
+        if rng is not None:
+            from .combat import defend
+            result, amount = defend(amount, self.stats['attributes'], rng)
+        amount = min(self.hp, amount)
+        hero = ch.wire_guid(self.master.selected_guid)
+        self.master.send(0x0256, sp.build_spell_damage_log(caster, self.guid, spell_id, result, amount, hero))
+        if amount == 0:
+            return
+        self.set_hp(self.hp - amount)
+        if self.hp == 0:
+            self.die(caster)
 
     def die(self, killer=0):
         self.dead_since = self.master.server.loop.time()
