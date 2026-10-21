@@ -886,7 +886,7 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 `CGameSession::HandleTalentResetResp` @0x10006dbdc · server: sent (talent_presets.py, talents.py)
 - Payload: the _LoadTalent block (all trees, all talents), as in 0x0246 (protocol/spell.py, talents.py)
 - Drives: Talent reset result.
-- See also: `protocol/spell.py`, `talent_presets.py`, `talents.py`
+- See also: `protocol/spell.py`, `talent_presets.py`, `talents.py`, `docs/GAMEPLAY.md`
 
 #### 0x0297 C→S SendTalentQuery
 `CGameSession::SendTalentQuery(unsigned long long)` @0x1000692b8 · server: handled (talents.py)
@@ -2415,20 +2415,20 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 `CGameSession::HandleAchievement` @0x100028b0c · server: sent (achievements.py)
 - Payload: u64 (skipped), u32 achievement id
 - Drives: Achievement earned toast (DlgAchievementHint::AddAchievement(int) @0x1001b3f1c). Sent with the rewards (achievements.py).
-- See also: `achievements.py`
+- See also: `achievements.py`, `docs/GAMEPLAY.md`
 
 #### 0x0898 C→S SendGetAchievement
 `CGameSession::SendGetAchievement()` @0x10003a3f4 · server: handled (achievements.py)
 - Payload: u64 hero guid
 - Drives: DlgAchievement open. Answer S2C 0x0899.
 - Called from: DlgAchievement::Init, DlgAchievement::Show
-- See also: `achievements.py`, `menu_replies.py`, `protocol/menus.py`, `session.py`
+- See also: `achievements.py`, `menu_replies.py`, `protocol/menus.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x0899 S→C GetAchievement
 `CGameSession::HandleGetAchievement` @0x100028be4 · server: sent (achievements.py, menu_replies.py)
 - Payload: u64 player guid, then Player::LoadAchievement @0x100135b10: u32 count, per achievement u32 id (ids missing from the client table end the entry there), u8 completed (+0x194), 10 x u32 progress (+0x16c.., one per criterion, compared with the required counts at +0xbc by Achievement::UpdateProcess)
 - Drives: DlgAchievement progress and completed marks. Answer to C2S 0x0898; achievements.py sends every table row.
-- See also: `achievements.py`, `menu_replies.py`, `protocol/menus.py`
+- See also: `achievements.py`, `menu_replies.py`, `protocol/menus.py`, `docs/GAMEPLAY.md`
 
 #### 0x089A C→S SendGetPlayerTitles
 `CGameSession::SendGetPlayerTitles()` @0x10003a5e8 · server: handled (titles.py)
@@ -2483,19 +2483,19 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 `CGameSession::HandleRideOnMount` @0x1000210e4 · server: sent (mounts.py)
 - Payload: u64 unit guid (no bounds check), then Unit::ReceiveMountPacket @0x10015156c: u32 mountprototype id (+0; model, texture, sound), u32 (+4), u32 (+8), u32 (+0x10), u32 (+0xc) [U] (sent as 0)
 - Drives: Mount up (vfunc +0xb0); for the hero Hero::RideOnMount @0x10011b658 also shows the mount's own skill (mountprototype col 4) on the shortcut bar. Sent after a mount spell's cast (mounts.py).
-- See also: `mounts.py`
+- See also: `mounts.py`, `docs/GAMEPLAY.md`
 
 #### 0x0901 S→C RideDownMount
 `CGameSession::HandleRideDownMount` @0x1000214b4 · server: sent (mounts.py)
 - Payload: u64 unit guid (no bounds check)
 - Drives: Dismount (vfunc +0xb8). Answer to C2S 0x0903.
-- See also: `mounts.py`
+- See also: `mounts.py`, `docs/GAMEPLAY.md`
 
 #### 0x0903 C→S Hero::RideDownMount
 `Hero::RideDownMount` @0x10011b768 · server: handled (mounts.py)
 - Payload: empty
 - Drives: Dismount button (C2S 0x0903), sent after the client dismounted itself. Server answers S2C 0x0901 and restores the run speed (mounts.py).
-- See also: `mounts.py`
+- See also: `mounts.py`, `docs/GAMEPLAY.md`
 
 #### 0x0904 S→C CaptureResult
 `CGameSession::HandleCaptureResult` @0x100021500 · server: **not sent**
@@ -2976,19 +2976,19 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 `Hero::BeginAirAutorun` @0x100110bb4 · server: handled (airborne.py)
 - Payload: 11 x i32 (FUN_100032b6c): run seq (hero+0x7eec), 3, ms since airborne, vx*1000, vy*1000, vz*1000, speed*1000, start param (hero+0x7ef8), x*1000, y*1000, z*1000 (rounded half away from zero)
 - Drives: Air auto-run start: sent once per jump/drop while the hero moves on airborne (kind 1 jump, 2 drop at the 8th word). No S2C reply exists [C]; the server only takes the position (airborne.py). Not a flight path: the client has no taxi/flight-path code.
-- See also: `airborne.py`
+- See also: `airborne.py`, `docs/GAMEPLAY.md`
 
 #### 0x0AE1 C→S Hero::SendAirAutorunLand
 `Hero::SendAirAutorunLand()` @0x100110fb8 · server: handled (airborne.py)
 - Payload: i32 run seq
 - Drives: Air auto-run landed (C2S 0x0AE1). No reply (airborne.py).
-- See also: `airborne.py`, `session.py`
+- See also: `airborne.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x0AE2 C→S Hero::BeginAirAutorunAirborne
 `Hero::BeginAirAutorunAirborne` @0x10011096c · server: handled (airborne.py)
 - Payload: i32 run seq (new, hero+0x7ee8 + 1)
 - Drives: Air auto-run became airborne (C2S 0x0AE2): Hero::OnAirborneJumpDescending @0x100110af4 (top of a jump) or OnAirborneDropStateEntered @0x100110b60 (a drop), not in water; arms a 7000 ms window. No reply (airborne.py).
-- See also: `airborne.py`, `session.py`
+- See also: `airborne.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x0AF0 S→C ChatMuteState
 `CGameSession::HandleChatMuteState` @0x10005a75c · server: **not sent**
@@ -3038,13 +3038,13 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - Payload: FUN_10006b270: u8 1, u8 op (0 open, 1 list, 2 save, 3 apply, 4 clear [I]), u32 seq (session+0x40c + 1), u64 session key (0 for op 0), u8 page (0 for ops 0/1, 1..8 else), u8 name length, name (op 2 only; FUN_10006dbe0: 1..32 bytes UTF-8, at most 8 characters, no controls/spaces). Copied raw into the packet by FUN_10006bf9c.
 - Drives: Talent presets (DlgTalent::RequestPresetListIfNeeded op 1, SavePreset op 2, ApplyPreset op 3). Only sent once an unsolicited S2C 0x0B21 op-0 reply set session+0x42a. Answer S2C 0x0B21 (talent_presets.py).
 - Called from: DlgTalent::ApplyPreset, DlgTalent::RequestPresetListIfNeeded, DlgTalent::SavePreset, DlgTalent::SetPresetPage, CGameSession::HandleTalentPreset
-- See also: `talent_presets.py`
+- See also: `talent_presets.py`, `docs/GAMEPLAY.md`
 
 #### 0x0B21 S→C TalentPreset
 `CGameSession::HandleTalentPreset` @0x10006c098 · server: sent (talent_presets.py)
 - Payload: FUN_10006c1e0 (40..328 bytes): u8 1, u8 op, u32 seq echo (0 = unsolicited), u64 session key, u32 hero guid low word (must match), u32 server seq, u8 page, u8 status (2 done, 1 pending), u8 a, u8 b, u32 result, u32 0 (2001 [U]), u32 mask, u8 popcount(mask), u8 entry count, entries (u8 page, u8 1 for pages 1..4 else 2, u8 has name, u8 length, name). Done replies need result = table @0x100d09958 [op] (7, 5, 2, 0, 1), a = 1 only for op 3, b = 2 for ops 2/3; op 1 lists all 8 pages, op 2 its page; errors result >= 1000 with a = b = 0 (or a 2, b 3 for op 3). FUN_10006c818 then keeps the key, seq and names (session+0x400).
 - Drives: Talent presets (DlgTalent). An unsolicited op-0 reply (seq 0, result 7) enables requests; the client then sends op 0 (talent_presets.py).
-- See also: `talent_presets.py`
+- See also: `talent_presets.py`, `docs/GAMEPLAY.md`
 
 
 ## Senders without a world opcode (web/lobby)
