@@ -75,9 +75,10 @@ def build_teleport(allowed, npc):
 
 
 def legend_levels():
-    """map id -> the level of its legend entry in the queue table."""
-    from .dungeon_queue import TABLE
-    return {m: lvl for m, lvl in TABLE if lvl}
+    """map id -> the level of its legend entry in the queue table (odd entries,
+    dungeon_queue.legend_level)."""
+    from .dungeon_queue import TABLE, is_legend, legend_level
+    return {TABLE[i][0]: legend_level(i) for i in range(len(TABLE)) if is_legend(i) and legend_level(i)}
 
 
 def today(now=None):
@@ -201,11 +202,10 @@ def reward_rows(server):
 
 def reward(session, spec):
     """The queue entry's dungeon_reward row (xp, copper, item), or None."""
-    from .dungeon_queue import TABLE
+    from .dungeon_queue import TABLE, is_legend
     if not 0 <= spec < len(TABLE):
         return None
-    map_id, legend = TABLE[spec]
-    return reward_rows(session.server).get((map_id, bool(legend)))
+    return reward_rows(session.server).get((TABLE[spec][0], is_legend(spec)))
 
 
 def rewards(session, spec):

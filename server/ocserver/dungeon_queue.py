@@ -35,6 +35,23 @@ POP_SECONDS = 2.0
 TABLE = [(14, 0), (14, 60), (15, 0), (15, 60), (17, 0), (17, 60), (18, 0), (18, 60), (19, 0), (19, 60),
          (22, 0), (22, 60), (25, 0), (25, 70), (26, 0), (26, 70), (29, 0), (29, 0)]
 ERR_LEVEL = 1
+# [C] DungeonQueueType (CRandDungeonDlg+0x1cc): 0 random normal, 1 random legend, 2 specific
+# normal, 3 specific legend; a specific entry is index * 2 + (type != 2)
+# (CRandDungeonDlg::TransSelDunIndexToTypeMap @0x100392518), so odd entries are legend.
+RANDOM_LEGEND, SPECIFIC_LEGEND = 1, 3
+
+
+def is_legend(spec):
+    return spec % 2 == 1
+
+
+def legend_level(spec):
+    """Level a legend entry needs: the table's (60/70), else the dungeon's own minimum
+    (Insane Arcadian's legend row has 0) [I]."""
+    from .instances import DUNGEONS
+    map_id, level = TABLE[spec]
+    d = DUNGEONS.get(map_id)
+    return level or (d.min_level if d else 0)
 
 
 def build_result(error, wait=0):
@@ -62,22 +79,28 @@ class DungeonQueue:
     def level(self):
         return self.s.hero_fields.get(ch.F_LEVEL, self.s.selected_row['level'])
 
-    def resolve(self, spec):
+    def resolve(self, spec, kind=0):
+        """(entry, map id) for a join, or None. A random join (no valid entry) picks the highest
+        entry of its mode (kind 1 = legend) the hero's level allows."""
         from .instances import DUNGEONS
         level = self.level()
+
+        def need(i):
+            d = DUNGEONS[TABLE[i][0]]
+            return max(d.min_level, legend_level(i)) if is_legend(i) else d.min_level
         if 0 <= spec < len(TABLE):
-            map_id, legend = TABLE[spec]
-            d = DUNGEONS.get(map_id)
-            return (spec, map_id) if d and level >= max(d.min_level, legend) else None
-        usable = [(DUNGEONS[m].min_level, i, m) for i, (m, legend) in enumerate(TABLE)
-                  if not legend and m in DUNGEONS and DUNGEONS[m].min_level <= level]
+            map_id = TABLE[spec][0]
+            return (spec, map_id) if map_id in DUNGEONS and level >= need(spec) else None
+        legend = kind == RANDOM_LEGEND
+        usable = [(need(i), i, m) for i, (m, _lvl) in enumerate(TABLE)
+                  if is_legend(i) == legend and m in DUNGEONS and need(i) <= level]
         return max(usable)[1:] if usable else None
 
     def on_join(self, payload):
         if len(payload) < 8 or self.s.selected_guid is None:
             return
         kind, spec = struct.unpack_from('<Ii', payload)
-        choice = self.resolve(spec)
+        choice = self.resolve(spec, kind)
         if choice is None:
             log.info('%s dungeon queue %d/%d refused (level %d)', self.s.peer, kind, spec, self.level())
             return self.s.send(RESULT, build_result(ERR_LEVEL))
@@ -103,7 +126,7 @@ class DungeonQueue:
         from .instances import DUNGEONS
         from . import dungeon_mode
         dungeon = DUNGEONS[choice[1]]
-        legend = bool(TABLE[choice[0]][1])
+        legend = is_legend(choice[0])
         if legend != dungeon_mode.chosen(self.s):          # a legend entry plays legend mode
             dungeon_mode.set_mode(self.s, legend)
             self.s.send(dungeon_mode.MODE, dungeon_mode.build_mode(legend))

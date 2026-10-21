@@ -23,7 +23,7 @@ class LayoutTests(unittest.TestCase):
     def test_legend_levels_come_from_the_queue_table(self):
         levels = dm.legend_levels()
         self.assertEqual((levels[14], levels[25]), (60, 70))
-        self.assertNotIn(29, levels)                       # Insane Arcadian has no legend entry
+        self.assertEqual(levels[29], 63)                   # Insane Arcadian: table 0, its own minimum
 
     def test_scale_uses_median_hp_per_level(self):
         server = type('S', (), {'gameplay_data': {'creatures': [

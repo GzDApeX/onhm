@@ -343,6 +343,10 @@ class QueueTests(unittest.TestCase):
         self.assertIsNone(q.resolve(1))                         # its legend entry needs 60
         self.assertIsNone(q.resolve(4))                         # Eristar needs 30
         self.assertEqual(q.resolve(-1), (2, 15))                # random: highest allowed (Swamp Eye 20)
+        q.s.selected_row = {'level': 70}
+        self.assertEqual(q.resolve(-1, dq.RANDOM_LEGEND)[0] % 2, 1)   # random legend: a legend entry
+        self.assertEqual(q.resolve(17), (17, 29))               # Insane Arcadian legend (table level 0)
+        self.assertTrue(dq.is_legend(17))
 
 
 class UpkeepTests(tq.QuestFlowTests):
