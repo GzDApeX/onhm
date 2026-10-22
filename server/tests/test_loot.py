@@ -115,3 +115,23 @@ class CorpseFlowTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.TimeoutError):
             await asyncio.wait_for(flow.read_frame(self.reader), 0.3)
 
+
+
+class LegendLootTests(unittest.TestCase):
+    """Legend creatures (dungeon_mode.py) add the APK's legend rows (loot.legend_loot)."""
+    TABLES = {'loot_features': {
+        '1': dict(name='Level 60(legend)', levels=[60, 70], drops=[1, 1], money=[0, 0], items=[[9001, 100, 1, 1]]),
+        '2': dict(name='Level 70(legend)', levels=[70, 70], drops=[1, 1], money=[0, 0], items=[[9002, 100, 1, 1]]),
+        '3': dict(name='Boss all Legend', levels=[1, 100], drops=[1, 1], money=[0, 0], items=[[9003, 100, 1, 1]]),
+        '4': dict(name='BOSS Archer Legend', levels=[1, 100], drops=[1, 1], money=[0, 0], items=[[9004, 100, 1, 1]])}}
+
+    def session(self, klass):
+        return type('S', (), {'selected_row': {'class': klass}})()
+
+    def test_trash_gets_its_tier_and_bosses_the_boss_and_class_rows(self):
+        from ocserver import loot
+        self.assertEqual(loot.legend_loot(self.TABLES, {'legend': 60}, self.session(3), {}), [(9001, 1)])
+        self.assertEqual(loot.legend_loot(self.TABLES, {'legend': 70}, self.session(3), {}), [(9002, 1)])
+        boss = loot.legend_loot(self.TABLES, {'legend': 60, 'rank': 4}, self.session(3), {})
+        self.assertEqual(sorted(boss), [(9003, 1), (9004, 1)])
+        self.assertEqual(loot.legend_loot(self.TABLES, {'legend': 60, 'rank': 4}, self.session(2), {}), [(9003, 1)])

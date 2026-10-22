@@ -384,6 +384,7 @@ class Gameplay:
         raw = template['raw']
         level = max(1, min(80, int(raw.get('4', 1))))
         hp = max(20, min(MAX_CREATURE_HP, int(raw.get('7', 100))))
+        native = level
         level, hp = dungeon_mode.creature_stats(self.s, level, hp)     # legend instances
         if pos is None:
             x, y, z = self.s.hero_pos
@@ -399,6 +400,9 @@ class Gameplay:
                                                                self.s.map_id),
                                     respawn=respawn_seconds(template) if spawn else 0.0,
                                     spawned=spawn is not None, passive=reaction(template) == PASSIVE)
+        tier = dungeon_mode.legend_tier(self.s)
+        if tier:                                  # a legend creature: loot by its own level too
+            self.creatures[guid].update(loot_level=native, legend=tier)
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)

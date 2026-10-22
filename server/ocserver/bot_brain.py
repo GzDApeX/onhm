@@ -62,7 +62,7 @@ def place_level(session):
     level = dungeon_level(session.server, inst.dungeon.map_id)
     if getattr(inst, 'legend', False):
         from .dungeon_mode import legend_levels
-        level = max(level, legend_levels().get(inst.dungeon.map_id, level))
+        level = legend_levels().get(inst.dungeon.map_id, level)
     return level or master
 
 

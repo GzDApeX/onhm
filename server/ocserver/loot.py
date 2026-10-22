@@ -48,6 +48,36 @@ def roll_money(template, rng=random):
     return rng.randint(min(low, high), max(low, high)) if high or low else None
 
 
+LEGEND_TRASH = {60: 'Level 60(legend)', 70: 'Level 70(legend)'}
+LEGEND_BOSS = 'Boss all Legend'
+# hero class -> its "BOSS <spec> Legend" rows (both specs of the class) [C data names]
+LEGEND_CLASS = {1: ('BOSS Battle Legend', 'BOSS Guard Legend'), 2: ('BOSS mage Legend',),
+                3: ('BOSS Archer Legend', 'BOSS Assassin Legend'), 4: ('BOSS Divine Legend', 'BOSS Martial Legend')}
+
+
+def features_named(tables, name):
+    return [f for f in (tables.get('loot_features') or {}).values() if f.get('name') == name]
+
+
+def legend_loot(tables, mob, session, catalog, rng=random, allowed=None, template=None):
+    """[(entry, count)] a legend creature adds [C data rows, I how]: trash the APK's
+    "Level 60/70(legend)" rows for the dungeon's legend level; bosses (creature_proto col 3 boss
+    ranks) every "Boss all Legend" row and one of the killer's class "BOSS <spec> Legend" rows."""
+    from .creature_spell_data import BOSS_RANKS
+    raw = (template or {}).get('raw') or {}
+    rank = int(mob.get('rank', raw.get('3', 0)) or 0)
+    if rank in BOSS_RANKS:
+        features = features_named(tables, LEGEND_BOSS)
+        klass = session.selected_row['class'] if session.selected_row else 0
+        specs = [f for name in LEGEND_CLASS.get(klass, ()) for f in features_named(tables, name)]
+        if specs:
+            features.append(rng.choice(specs))
+    else:
+        features = features_named(tables, LEGEND_TRASH.get(mob['legend'], LEGEND_TRASH[70]))
+    items = [i for f in features for i in server_tables.roll_feature(f, rng, allowed)]
+    return [(e, c) for e, c in items if not catalog or e in catalog]
+
+
 def roll_table_loot(tables, template, level, catalog, rng=random, allowed=None):
     """(money, [(entry, count)]) from the APK loot tables, or None when the creature has no rows.
     Items the client's catalog does not know are dropped; at most proto.MAX_ITEMS stacks."""
@@ -95,8 +125,14 @@ class Corpses:
         template = getattr(self.g, 'templates', {}).get(mob.get('entry'))
         quests = getattr(self.g, 'quests', None)
         tables = server_tables.load_server_tables(self.s.server)
-        rolled = roll_table_loot(tables, template, level, catalog, self.rng,
-                                 quests.wants_item if quests is not None else None)
+        allowed = quests.wants_item if quests is not None else None
+        # a legend creature (dungeon_mode.py) rolls its own rows at its own level
+        rolled = roll_table_loot(tables, template, mob.get('loot_level', level), catalog, self.rng, allowed)
+        if mob.get('legend'):
+            extra = legend_loot(tables, mob, self.s, catalog, self.rng, allowed, template)
+            if extra:
+                money, stacks = rolled or (0, [])
+                rolled = money, (stacks + extra)[:proto.MAX_ITEMS]
         prefixes = []
         if rolled is not None:
             money, stacks = rolled

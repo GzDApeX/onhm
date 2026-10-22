@@ -45,13 +45,13 @@ def is_legend(spec):
     return spec % 2 == 1
 
 
+HIGH_LEGEND = 70            # [I] legend level of the end-game dungeons the table leaves at 0
+
+
 def legend_level(spec):
-    """Level a legend entry needs: the table's (60/70), else the dungeon's own minimum
-    (Insane Arcadian's legend row has 0) [I]."""
-    from .instances import DUNGEONS
-    map_id, level = TABLE[spec]
-    d = DUNGEONS.get(map_id)
-    return level or (d.min_level if d else 0)
+    """The level of a legend entry's content (and the level it needs): the table's 60 or 70,
+    70 for the end-game dungeons whose legend row has 0 (Insane Arcadian)."""
+    return TABLE[spec][1] or HIGH_LEGEND
 
 
 def build_result(error, wait=0):

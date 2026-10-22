@@ -27,8 +27,11 @@ Policy [I]:
     mode.
   - Legend applies to the dungeons with a legend entry in the queue table, at that entry's level
     (60, or 70 for the Mechanical ones). Below it the hero gets the normal dungeon and a notice.
-    Legend creatures are raised to that level (damage and XP follow the level) and their HP is
-    scaled by the median creature HP of the new level over that of their own.
+    Legend creatures are raised to the dungeon's legend level (60 or 70, legend_levels; damage
+    and XP follow the level) and their HP is scaled by the median creature HP of that level over
+    that of their own. Their loot (loot.py) still rolls their own rows at their own level, plus
+    the APK's legend rows ("Level 60/70(legend)", bosses "Boss all Legend" and the killer's
+    class "BOSS ... Legend").
   - A dungeon is finished when every boss (creature_proto col 3 in BOSS_RANKS) spawned on its map
     is dead in the instance. Then every hero inside records it for today (UTC, in memory), legend
     runs count on the Dungeon leaderboard, and heroes who came from the queue get its reward.
@@ -75,10 +78,15 @@ def build_teleport(allowed, npc):
 
 
 def legend_levels():
-    """map id -> the level of its legend entry in the queue table (odd entries,
-    dungeon_queue.legend_level)."""
-    from .dungeon_queue import TABLE, is_legend, legend_level
-    return {TABLE[i][0]: legend_level(i) for i in range(len(TABLE)) if is_legend(i) and legend_level(i)}
+    """map id -> its legend content level: the queue table's legend entries (60 or 70,
+    dungeon_queue.legend_level), and HIGH_LEGEND for the other dungeons with a legend row in
+    dungeon_reward (Sky-Summit, the Flame dungeons: walk-in only)."""
+    from .dungeon_queue import HIGH_LEGEND, TABLE, is_legend, legend_level
+    levels = {}
+    if REWARDS.exists():
+        levels = {r['map']: HIGH_LEGEND for r in json.loads(REWARDS.read_text()) if r['legend']}
+    levels.update({TABLE[i][0]: legend_level(i) for i in range(len(TABLE)) if is_legend(i)})
+    return levels
 
 
 def today(now=None):
@@ -225,6 +233,14 @@ def set_mode(session, legend):
             if guid != me:
                 member.send(MODE, build_mode(legend))
     log.info('%s dungeon mode -> %s', session.peer, 'legend' if legend else 'normal')
+
+
+def legend_tier(session):
+    """The legend level (60/70) of the instance the hero is in, or 0 outside legend."""
+    inst = getattr(session, 'instance', None)
+    if inst is None or not getattr(inst, 'legend', False):
+        return 0
+    return legend_levels().get(inst.dungeon.map_id, 0)
 
 
 def creature_stats(session, level, hp):

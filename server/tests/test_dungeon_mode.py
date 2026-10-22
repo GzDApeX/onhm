@@ -23,7 +23,8 @@ class LayoutTests(unittest.TestCase):
     def test_legend_levels_come_from_the_queue_table(self):
         levels = dm.legend_levels()
         self.assertEqual((levels[14], levels[25]), (60, 70))
-        self.assertEqual(levels[29], 63)                   # Insane Arcadian: table 0, its own minimum
+        self.assertEqual(levels[29], 70)                   # Insane Arcadian: table 0 -> end-game 70
+        self.assertEqual(levels[33], 70)                   # Flame: walk-in legend (dungeon_reward)
 
     def test_scale_uses_median_hp_per_level(self):
         server = type('S', (), {'gameplay_data': {'creatures': [
@@ -61,7 +62,7 @@ class ModeFlowTests(test_groups.World):
         await self.enter_map(self.a, 14)
         self.assertTrue(s.instance.legend)
         level, hp = dm.creature_stats(s, 12, 500)
-        self.assertEqual(level, 60)
+        self.assertEqual(level, 60)                        # Knahswahs legend: level-60 content
         self.assertGreaterEqual(hp, 500)
         # Back to normal: the empty legend copy is dropped on the next entry.
         self.a.chat('.dungeon leave')
