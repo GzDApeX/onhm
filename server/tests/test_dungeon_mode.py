@@ -102,5 +102,15 @@ class ModeFlowTests(test_groups.World):
         self.assertEqual(await self.a.until(dm.TELEPORT), dm.build_teleport(True, 77))
 
 
+    async def test_entry_sends_mode_and_resets_the_finder_after_a_queued_run(self):
+        s = self.session(self.a)
+        dm.set_mode(s, True)
+        s.queue_run = True
+        dm.after_entry(s)
+        self.assertEqual(await self.a.until(dm.MODE), b'\x01')
+        self.assertEqual(await self.a.until(0x0A0E), struct.pack('<I', 2))   # finder back to idle
+        self.assertFalse(s.queue_run)
+
+
 if __name__ == '__main__':
     unittest.main()

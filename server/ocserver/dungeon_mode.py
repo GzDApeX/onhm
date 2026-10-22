@@ -147,7 +147,7 @@ def key(session):
 
 
 def chosen(session):
-    return DungeonModes.of(session.server).modes.get(key(session), False)
+    return DungeonModes.of(session.server).modes.get(mode_key(session), False)
 
 
 def wanted(session, dungeon):
@@ -165,9 +165,39 @@ def wanted(session, dungeon):
     return True
 
 
+def mode_key(session):
+    """The mode is kept per group while grouped, else per character (it survives a relog)."""
+    k = key(session)
+    return k if k[0] == 'group' else ('hero', session.selected_guid)
+
+
+def entered(session):
+    """World entry: tell the client the dungeon mode (0x0692, DlgTeamSetting), and after a
+    queued run (dungeon_queue.on_confirm sets queue_run) a quiet queue-quit reply: the client
+    stays in its "in a dungeon group" state 3 until 0x0A0E (or a disconnect) resets it to 0, and
+    the dungeon finder is greyed out until then [C: CRandDungeon::SetState callers,
+    CRandDungeonDlg::ChangeMap]."""
+    loop = getattr(session.server, 'loop', None)
+    if loop is not None:
+        loop.call_later(ENTRY_DELAY, after_entry, session)
+
+
+ENTRY_DELAY = 1.0           # after the entry burst (0x0056 FirstPushToWorld ends it)
+
+
+def after_entry(session):
+    if not session.world_ready or session.selected_guid is None:
+        return
+    session.send(MODE, build_mode(chosen(session)))
+    if getattr(session, 'queue_run', False) and getattr(session, 'instance', None) is None:
+        from .dungeon_queue import QUIT_RESP, build_quit_resp
+        session.queue_run = False
+        session.send(QUIT_RESP, build_quit_resp(2))
+
+
 def set_mode(session, legend):
     from .groups import Groups
-    DungeonModes.of(session.server).modes[key(session)] = bool(legend)
+    DungeonModes.of(session.server).modes[mode_key(session)] = bool(legend)
     group = Groups.of(session.server).group_of(ch.wire_guid(session.selected_guid))
     if group is not None:
         me = ch.wire_guid(session.selected_guid)

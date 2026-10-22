@@ -131,6 +131,7 @@ class DungeonQueue:
             dungeon_mode.set_mode(self.s, legend)
             self.s.send(dungeon_mode.MODE, dungeon_mode.build_mode(legend))
         self.s.queued_spec = choice[0]                     # its reward when the dungeon is cleared
+        self.s.queue_run = True                            # dungeon_mode.entered resets the finder after it
         log.info('%s enters %s from the queue', self.s.peer, dungeon.name)
         self.s.travel.go(dungeon.map_id, dungeon.inside)
 

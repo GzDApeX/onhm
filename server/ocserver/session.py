@@ -422,6 +422,7 @@ class WorldSession:
                 Bots.of(self.server).entered(self)          # party bots; dungeons fill the group
             guilds.of(self).entered()                       # the bots' guild name tags
             services.entered(self)                          # daily login bonus (0x0A01)
+            dungeon_mode.entered(self)                      # dungeon mode, finder state
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)
