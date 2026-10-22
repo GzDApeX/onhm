@@ -28,6 +28,7 @@ from . import spells as sp
 from .protocol import item as it
 
 ARMOUR = {1: {4, 5, 0}, 2: {1, 6, 0}, 3: {2, 0}, 4: {1, 6, 0}}
+SHIELD = 5                         # armour subclass of shields (items col 2) [C data]
 MAX_QUALITY = 5                    # up to Epic (catalog.RARITIES); Legendary stays for players
 REBUILD_IDS = 400000
 LEVEL_CAP = 70
@@ -130,6 +131,22 @@ def best_gear(catalog, klass, level):
                    and 'test' not in rec['name'].lower()
                    for r in [rec.get('raw') or {}] if wearable(r, klass, level)), reverse=True)
     worn = {}
+    two_hand = next(((s, q, e, r) for s, q, e, r in pool if it.is_two_handed(r)), None)
+    if klass == 1 or two_hand is None:              # tanks: one-hand + shield [I]
+        pool = [x for x in pool if not it.is_two_handed(x[3])]
+        if klass == 1:                              # the tank's off hand is a shield (class 4, subclass 5)
+            pool = [x for x in pool if it.INV_TYPE_TO_SLOT.get(int(x[3].get('11', 0) or 0)) != it.OFF_HAND_SLOT
+                    or (int(x[3].get('1', 0) or 0) == 4 and int(x[3].get('2', 0) or 0) == SHIELD)]
+    else:                                           # others: a two-hander, or main + off hand
+        main = next((x for x in pool if not it.is_two_handed(x[3])
+                     and it.INV_TYPE_TO_SLOT.get(int(x[3].get('11', 0) or 0)) == it.MAIN_HAND_SLOT), None)
+        off = next((x for x in pool if it.INV_TYPE_TO_SLOT.get(int(x[3].get('11', 0) or 0)) == it.OFF_HAND_SLOT), None)
+        pair = (main[0] if main else 0) + (off[0] if off else 0)
+        if two_hand[0] >= pair:
+            pool = [x for x in pool if it.INV_TYPE_TO_SLOT.get(int(x[3].get('11', 0) or 0)) != it.OFF_HAND_SLOT
+                    and (it.is_two_handed(x[3]) or it.INV_TYPE_TO_SLOT.get(int(x[3].get('11', 0) or 0)) != it.MAIN_HAND_SLOT)]
+        else:
+            pool = [x for x in pool if not it.is_two_handed(x[3])]
     for _score, _quality, entry, raw in pool:
         slot = it.equip_slot_for(raw, set(worn))
         if slot is not None and slot not in worn:

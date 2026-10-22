@@ -49,7 +49,7 @@ def build_game_data(assets):
     # this table ([C] DatabaseMgr::GetTable<CreatureSpawn> @0x100b2e968 has no callers), so neither
     # column is confirmed in code.
     spawns = [dict(id=r['id'], entry=r['1'], map=r['2'], x=r['3'], y=r['4'], z=r['5'], facing=r['6'],
-                   move=r['7'], wander=r['27'], route=r['26'])
+                   move=r['7'], wander=r['27'], route=r['26'], leader=r['34'])   # col 34: pack leader spawn [C data]
               for r in table('creature_spawns')]
     # The client ships no level -> required-XP table: field 58 (ChrBasePage::UpdateProperty
     # @0x10019f268, m_values+0xe8) is server-supplied, so progression.py's curve is [I].

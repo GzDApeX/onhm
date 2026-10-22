@@ -120,6 +120,29 @@ INV_TYPE_TO_SLOT = {  # ItemStorage::GetValidEquipSlotByType @0x100121144 (first
     0x17: 0x10, 0x18: 0x11, 0x19: 0x12, 0x1A: 0x13,
 }
 SECOND_SLOT = {8: 9, 10: 11}   # rings / trinkets: second slot if the first is taken [C]
+MAIN_HAND_SLOT, OFF_HAND_SLOT = 0xD, 0xE
+# [C data] inventory types (items col 11): 0xB one-hand, 0xF two-hand (great swords, staves,
+# polearms), 0x12 main hand, 0x13 off hand (shields, off-hand weapons, totems). The client's
+# ItemStorage::CanEquipItem @0x100121018 is a stub, so the server enforces [I]: a two-hander
+# leaves the off hand empty, and a one-hand weapon may also go in the off hand.
+INV_ONE_HAND, INV_TWO_HAND = 0xB, 0xF
+
+
+def is_two_handed(raw: dict) -> bool:
+    return int(raw.get("11", 0) or 0) == INV_TWO_HAND
+
+
+def valid_slots(raw: dict) -> set[int]:
+    """Equipment slots this item may sit in."""
+    slot = INV_TYPE_TO_SLOT.get(int(raw.get("11", 0) or 0))
+    if slot is None:
+        return set()
+    out = {slot}
+    if slot in SECOND_SLOT:
+        out.add(SECOND_SLOT[slot])
+    if int(raw.get("11", 0) or 0) == INV_ONE_HAND:
+        out.add(OFF_HAND_SLOT)
+    return out
 
 
 def equip_slot_for(raw: dict, occupied: set[int]) -> int | None:

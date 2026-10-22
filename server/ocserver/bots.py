@@ -112,6 +112,8 @@ ROUTINES = {1: (10258, MELEE, 0),          # Warrior: Swift Strike
 GLOBAL_COOLDOWN = 1.5               # [I] seconds between a bot's casts
 AREA_COUNT = 3                      # [I] enemies inside an area spell before a dps uses it
 PULL_RANGE = 40.0                   # [I] clear mode: pull creatures this close to the master
+PULL_REACH = 20.0                   # [I] the tank pulls from this far (taunt / charge range)
+PACK_RADIUS = 10.0                  # [I] creatures this close to the pulled one come along
 REST_BELOW = 0.6                    # [I] clear mode: wait for everyone above 60 % HP
 THREAT_MULT = {1: 3.0}              # [I] warrior bots hold aggro
 HEAL_THREAT = 0.5                   # [I] threat per point healed, on every creature in the fight
@@ -591,8 +593,9 @@ class Bot(gr.Member):
         return (tanks or dps or [None])[0] is self
 
     def pull(self, game):
-        """Clear mode: once the fight is over and everyone is above REST_BELOW, attack the
-        nearest hostile creature within PULL_RANGE of the master (its pack follows by aggro)."""
+        """Clear mode, the tank leads: once the fight is over and everyone has rested, walk (on the
+        navmesh) towards the nearest pack within PULL_RANGE of the master, and from PULL_REACH
+        pull it: every hostile creature within PACK_RADIUS of the target aggroes on the tank."""
         if any(m.get('ai') == 'chase' for m in game.creatures.values()):
             return False
         if any(p[1] < REST_BELOW * p[2] for p in self.party()):
@@ -600,15 +603,25 @@ class Bot(gr.Member):
         if any(b.resting for b in Bots.of(self.master.server).mine(self.master)):
             return False                      # someone is sitting down to drink
         hero = self.master.hero_pos
-        targets = [(math.dist(m['pos'], hero), g) for g, m in game.creatures.items()
-                   if m['hp'] > 0 and not m.get('passive') and not game.is_dummy(m)
-                   and m.get('ai') != 'evade' and math.dist(m['pos'], hero) <= PULL_RANGE]
+
+        def hostile(m):
+            return (m['hp'] > 0 and not m.get('passive') and not game.is_dummy(m)
+                    and m.get('ai') != 'evade')
+        targets = [(math.dist(m['pos'], self.pos), g) for g, m in game.creatures.items()
+                   if hostile(m) and math.dist(m['pos'], hero) <= PULL_RANGE]
         if not targets:
             return False
         target = min(targets)[1]
-        game.combat.aggro(target)
-        game.combat.add_threat(target, self.guid, 1)
-        log.info('%s bot %s pulls %s', self.master.peer, self.name, game.creatures[target]['name'])
+        mob = game.creatures[target]
+        if math.dist(self.pos, mob['pos']) > PULL_REACH:
+            self.walk(mob['pos'], PULL_REACH * 0.8)      # lead the way to the pack
+            return True
+        pack = [g for g, m in game.creatures.items()
+                if hostile(m) and math.dist(m['pos'], mob['pos']) <= PACK_RADIUS]
+        for g in pack:
+            game.combat.aggro(g)
+            game.combat.add_threat(g, self.guid, 1)
+        log.info('%s bot %s pulls %s (%d in the pack)', self.master.peer, self.name, mob['name'], len(pack))
         return True
 
     def fight(self):
@@ -860,6 +873,7 @@ class Bots:
         self.by_master = {}         # master wire guid -> [Bot]
         self.clear_mode = set()     # master wire guids whose bots pull on their own
         self.auto_off = set()       # master wire guids that don't want auto-filled dungeon groups
+        self.clear_off = set()      # master wire guids that stopped clear mode by hand
         self.serial = 0
         self.timer = None
 
@@ -908,9 +922,11 @@ class Bots:
     def clearing(self, session):
         return ch.wire_guid(session.selected_guid) in self.clear_mode
 
-    def set_clearing(self, session, on):
+    def set_clearing(self, session, on, by_hand=True):
         me = ch.wire_guid(session.selected_guid)
         (self.clear_mode.add if on else self.clear_mode.discard)(me)
+        if by_hand:                       # `.bot stop` keeps dungeons from turning it back on
+            (self.clear_off.discard if on else self.clear_off.add)(me)
 
     def fill_party(self, session):
         """`.bot party`: add the bots that make tank + healer + 2 dps around the master."""
@@ -960,6 +976,10 @@ class Bots:
             if group is None or (group.leader == me and not group.full()):
                 for bot in self.fill_party(session):
                     bot.auto = True
+        if in_dungeon and self.mine(session) and me not in self.clear_off:
+            self.set_clearing(session, True, by_hand=False)   # the tank leads and pulls [I]
+        elif not in_dungeon and me in self.clear_mode and me not in self.clear_off:
+            self.set_clearing(session, False, by_hand=False)
 
     def _start(self):
         loop = getattr(self.server, 'loop', None)

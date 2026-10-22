@@ -287,3 +287,21 @@ class CreatureDamageTests(unittest.TestCase):
         self.assertLessEqual(combat.creature_damage(curve, self.T[4], 60)[1], cap)
         legend = combat.creature_damage(curve, self.T[1], 60, native=20)              # raised along the curve
         self.assertGreater(legend[0], 80 * 5)
+
+
+class PackTests(unittest.TestCase):
+    """Group mentality (CreatureAI.pack): spawn packs (creature_spawns col 34) and neighbours."""
+
+    def test_pack_members(self):
+        from ocserver import combat
+        spawned = lambda pos: dict(pos=pos, hp=10, spawned=True, passive=False, name='Prisoner')
+        g = type('G', (), {})()
+        g.creatures = {(0x40a << 32) | 1: spawned((0, 0, 0)), (0x40a << 32) | 2: spawned((30, 0, 0)),
+                       (0x40a << 32) | 3: spawned((3, 0, 0)), (0x40a << 32) | 4: spawned((60, 0, 0))}
+        g.is_dummy = lambda m: False
+        server = type('S', (), {'gameplay_data': {'spawns': [dict(id=1, leader=0), dict(id=2, leader=1),
+                                                            dict(id=3, leader=0), dict(id=4, leader=0)]}})()
+        ai = combat.CreatureAI.__new__(combat.CreatureAI)
+        ai.g, ai.s = g, type('Sess', (), {'server': server, 'instance': None})()
+        self.assertEqual(sorted(x & 0xff for x in ai.pack((0x40a << 32) | 1)), [2, 3])   # linked + 3 m away
+        self.assertEqual(ai.pack((0x40a << 32) | 4), [])

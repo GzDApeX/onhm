@@ -51,6 +51,8 @@ WANDER_PAUSE = (4.0, 12.0)  # seconds idle between roam legs
 WANDER_MIN_STEP = 1.0       # skip roam targets closer than this
 WANDER_DETOUR = 3.0         # [I] skip a roam leg whose path is longer than this x its radius
 REPATH_DISTANCE = 0.5       # keep the current path while its goal moved less than this
+SOCIAL_RADIUS = 5.0         # [I] hostile creatures this close join a fight (group mentality)
+DUNGEON_SOCIAL_RADIUS = 8.0  # [I] inside dungeons (some, e.g. Sky-Summit, have few pack links)
 log = logging.getLogger(__name__)
 
 
@@ -192,11 +194,36 @@ class CreatureAI:
         self.timer = self.s.server.loop.call_later(TICK_SECONDS, self._scheduled)
 
     # -- state changes ------------------------------------------------------
-    def aggro(self, guid):
+    def pack(self, guid):
+        """The other live creatures that fight with this one [C data / I]: its spawn pack
+        (creature_spawns col 34 names the pack leader's spawn; guid low = spawn id) and hostile
+        spawned creatures within SOCIAL_RADIUS (group mentality, no chaining from those)."""
+        packs = getattr(self.s.server, 'creature_packs', None)
+        if packs is None:
+            packs = {}
+            data = getattr(self.s.server, 'gameplay_data', None) or {}
+            for s in data.get('spawns', ()):
+                root = s.get('leader') or s['id']
+                if s.get('leader'):
+                    packs.setdefault(root, {root}).add(s['id'])
+            self.s.server.creature_packs = packs = {sid: members for members in packs.values() for sid in members}
+        mob = self.g.creatures.get(guid)
+        if mob is None:
+            return []
+        linked = {(0x40a << 32) | sid for sid in packs.get(guid & 0xffffffff, ())} if guid >> 32 == 0x40a else set()
+        radius = DUNGEON_SOCIAL_RADIUS if getattr(self.s, 'instance', None) is not None else SOCIAL_RADIUS
+        near = {g for g, m in self.g.creatures.items()
+                if m.get('spawned') and not m.get('passive') and m['hp'] > 0 and not self.g.is_dummy(m)
+                and math.dist(m['pos'], mob['pos']) <= radius}
+        return [g for g in (linked | near) if g != guid and g in self.g.creatures]
+
+    def aggro(self, guid, pack=True):
         mob = self.g.creatures.get(guid)
         if (not self.enabled or self.hero_dead or mob is None or mob['hp'] <= 0
                 or self.g.is_dummy(mob) or mob.get('ai') == 'chase'):
             return False
+        if pack:
+            self._pull_pack(guid)
         mob.setdefault('home', mob['pos'])
         if mob.get('patrol'):
             mob['pulled_at'] = mob['pos']       # leash and evade from here, not the spawn point
@@ -207,6 +234,10 @@ class CreatureAI:
         self.s.send(wire.COMBAT_ON, wire.build_unit_only(guid))
         log.info('%s %s (%#x) aggro', self.s.peer, mob['name'], guid)
         return True
+
+    def _pull_pack(self, guid):
+        for other in self.pack(guid):
+            self.aggro(other, pack=False)
 
     def on_damaged(self, guid, attacker=0, amount=0):
         """Hook from Gameplay.hit for a creature that survived the hit."""

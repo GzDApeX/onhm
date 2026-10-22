@@ -596,7 +596,39 @@ class WorldSession:
                      row["entry_id"], raw.get("1"), raw.get("11"))
             self.send(0x031A, it.build_equip_respon(0x6001))
             return
+        if not self._hands_free(raw, dst, row):
+            return
         self._move(row, dst)
+
+    def _hands_free(self, raw, dst, row):
+        """Before an item goes to equipment slot `dst`: it must fit that slot, and a two-hander
+        and an off-hand item never share the hands (the other one goes back to the bag; refused
+        when the bag is full). True when the move may go ahead."""
+        from .protocol import item as it
+        if not (it.EQUIP_START <= dst < it.EQUIP_END):
+            return True
+        if dst not in it.valid_slots(raw):
+            log.info("%s entry %d does not fit slot %d", self.peer, row["entry_id"], dst)
+            self.send(0x031A, it.build_equip_respon(0x6001))
+            return False
+        worn = {r["slot"]: r for r in self.db.list_items(self.selected_guid)
+                if it.EQUIP_START <= r["slot"] < it.EQUIP_END and r["guid"] != row["guid"]}
+        clash = None
+        if dst == it.MAIN_HAND_SLOT and it.is_two_handed(raw):
+            clash = worn.get(it.OFF_HAND_SLOT)
+        elif dst == it.OFF_HAND_SLOT:
+            main = worn.get(it.MAIN_HAND_SLOT)
+            if main is not None and it.is_two_handed(self._raw(main["entry_id"])):
+                clash = main
+        if clash is None:
+            return True
+        free = self.db.next_free_slot(self.selected_guid)
+        if free is None:
+            self.party.system("Your bag is full.")
+            self.send(0x031A, it.build_equip_respon(0x6001))
+            return False
+        self._move(clash, free)                     # off the other hand first
+        return True
 
     def on_destroy_item(self, payload):
         from .protocol.item import parse_destroy_item
@@ -645,5 +677,7 @@ class WorldSession:
             return
         if dst < it.EQUIP_END and not it.can_equip(self._raw(row["entry_id"])):
             self.send(0x031A, it.build_equip_respon(0x6001))
+            return
+        if not self._hands_free(self._raw(row["entry_id"]), dst, row):
             return
         self._move(row, dst)
