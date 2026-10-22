@@ -68,6 +68,9 @@ F_APPEARANCE = (34, 35, 36, 37, 79)
 # field[19] * (1 + field[20]) (walk). These four are f32 bit patterns. All-zero = speed 0 =
 # the hero cannot move (device, 2026-10-17 18:09).                                         [C]
 F_WALK_SPEED, F_WALK_MOD, F_RUN_SPEED, F_RUN_MOD = 19, 20, 21, 22
+# [C] Dungeon exhaustion: used / max (DungeonExhausting::Update @0x100308f48 shows "x / y";
+# CRandDungeonDlg::Update @0x100393d18 enables a legend Find Group only while used < max).
+F_EXHAUSTION, F_MAX_EXHAUSTION = 72, 73
 
 
 def f32_bits(v: float) -> int:

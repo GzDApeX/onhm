@@ -92,6 +92,7 @@ class DungeonModes:
         self.server = server
         self.modes = {}          # Instances.key(...) -> bool
         self.done = {}           # (character guid, day) -> set of map ids
+        self.exhaustion = {}     # (character guid, day) -> exhaustion used
         self._bosses = {}        # map id -> set of boss entries
         self._hp = None          # level -> median HP of normal creatures
 
@@ -163,6 +164,25 @@ def wanted(session, dungeon):
         session.party.system(f"Legend {dungeon.name} needs level {need}: entering the normal dungeon.")
         return False
     return True
+
+
+MAX_EXHAUSTION = 100            # [I] a day's legend runs: 4 at LEGEND_EXHAUSTION each
+LEGEND_EXHAUSTION = 25
+
+
+def exhaustion_fields(session):
+    """Hero fields 72/73 (character.F_EXHAUSTION / F_MAX_EXHAUSTION): exhaustion used today
+    (UTC, in memory) out of MAX_EXHAUSTION. Without a max the client never lets a legend queue
+    start."""
+    used = DungeonModes.of(session.server).exhaustion.get((session.selected_guid, today()), 0)
+    return {ch.F_EXHAUSTION: min(used, MAX_EXHAUSTION), ch.F_MAX_EXHAUSTION: MAX_EXHAUSTION}
+
+
+def tire(session, amount=LEGEND_EXHAUSTION):
+    modes = DungeonModes.of(session.server)
+    k = (session.selected_guid, today())
+    modes.exhaustion[k] = min(MAX_EXHAUSTION, modes.exhaustion.get(k, 0) + amount)
+    session.gm.set_fields(exhaustion_fields(session))
 
 
 def mode_key(session):
@@ -272,6 +292,7 @@ def finish(session, dungeon, legend):
     modes.done.setdefault((guid, today()), set()).add(dungeon.map_id)
     session.party.system(f"{dungeon.name} cleared{' (legend)' if legend else ''}!")
     if legend:
+        tire(session)                                   # one of today's legend runs used
         from . import leaderboard
         try:
             leaderboard.add(session.db, leaderboard.DUNGEON, guid, 1)

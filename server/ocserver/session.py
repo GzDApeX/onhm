@@ -387,6 +387,7 @@ class WorldSession:
                       character.F_RUN_SPEED: character.f32_bits(self.cfg.run_speed)}
             for idx, v in zip(character.F_APPEARANCE, bytes(r["appearance"] or b"")):
                 fields[idx] = v
+            fields.update(dungeon_mode.exhaustion_fields(self))     # legend runs left today
             guild_id, guild_name = guilds.tag(self)
             fields[guilds.F_GUILD] = guild_id
             self.hero_fields = dict(fields)

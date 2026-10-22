@@ -101,6 +101,11 @@ class DungeonQueue:
             return
         kind, spec = struct.unpack_from('<Ii', payload)
         choice = self.resolve(spec, kind)
+        if choice is not None and is_legend(choice[0]):
+            from . import dungeon_mode
+            f = dungeon_mode.exhaustion_fields(self.s)
+            if f[ch.F_EXHAUSTION] >= f[ch.F_MAX_EXHAUSTION]:
+                choice = None                              # today's legend runs are used up
         if choice is None:
             log.info('%s dungeon queue %d/%d refused (level %d)', self.s.peer, kind, spec, self.level())
             return self.s.send(RESULT, build_result(ERR_LEVEL))

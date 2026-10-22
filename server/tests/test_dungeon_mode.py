@@ -112,5 +112,17 @@ class ModeFlowTests(test_groups.World):
         self.assertFalse(s.queue_run)
 
 
+    async def test_exhaustion_fields_and_legend_runs_use_them(self):
+        s = self.session(self.a)
+        self.assertEqual(dm.exhaustion_fields(s), {72: 0, 73: dm.MAX_EXHAUSTION})
+        for _ in range(dm.MAX_EXHAUSTION // dm.LEGEND_EXHAUSTION):
+            dm.tire(s)
+        self.assertEqual(s.hero_fields[72], dm.MAX_EXHAUSTION)
+        s.gm.set_fields({ch.F_LEVEL: 70})
+        s.dungeon_queue.on_join(struct.pack('<Ii', 3, 1))        # legend Knahswahs: refused
+        from ocserver import dungeon_queue as dq
+        self.assertEqual(await self.a.until(dq.RESULT), dq.build_result(dq.ERR_LEVEL))
+
+
 if __name__ == '__main__':
     unittest.main()
