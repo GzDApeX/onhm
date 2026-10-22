@@ -188,6 +188,11 @@ class SpellFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r.u32() for _ in range(r.u16())], [5, STRIKE, MEND])
         self.assertEqual(r.raw(28), wire.build_talent_block(SKILLSETS))
 
+    def power(self, spell_id):
+        from ocserver.spellcast import power_bonus
+        spell = self.game.book.get(spell_id)
+        return power_bonus(spell, spell.effects[0], self.game.caster.attributes())
+
     async def test_strike_damage_cooldowns_and_talents(self):
         wolf = await self.wolf()
         self.send(0x247, struct.pack('<IQ', STRIKE, wolf))
@@ -200,8 +205,11 @@ class SpellFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cooldowns, [wire.build_spell_cooldown(wire.CD_SPELL, STRIKE, 6000),
                                      wire.build_spell_cooldown(wire.CD_GLOBAL, 0, 1000)])
         log = [b for op, b in frames if op == 0x256]
-        self.assertEqual(struct.unpack('<QQIiiQ', log[0])[1:5], (wolf, STRIKE, wire.DAMAGE_HIT, 10))
-        self.assertEqual(self.game.creatures[wolf]['hp'], 20)
+        dealt = first_hit = struct.unpack('<QQIiiQ', log[0])[4]
+        # 10 from the spell + the hero's spell power x 1.5 s / 3.5 s (spellcast.power_bonus)
+        bonus = self.power(STRIKE)
+        self.assertEqual(struct.unpack('<QQIiiQ', log[0])[1:5], (wolf, STRIKE, wire.DAMAGE_HIT, round(10 + bonus)))
+        self.assertEqual(self.game.creatures[wolf]['hp'], 30 - dealt)
 
         # On cooldown: "Spell is not ready".
         self.game.ready_at = 0
@@ -233,7 +241,7 @@ class SpellFlowTests(unittest.IsolatedAsyncioTestCase):
         self.game.ready_at = 0
         self.send(0x247, struct.pack('<IQ', STRIKE, wolf))
         log = [b for op, b in await self.frames() if op == 0x256]
-        self.assertEqual(struct.unpack('<QQIiiQ', log[0])[4], 15)
+        self.assertAlmostEqual(struct.unpack('<QQIiiQ', log[0])[4], first_hit + 5, delta=1)   # the talent's +5 (rounding)
 
         # Relog: the talents come back in SpellInit with their tree's used points.
         self.send(0x45, struct.pack('<Q', self.guid))
@@ -257,7 +265,8 @@ class SpellFlowTests(unittest.IsolatedAsyncioTestCase):
         before = f[7]
         self.send(0x247, struct.pack('<IQ', MEND, 0))
         log = [b for op, b in await self.frames() if op == 0x256]
-        self.assertEqual(struct.unpack('<QQIiiQ', log[0])[2:5], (MEND, wire.DAMAGE_HEAL, min(15, f[8] - before)))
+        healed = round(15 + self.power(MEND))
+        self.assertEqual(struct.unpack('<QQIiiQ', log[0])[2:5], (MEND, wire.DAMAGE_HEAL, min(healed, f[8] - before)))
         # Cleave (once taught) hits every creature within 5 m of the caster, not the far one.
         self.game.known.add(CLEAVE)
         near, near2, far = await self.wolf(2), await self.wolf(4), await self.wolf(9)

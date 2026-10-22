@@ -449,7 +449,8 @@ class Bot(gr.Member):
             elif e.aura == 0 and e.type == spl.E_AP_DAMAGE:
                 total += a[hero_stats.ATTACK_POWER] * e.base / 100
             elif (e.aura == 0 and e.type in brain.DAMAGE_TYPES) or brain.is_heal(e):
-                total += e.base + (rng.randint(0, e.rand) if e.rand > 0 else 0)
+                from .spellcast import power_bonus
+                total += e.base + (rng.randint(0, e.rand) if e.rand > 0 else 0) + power_bonus(spell, e, a)
         return max(1, int(total))
 
     def cast_spell(self, spell, target, point, done):

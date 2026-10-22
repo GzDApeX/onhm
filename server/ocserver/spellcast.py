@@ -38,6 +38,26 @@ RANGE_SLACK = 3.0            # [I] CanCast adds the target's bounding radius to 
 MAX_FLIGHT = 3.0             # seconds
 LEGACY_GCD = 0.5             # [I] spells without col 28 data
 REGEN_SECONDS = 2.0
+# [I] Spell power / healing power add to a spell's damage / heal by a WoW-like coefficient:
+# cast time / 3.5 s (instant spells count 1.5 s); a periodic aura spreads it over its ticks.
+POWER_CAST_FLOOR, POWER_CAST_REF = 1500, 3500
+HP_REGEN_SHARE = 0.02          # [I] out of combat the hero gets 2 % of max HP per 2 s back
+
+
+def power_bonus(spell, effect, attributes, ticks=1):
+    """Extra damage/heal from the caster's spell power (damage) or healing power (heals)."""
+    from . import hero_stats as hs
+    if attributes is None:
+        return 0.0
+    heal = effect.type == sp.E_HEAL or (effect.aura and effect.type in (sp.A_PERIODIC_HEAL, sp.A_EAT))
+    if heal:
+        power = attributes[hs.HEALING_POWER]
+    elif effect.type == sp.E_DAMAGE or (effect.aura and effect.type == sp.A_PERIODIC_DAMAGE):
+        power = max(attributes[s] for s in hs.SPELL_POWER)
+    else:
+        return 0.0
+    coef = max(POWER_CAST_FLOOR, spell.cast or 0) / POWER_CAST_REF
+    return power * coef / max(1, ticks)
 CRIT_MULTIPLIER = 1.5
 CHAIN_EXTRA = 3
 CONTROL_AURAS = {sp.A_STUN, sp.A_SLEEP, 44, 45}      # stun, sleep, fear, charm
@@ -254,7 +274,7 @@ class SpellCaster:
             from .hero_stats import ATTACK_POWER
             value = attributes[ATTACK_POWER] * effect.base / 100
         else:
-            value = self.roll(effect)
+            value = self.roll(effect) + power_bonus(spell, effect, attributes)
         return sp.modified(value, spell, mods, sp.OP_VALUE)
 
     def legacy_amount(self):
@@ -321,7 +341,8 @@ class SpellCaster:
             if e.type in (sp.A_PERIODIC_DAMAGE, sp.A_PERIODIC_HEAL, sp.A_EAT, sp.A_DRINK):
                 period = spell.period or duration
                 ticks = max(1, duration // period)
-                value = max(1, round(sp.modified(self.roll(e), spell, mods, sp.OP_PERIODIC)))
+                value = max(1, round(sp.modified(self.roll(e) + power_bonus(spell, e, self.attributes(), ticks),
+                                                 spell, mods, sp.OP_PERIODIC)))
                 for unit in units:
                     for k in range(1, ticks + 1):
                         self.later(k * period / 1000, self.tick, spell.id, unit, e.type, value)
@@ -378,8 +399,16 @@ class SpellCaster:
             return
         f = self.s.hero_fields
         cur, top = f.get(ch.F_RESOURCE, 0), f.get(ch.F_MAX_RESOURCE, 0)
+        attributes = self.attributes()
+        from . import hero_stats as hs
         if cur < top and not self.g.combat.hero_dead:
             klass = self.s.selected_row['class'] if self.s.selected_row else 0
-            gain = {1: 2, 3: 5}.get(klass, max(1, top // 50))
+            # mana: 1 % of max + the "Restore" stat (per 8 s: wisdom and mana-regen items) [I]
+            regen = attributes[hs.RESOURCE_REGEN] / 4 if attributes is not None else 0
+            gain = {1: 2, 3: 5}.get(klass, max(1, round(top / 100 + regen)))
             self.s.gm.set_fields({ch.F_RESOURCE: min(top, cur + gain)})
+        hp, top_hp = f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 0)
+        if 0 < hp < top_hp and not self.g.combat.hero_dead and not self.g.combat.hero_in_combat:
+            extra = attributes[hs.HP_REGEN] / 4 if attributes is not None else 0
+            self.s.gm.set_fields({ch.F_HP: min(top_hp, hp + max(1, round(top_hp * HP_REGEN_SHARE + extra)))})
         self.regen_timer = self.s.server.loop.call_later(REGEN_SECONDS, self._regen)
