@@ -28,7 +28,7 @@ from . import spells as sp
 from .protocol import item as it
 
 ARMOUR = {1: {4, 5, 0}, 2: {1, 6, 0}, 3: {2, 0}, 4: {1, 6, 0}}
-MAX_QUALITY = 4
+MAX_QUALITY = 5                    # up to Epic (catalog.RARITIES); Legendary stays for players
 REBUILD_IDS = 400000
 LEVEL_CAP = 70
 # Ring of Healing: affect 11 party, 20 m. Rapid Healing's 9 (chain friend) heals one target.
@@ -80,14 +80,57 @@ def wearable(raw, klass, level):
     return it.INV_TYPE_TO_SLOT.get(int(raw['11'])) is not None
 
 
+# [I] what each class wants from item stats (hero_stats IT_* types, value per point): tank
+# warriors stamina/strength/defence, mages spell power/wisdom, rangers agility/attack power,
+# healer monks healing/wisdom/mana regen; everyone a little stamina and armour.
+def stat_weights(klass):
+    from . import hero_stats as hs
+    common = {hs.IT_STA: 0.5, hs.IT_HEALTH: 0.05, hs.IT_ARMOR: 0.02}
+    by_class = {
+        1: {hs.IT_STA: 1.5, hs.IT_STR: 1.2, hs.IT_DEFENSE: 1.0, hs.IT_BLOCK: 0.8, hs.IT_BLOCK_VALUE: 0.4,
+            hs.IT_DODGE: 0.8, hs.IT_PARRY: 0.8, hs.IT_AP: 0.4, hs.IT_HIT: 0.5, hs.IT_ARMOR: 0.08},
+        2: {hs.IT_SPELL_POWER: 1.2, hs.IT_WIS: 1.0, hs.IT_SPELL_CRIT: 0.8, hs.IT_SPELL_HIT: 0.8,
+            hs.IT_SPELL_HASTE: 0.8, hs.IT_MANA: 0.05, hs.IT_MANA_REGEN: 0.5},
+        3: {hs.IT_AGI: 1.2, hs.IT_AP: 0.5, hs.IT_RANGED_AP: 0.6, hs.IT_CRIT: 0.8, hs.IT_HIT: 0.8,
+            hs.IT_HASTE: 0.7},
+        4: {hs.IT_HEALING: 1.2, hs.IT_WIS: 1.0, hs.IT_SPELL_POWER: 0.8, hs.IT_MANA_REGEN: 1.0,
+            hs.IT_SPELL_CRIT: 0.5, hs.IT_SPELL_HASTE: 0.6, hs.IT_MANA: 0.05},
+    }
+    weights = dict(common)
+    weights.update(by_class.get(klass, {}))
+    for school in hs.IT_SCHOOL_SPELL_POWER if klass in (2, 4) else ():
+        weights.setdefault(school, 0.6)
+    return weights
+
+
+def gear_score(raw, klass):
+    """How good an item is for a bot of `klass` [I]: its stats by stat_weights, weapon DPS for
+    the physical classes, a little item level to break ties."""
+    from . import hero_stats as hs
+    weights = stat_weights(klass)
+    score = 0.0
+    for type_col, value_col in hs.ITEM_STAT_COLUMNS:
+        kind, value = int(raw.get(str(type_col), 0) or 0), int(raw.get(str(value_col), 0) or 0)
+        if kind and value > 0:
+            score += weights.get(kind, 0.0) * value
+    score += weights.get(hs.IT_ARMOR, 0.0) * max(0, int(raw.get(hs.COL_ARMOR, 0) or 0))
+    if int(raw.get(hs.COL_CLASS, 0) or 0) == 2 and klass in (1, 3):
+        speed = int(raw.get(hs.COL_SPEED, 0) or 0)
+        if speed:
+            dps = (float(raw.get(hs.COL_DMG_MIN, 0) or 0) + float(raw.get(hs.COL_DMG_MAX, 0) or 0)) / 2 * 1000 / speed
+            score += 1.5 * dps
+    return score + 0.1 * int(raw.get('15', 0) or 0)
+
+
 def best_gear(catalog, klass, level):
-    """slot -> (entry, raw): the highest item-level wearable item for every slot."""
-    pool = sorted(((int(r.get('15', 0) or 0), int(r.get('5', 0) or 0), e, r)
+    """slot -> (entry, raw): for every slot the wearable item (up to epic, the bot's level) that
+    scores best for the class (gear_score)."""
+    pool = sorted(((gear_score(r, klass), int(r.get('5', 0) or 0), e, r)
                    for e, rec in catalog.items() if e < REBUILD_IDS and (rec or {}).get('name')
                    and 'test' not in rec['name'].lower()
                    for r in [rec.get('raw') or {}] if wearable(r, klass, level)), reverse=True)
     worn = {}
-    for _ilvl, _quality, entry, raw in pool:
+    for _score, _quality, entry, raw in pool:
         slot = it.equip_slot_for(raw, set(worn))
         if slot is not None and slot not in worn:
             worn[slot] = (entry, raw)

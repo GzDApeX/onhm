@@ -22,7 +22,7 @@ from pathlib import Path
 from . import progression, server_tables
 from .npcs import Npcs
 from . import dungeon_mode
-from .combat import CreatureAI
+from .combat import SWING_SECONDS, CreatureAI, creature_damage, damage_curve
 from .creature_spells import CreatureSpells
 from .loot import Corpses
 from .quests import Quests
@@ -400,6 +400,9 @@ class Gameplay:
                                                                self.s.map_id),
                                     respawn=respawn_seconds(template) if spawn else 0.0,
                                     spawned=spawn is not None, passive=reaction(template) == PASSIVE)
+        mob = self.creatures[guid]
+        mob['dmg'] = creature_damage(self.damage_curve(), template, level, native)
+        mob['swing'] = max(0.5, int(raw.get('12', 0) or 0) / 1000) if raw.get('12') else SWING_SECONDS
         tier = dungeon_mode.legend_tier(self.s)
         if tier:                                  # a legend creature: loot by its own level too
             self.creatures[guid].update(loot_level=native, legend=tier)
@@ -407,6 +410,12 @@ class Gameplay:
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)
         return guid
+
+    def damage_curve(self):
+        curve = getattr(self, '_damage_curve', None)
+        if curve is None:
+            curve = self._damage_curve = damage_curve(self.templates)
+        return curve
 
     def refill_dummy(self, guid):
         mob = self.creatures.get(guid)

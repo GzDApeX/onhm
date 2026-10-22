@@ -755,7 +755,7 @@ class Bot(gr.Member):
         from .combat import defend, melee_damage
         if not self.alive:
             return
-        result, amount = defend(melee_damage(mob['level']), self.stats['attributes'], rng or random)
+        result, amount = defend(melee_damage(mob['level'], mob, rng or random), self.stats['attributes'], rng or random)
         amount = min(self.hp, amount)
         self.master.send(MELEE_RESULT, build_melee_result(mob_guid, self.guid, result, amount))
         if amount == 0:

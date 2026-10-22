@@ -54,9 +54,79 @@ REPATH_DISTANCE = 0.5       # keep the current path while its goal moved less th
 log = logging.getLogger(__name__)
 
 
-def melee_damage(level):
-    """[I] Flat per-swing damage from creature_proto col 4 level."""
+def melee_damage(level, mob=None, rng=random):
+    """One swing's damage: the creature's range (creature_damage, set on spawn), else the old
+    flat 4 + 2 x level for creatures made without templates (tests, GM proxies)."""
+    if mob is not None and mob.get('dmg'):
+        lo, hi = mob['dmg']
+        return rng.randint(lo, max(lo, hi))
     return 4 + 2 * max(1, level)
+
+
+def average_damage(level, mob=None):
+    if mob is not None and mob.get('dmg'):
+        return sum(mob['dmg']) / 2
+    return 4 + 2 * max(1, level)
+
+
+# Creature melee [C data] creature_proto col 53/54 = damage per swing (min, max), col 12 = attack
+# time in ms; col 3 rank. About a quarter of the templates carry damage; the rest use the median
+# of ranks 0-2 at their level (interpolated) times RANK_FACTOR, the data's own ratios [I].
+RANK_FACTOR = {3: 7.0, 4: 20.0, 5: 20.0}
+DAMAGE_SPREAD = 0.15                   # [I] +- around the median for templates without a range
+BOSS_CAP = 0.5                         # [I] a boss swing is at most half a geared same-level tank's HP
+
+
+def reference_hp(level):
+    """[I] Max HP of a geared hero of `level` (hero_stats with bot_brain.best_gear: 826 at 20,
+    4448 at 60, 6176 at 70), as 1.26 x level^2."""
+    return max(300.0, 1.26 * level * level)
+
+
+def damage_curve(templates):
+    """level -> median per-swing damage of ranks 0-2 templates with col 53/54, every level 1..80."""
+    import statistics
+    by = {}
+    for c in templates.values():
+        raw = c.get('raw') or {}
+        hi = int(raw.get('54', 0) or 0)
+        if hi and int(raw.get('3', 0) or 0) in (0, 1, 2):
+            lo = int(raw.get('53', 0) or 0)
+            by.setdefault(int(raw.get('4', 1) or 1), []).append((lo + hi) / 2)
+    known = sorted((lvl, statistics.median(v)) for lvl, v in by.items())
+    curve = {}
+    for level in range(1, 81):
+        below = [k for k in known if k[0] <= level]
+        above = [k for k in known if k[0] >= level]
+        if below and above:
+            (l0, d0), (l1, d1) = below[-1], above[0]
+            curve[level] = d0 if l1 == l0 else d0 + (d1 - d0) * (level - l0) / (l1 - l0)
+        elif below or above:
+            l0, d0 = (below or above)[-1 if below else 0]
+            curve[level] = d0 * level / max(1, l0)
+        else:
+            curve[level] = 4 + 2 * level
+    return curve
+
+
+def creature_damage(curve, template, level, native=None):
+    """(min, max) per swing for a creature of `template` at `level` (a legend creature is
+    raised from `native` along the curve)."""
+    raw = (template or {}).get('raw') or {}
+    native = native or level
+    rank = int(raw.get('3', 0) or 0)
+    lo, hi = int(raw.get('53', 0) or 0), int(raw.get('54', 0) or 0)
+    if not hi:
+        mid = curve.get(min(80, max(1, native)), 4 + 2 * native) * RANK_FACTOR.get(rank, 1.0)
+        lo, hi = mid * (1 - DAMAGE_SPREAD), mid * (1 + DAMAGE_SPREAD)
+    if level != native:
+        k = curve.get(min(80, max(1, level)), 1) / max(1.0, curve.get(min(80, max(1, native)), 1))
+        lo, hi = lo * k, hi * k
+    if rank in RANK_FACTOR:
+        cap = BOSS_CAP * reference_hp(level)
+        if hi > cap:
+            lo, hi = lo * cap / hi, cap
+    return max(1, round(lo)), max(1, round(hi))
 
 
 MISS_CHANCE = 0.05          # [I] a creature swing misses the hero this often
@@ -365,7 +435,7 @@ class CreatureAI:
             mob['moving'] = False
             self._stop(guid, mob)
         if now >= mob.get('next_swing', 0):
-            mob['next_swing'] = now + SWING_SECONDS * mob.get('swing_scale', 1.0)
+            mob['next_swing'] = now + mob.get('swing', SWING_SECONDS) * mob.get('swing_scale', 1.0)
             if bot is not None:
                 bot.take_swing(guid, mob, self.rng)
             else:
@@ -375,7 +445,7 @@ class CreatureAI:
         hero = self.hero()
         fields = self.s.hero_fields
         before = fields.get(ch.F_HP, fields.get(ch.F_MAX_HP, 100))
-        result, amount = defend(melee_damage(mob['level']), self.s._hero_stats()['attributes'], self.rng)
+        result, amount = defend(melee_damage(mob['level'], mob, self.rng), self.s._hero_stats()['attributes'], self.rng)
         amount = min(before, amount)
         self.s.send(wire.MELEE_RESULT, wire.build_melee_result(guid, hero, result, amount))
         if amount == 0:

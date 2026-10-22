@@ -268,3 +268,22 @@ class DefendTests(unittest.TestCase):
         self.assertEqual(defend(20, a, self.Roll(0.99)), (sp.DAMAGE_HIT, 10))
         self.assertEqual(defend(8, a, self.Roll(MISS_CHANCE + 0.25)), (sp.DAMAGE_BLOCK, 0))  # 4-5 -> 0
         self.assertEqual(defend(1, self.attrs(mitigation=0.75), self.Roll(0.99)), (sp.DAMAGE_HIT, 1))
+
+
+class CreatureDamageTests(unittest.TestCase):
+    """creature_proto col 53/54 damage, the per-level curve for templates without it, rank factors
+    and the boss cap (combat.creature_damage)."""
+    T = {1: {'raw': {'4': 20, '53': 80, '54': 160}}, 2: {'raw': {'4': 60, '53': 1000, '54': 1400}},
+         3: {'raw': {'4': 40}}, 4: {'raw': {'4': 60, '3': 4}}, 5: {'raw': {'4': 60, '3': 4, '53': 24000, '54': 35000}}}
+
+    def test_damage(self):
+        from ocserver import combat
+        curve = combat.damage_curve(self.T)
+        self.assertEqual(combat.creature_damage(curve, self.T[1], 20), (80, 160))     # its own columns
+        lo, hi = combat.creature_damage(curve, self.T[3], 40)                          # curve: 120..1200 -> 660
+        self.assertLess(lo, 660); self.assertGreater(hi, 660)
+        cap = combat.BOSS_CAP * combat.reference_hp(60)
+        self.assertLessEqual(combat.creature_damage(curve, self.T[5], 60)[1], cap)   # capped boss
+        self.assertLessEqual(combat.creature_damage(curve, self.T[4], 60)[1], cap)
+        legend = combat.creature_damage(curve, self.T[1], 60, native=20)              # raised along the curve
+        self.assertGreater(legend[0], 80 * 5)

@@ -369,7 +369,7 @@ class CreatureSpells:
         return base * level / n if n else base
 
     def damage(self, mob, spell, effect, periodic=False):
-        ref = combat.melee_damage(mob['level'])
+        ref = combat.average_damage(mob['level'], mob)
         if effect.type in sp.WEAPON_EFFECTS:
             value = ref * (effect.misc or 100) / 100 + self.scaled(spell, effect, mob['level']) * 0.25
             return max(1, round(min(value, 3 * ref)))

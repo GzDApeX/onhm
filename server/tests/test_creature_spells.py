@@ -124,6 +124,7 @@ class CreatureSpellFlowTests(tq.QuestFlowTests):
         self.assertGreater(self.mob['next_spell'], now + 2.2)
 
     async def test_periodic_ticks_hurt_the_hero(self):
+        self.mob['dmg'] = (44, 44)                           # a 44 swing (fixture has no damage data)
         self.cs.apply(self.wolf, cs.book(self.server)[BOLT], self.game.combat.hero(), self.session.hero_pos, 0)
         self.cs.tick(self.wolf, cs.book(self.server)[BOLT], cs.book(self.server)[BOLT].effects[0],
                      [self.game.combat.hero()], None)
