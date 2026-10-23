@@ -134,6 +134,16 @@ POTION_HP, POTION_MANA, POTION_COOLDOWN = 0.3, 0.2, 60.0
 # fanned out by SPREAD degrees per slot so one area spell does not catch them all.
 RANGED_STAND, SPREAD = 12.0, 35.0
 SNAP_CLIMB = 15.0                   # [I] metres above/below the mesh a bot position is snapped from
+# Crowd control and taunts [I]: with CONTROL_PACK+ awake enemies in the fight a damage bot puts
+# one extra add (not the tank's or the master's target) to sleep / stuns it with its longest
+# control spell (bot_brain 'control': Winter Sleep, Shadow Strike), one add per bot at a time;
+# bots leave controlled adds alone while others are awake. The tank taunts (Shield Slap's Threat
+# effect) an enemy hitting anyone else, the healer first: its threat becomes TAUNT_OVER x the top.
+CONTROL_PACK = 3
+TAUNT_OVER = 1.3
+# Melee damage bots stand behind their target (out of frontal cleaves): they move once they are
+# in its front half, to BEHIND x melee range straight behind it (the target faces its victim).
+BEHIND = 0.7
 
 
 def build_move_info(guid, pos, facing, motion=None):
@@ -149,6 +159,11 @@ def facing_of(dx, dz):
     direction field is world space, facing 0 runs towards -z, (-0.50, -0.87) is -0.56 and
     (0.17, -0.99) is 0.23]."""
     return math.atan2(dx, -dz)
+
+
+def controlled(mob):
+    """A creature a bot holds in crowd control (asleep / stunned) right now."""
+    return bool(mob.get('cc_by')) and mob.get('cc_until', 0) > time.monotonic()
 
 
 def threat_mult(bot):
@@ -374,25 +389,30 @@ class Bot(gr.Member):
     ready_at = 0.0
 
     def game(self):
+        """The master's gameplay while it can fight beside the master: also while the master
+        lies dead, as long as the fight goes on (the bots finish it, or wipe)."""
         g = self.master.gameplay if self.online else None
-        return g if g is not None and not g.closed and not g.combat.hero_dead else None
+        return g if g is not None and not g.closed else None
+
+    target = 0                      # the creature this bot last attacked
 
     def enemy(self, game):
         """The master's target once it fights, else the nearest creature chasing the master.
-        A warrior first goes for the nearest creature that is hitting someone else."""
+        A warrior first goes for the nearest creature that is hitting someone else. Adds a bot
+        put under crowd control are left alone while another enemy is awake."""
         mobs = game.creatures
+        awake = {g: m for g, m in mobs.items() if m.get('ai') == 'chase' and m['hp'] > 0 and not controlled(m)}
+        if not awake:
+            awake = {g: m for g, m in mobs.items() if m.get('ai') == 'chase' and m['hp'] > 0}
+        hero = self.master.hero_pos
         if self.klass == 1:
-            loose = [(math.dist(m['pos'], self.pos), g) for g, m in mobs.items()
-                     if m.get('ai') == 'chase' and m['hp'] > 0 and m.get('victim', 0) != self.guid
-                     and math.dist(m['pos'], self.master.hero_pos) <= ASSIST_RANGE]
+            loose = [(math.dist(m['pos'], self.pos), g) for g, m in awake.items()
+                     if m.get('victim', 0) != self.guid and math.dist(m['pos'], hero) <= ASSIST_RANGE]
             if loose:
                 return min(loose)[1]
-        mob = mobs.get(game.target)
-        if mob is not None and mob['hp'] > 0 and mob.get('ai') == 'chase':
+        if game.target in awake:
             return game.target
-        hero = self.master.hero_pos
-        chasing = [(math.dist(m['pos'], hero), g) for g, m in mobs.items()
-                   if m.get('ai') == 'chase' and m['hp'] > 0 and math.dist(m['pos'], hero) <= ASSIST_RANGE]
+        chasing = [(math.dist(m['pos'], hero), g) for g, m in awake.items() if math.dist(m['pos'], hero) <= ASSIST_RANGE]
         return min(chasing)[1] if chasing else 0
 
     def spell(self, entry):
@@ -425,7 +445,9 @@ class Bot(gr.Member):
     def party(self):
         """(guid, hp, max hp, position, bot or None) for the master and its living bots."""
         s, f = self.master, self.master.hero_fields
-        out = [(ch.wire_guid(s.selected_guid), f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 1) or 1, s.hero_pos, None)]
+        game = s.gameplay
+        dead = game is not None and game.combat.hero_dead
+        out = [] if dead else [(ch.wire_guid(s.selected_guid), f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 1) or 1, s.hero_pos, None)]
         for b in Bots.of(s.server).mine(s):
             if b.alive and b.map_id == s.map_id:
                 out.append((b.guid, b.hp, b.max_hp, b.pos, b))
@@ -534,6 +556,7 @@ class Bot(gr.Member):
         target = self.enemy(game)
         if not target:
             return False
+        self.target = target
         mob = game.creatures[target]
         fighting = {g: m for g, m in game.creatures.items() if m.get('ai') == 'chase' and m['hp'] > 0}
         need = 2 if self.klass == TANK else AREA_COUNT
@@ -548,7 +571,7 @@ class Bot(gr.Member):
                 continue
             reach = radius * 0.6 if around_me else self.reach(spell)
             if math.dist(self.pos, mob['pos']) > reach:
-                self.approach(mob['pos'], reach)
+                self.approach(mob['pos'], reach, game, mob)
                 return True
             amount = self.roll(spell)
             self.cast_spell(spell, target, mob['pos'],
@@ -558,17 +581,43 @@ class Bot(gr.Member):
         if spell is None:
             return True                          # everything on cooldown: wait
         if math.dist(self.pos, mob['pos']) > self.reach(spell):
-            self.approach(mob['pos'], self.reach(spell))
+            self.approach(mob['pos'], self.reach(spell), game, mob)
+            return True
+        behind = self.behind_spot(game, mob, self.reach(spell))
+        if behind is not None:
+            self.walk(behind)                    # in front of it: step round to its back
             return True
         amount = self.roll(spell)
         self.cast_spell(spell, target, mob['pos'], lambda g: g.hit(spell.id, target, amount, attacker=self.guid))
         return True
 
-    def approach(self, goal, reach):
-        """Melee: walk up to the target. Ranged: to this bot's stand spot (stand_spot)."""
+    def approach(self, goal, reach, game=None, mob=None):
+        """Melee: walk up to the target (a damage bot to its back, behind_spot). Ranged: to this
+        bot's stand spot (stand_spot)."""
         if reach <= MELEE * 1.5:
-            return self.walk(goal, reach * 0.8)
+            behind = self.behind_spot(game, mob, reach, always=True) if mob is not None else None
+            return self.walk(behind) if behind is not None else self.walk(goal, reach * 0.8)
         self.walk(self.stand_spot(goal, reach))
+
+    def behind_spot(self, game, mob, reach, always=False):
+        """For a melee damage bot: the spot BEHIND x reach straight behind `mob` (it faces its
+        victim) when this bot stands in its front half (or `always`); None when it is already
+        behind, is a tank, fights at range, or the creature is hitting this very bot."""
+        if self.klass == TANK or reach > MELEE * 1.5 or game is None:
+            return None
+        victim, vpos, _bot = game.combat.victim(mob)
+        if victim == self.guid:
+            return None
+        fx, fz = mob['pos'][0] - vpos[0], mob['pos'][2] - vpos[2]      # victim -> creature
+        norm = math.hypot(fx, fz)
+        if norm < 0.3:
+            return None                          # on top of its victim: no front to speak of
+        fx, fz = fx / norm, fz / norm
+        bx, bz = self.pos[0] - mob['pos'][0], self.pos[2] - mob['pos'][2]
+        if not always and bx * fx + bz * fz >= 0:
+            return None                          # already in its back half
+        d = reach * BEHIND
+        return (mob['pos'][0] + fx * d, mob['pos'][1], mob['pos'][2] + fz * d)
 
     def stand_spot(self, goal, reach):
         """RANGED_STAND (or less, inside `reach`) from `goal` towards the master, turned by
@@ -597,7 +646,7 @@ class Bot(gr.Member):
         """Clear mode, the tank leads: once the fight is over and everyone has rested, walk (on the
         navmesh) towards the nearest pack within PULL_RANGE of the master, and from PULL_REACH
         pull it: every hostile creature within PACK_RADIUS of the target aggroes on the tank."""
-        if any(m.get('ai') == 'chase' for m in game.creatures.values()):
+        if game.combat.hero_dead or any(m.get('ai') == 'chase' for m in game.creatures.values()):
             return False
         if any(p[1] < REST_BELOW * p[2] for p in self.party()):
             return False                      # rest: the healer tops up meanwhile
@@ -625,6 +674,105 @@ class Bot(gr.Member):
         log.info('%s bot %s pulls %s (%d in the pack)', self.master.peer, self.name, mob['name'], len(pack))
         return True
 
+    def fighting(self, game):
+        return {g: m for g, m in game.creatures.items() if m.get('ai') == 'chase' and m['hp'] > 0}
+
+    def try_taunt(self, game, now):
+        """Tank: taunt an enemy that hits someone else (the healer first, then the nearest)."""
+        spell = next((s for s in self.book.get('taunt', ()) if self.ready(s, now)), None)
+        if spell is None:
+            return False
+        mine = {b.guid: b for b in Bots.of(self.master.server).mine(self.master)}
+        hero = self.master.hero_pos
+        loose = []
+        for g, m in self.fighting(game).items():
+            victim = m.get('victim')
+            if victim in (None, self.guid) or controlled(m) or math.dist(m['pos'], hero) > ASSIST_RANGE:
+                continue
+            on_healer = victim in mine and mine[victim].klass == HEALER
+            loose.append((not on_healer, math.dist(m['pos'], self.pos), g))
+        if not loose:
+            return False
+        target = min(loose)[2]
+        mob = game.creatures[target]
+        if math.dist(self.pos, mob['pos']) > self.reach(spell):
+            self.walk(mob['pos'], self.reach(spell) * 0.8)
+            return True
+        amount = self.roll(spell)
+
+        def done(g):
+            m = g.creatures.get(target)
+            if m is None:
+                return
+            threat = m.setdefault('threat', {})
+            threat[self.guid] = max(threat.values(), default=0) * TAUNT_OVER + amount
+            g.hit(spell.id, target, amount, attacker=self.guid)
+            log.info('%s bot %s taunts %s', self.master.peer, self.name, m['name'])
+        self.target = target
+        self.cast_spell(spell, target, mob['pos'], done)
+        return True
+
+    def try_control(self, game, now):
+        """Damage bot: with CONTROL_PACK+ awake enemies, sleep / stun one extra add."""
+        if self.klass in (TANK, HEALER):
+            return False
+        spells = [s for s in self.book.get('control', ()) if self.ready(s, now)]
+        fighting = self.fighting(game)
+        awake = {g: m for g, m in fighting.items() if not controlled(m)}
+        if not spells or len(awake) < CONTROL_PACK:
+            return False
+        if any(m.get('cc_by') == self.guid and controlled(m) for m in fighting.values()):
+            return False                          # one add at a time
+        tank = next((b for b in Bots.of(self.master.server).mine(self.master) if b.klass == TANK and b.alive), None)
+        busy = {game.target, tank.target if tank else 0}
+        hero = self.master.hero_pos
+        adds = [(-m['hp'], g) for g, m in awake.items()
+                if g not in busy and not m.get('cast') and math.dist(m['pos'], hero) <= ASSIST_RANGE]
+        if not adds:
+            return False
+        target = min(adds)[1]
+        mob = game.creatures[target]
+        spell = spells[0]
+        if math.dist(self.pos, mob['pos']) > self.reach(spell):
+            self.approach(mob['pos'], self.reach(spell), game, mob)
+            return True
+        ms = brain.control_ms(game.book, spell) if game.book else spell.aura_ms
+
+        def done(g):
+            m = g.creatures.get(target)
+            if m is None:
+                return
+            m['cc_until'] = max(m.get('cc_until', 0), time.monotonic() + ms / 1000)
+            m['cc_by'] = self.guid
+            g.creature_spells.interrupt(target, m, by=self.guid)
+            self.master.send(0x02b6, sp.build_aura_add(target, self.guid, spell.id, spell.visual, ms, ms, True))
+            log.info('%s bot %s controls %s with %s (%d ms)', self.master.peer, self.name, m['name'], spell.name, ms)
+        self.cast_spell(spell, target, mob['pos'], done)
+        return True
+
+    def try_resurrect(self, game, now):
+        """Monk: the master lies dead and the fight is over: walk to the body and Resurrect it
+        (the spell's Revive effect: base % HP, misc % resource)."""
+        if not game.combat.hero_dead or self.fighting(game):
+            return False
+        spell = next((s for s in self.book.get('resurrect', ()) if self.ready(s, now)), None)
+        if spell is None:
+            return False
+        body = game.combat.death_pos or self.master.hero_pos
+        reach = min(spell.range or RANGED, RANGED)
+        if math.dist(self.pos, body) > reach:
+            self.walk(body, reach * 0.8)
+            return True
+        effect = next(e for e in spell.effects if e.aura == 0 and e.type == brain.E_REVIVE)
+        hero = ch.wire_guid(self.master.selected_guid)
+
+        def done(g):
+            if g.combat.hero_dead and g.combat.release_soul(body, hp_pct=effect.base or 50, mana_pct=effect.misc or 50):
+                log.info('%s bot %s resurrects its master', self.master.peer, self.name)
+        log.info('%s bot %s casts %s on its master', self.master.peer, self.name, spell.name)
+        self.cast_spell(spell, hero, body, done)
+        return True
+
     def fight(self):
         """One combat step; False when there is nothing to do (the bot just follows)."""
         game = self.game()
@@ -642,7 +790,11 @@ class Bot(gr.Member):
         now = time.monotonic()
         if now < self.ready_at:
             return True
-        if self.klass == HEALER and self.try_heal(now):
+        if self.klass == HEALER and (self.try_resurrect(game, now) or self.try_heal(now)):
+            return True
+        if self.klass == TANK and self.try_taunt(game, now):
+            return True
+        if self.try_control(game, now):
             return True
         if self.try_attack(game, now):
             return True
@@ -654,7 +806,7 @@ class Bot(gr.Member):
         now = time.monotonic()
         f = self.master.hero_fields
         hero = ch.wire_guid(self.master.selected_guid)
-        if heal and f.get(ch.F_MAX_HP) and f.get(ch.F_HP, 0) < HEAL_BELOW * f[ch.F_MAX_HP]:
+        if heal and not game.combat.hero_dead and f.get(ch.F_MAX_HP) and f.get(ch.F_HP, 0) < HEAL_BELOW * f[ch.F_MAX_HP]:
             if math.dist(self.pos, self.master.hero_pos) > RANGED:
                 self.walk(self.master.hero_pos, RANGED * 0.8)
             elif now >= self.ready_at:
@@ -803,6 +955,7 @@ class Bot(gr.Member):
         game = self.master.gameplay
         if game is not None:
             game.combat.forget(self.guid)
+            game.combat.party_check()            # the master dead too and no bot left: a wipe
         log.info('%s bot %s died (killer %#x)', self.master.peer, self.name, killer)
 
     def revive(self):
@@ -814,21 +967,26 @@ class Bot(gr.Member):
         log.info('%s bot %s revived', self.master.peer, self.name)
 
     def recover(self):
-        """Dead: get up REVIVE_AFTER seconds after the master's fight is over."""
+        """Dead: get up REVIVE_AFTER seconds after the master's fight is over, once the master is
+        alive again (released, or resurrected by a monk bot)."""
         game = self.master.gameplay
         fighting = game is not None and any(m.get('ai') == 'chase' for m in game.creatures.values())
         now = self.master.server.loop.time()
-        if fighting:
+        if fighting or (game is not None and game.combat.hero_dead):    # wait for the master
             self.calm_since = None
-        elif self.calm_since is None:
+            return
+        if self.calm_since is None:
             self.calm_since = now
         elif now - self.calm_since >= REVIVE_AFTER:
             self.calm_since = None
             self.revive()
 
     def walk(self, goal, short=0.0):
-        """Walk towards `goal` along the navmesh, stopping `short` metres before it."""
+        """Walk towards `goal` along the navmesh, stopping `short` metres before it. A goal inside
+        a creature's area spell (creature_spells danger zones) waits until the area is over."""
         if math.dist(self.pos, goal) <= short:
+            return
+        if self.unsafe(goal, short):
             return
         path = self.route(goal, short)
         if len(path) < 2:
@@ -837,6 +995,19 @@ class Bot(gr.Member):
         length = self.move_along(path, speed)
         # the client walks it there; no casting before it arrives
         self.ready_at = max(self.ready_at, time.monotonic() + length / max(speed, 0.1))
+
+    def unsafe(self, goal, short=0.0):
+        """Would the walk end inside an area spell that is still on?"""
+        game = self.master.gameplay if self.master is not None else None
+        cs = getattr(game, 'creature_spells', None) if game is not None else None
+        if cs is None or not cs.zones:
+            return False
+        end = goal
+        d = math.dist(self.pos, goal)
+        if short and d > 0:
+            k = (d - short) / d
+            end = tuple(a + (b - a) * k for a, b in zip(self.pos, goal))
+        return cs.danger(end, time.monotonic()) is not None
 
     pvp = None                      # the duel this bot fights its master in (pvp.py)
 
