@@ -236,9 +236,16 @@ def handlers(session) -> dict:
 
     def on(handle, parse):
         def handler(payload: bytes):
+            args = parse(payload)
+            from .bots import is_bot_guid
+            if is_bot_guid(args[0]):                 # a party bot's menu (bot_menu.py)
+                if handle == 'choose':
+                    from .bot_menu import on_choose
+                    on_choose(session, *args)
+                return
             target = npcs()
             if target is not None:
-                getattr(target, handle)(*parse(payload))
+                getattr(target, handle)(*args)
         return handler
 
     one = lambda payload: (proto.parse_guid(payload),)

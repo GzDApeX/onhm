@@ -876,7 +876,7 @@ class Bot(gr.Member):
         """Out of combat: sit while low and the master stays near; True while resting."""
         if not self.resting and not self.low():
             return False
-        if self.full() or math.dist(self.pos, self.spot()) > REST_LEAVE:
+        if self.full() or math.dist(self.pos, self.home()) > REST_LEAVE:
             self.sit(False)
             return False
         self.sit(True)
@@ -1024,13 +1024,18 @@ class Bot(gr.Member):
         elif not self.rest():
             self.follow()
 
+    hold = None                     # `stay`: the place this bot keeps to, else it follows
+
+    def home(self):
+        return self.hold or self.spot()
+
     def follow(self):
         if not (self.online and self.shown) or self.master.map_id != self.map_id:
             return
-        dest = self.spot()
+        dest = self.home()
         if math.dist(self.pos, dest) <= FOLLOW_SLACK:
             return
-        if math.dist(self.pos, dest) > 60:          # far behind (teleport, fell off): catch up
+        if math.dist(self.pos, dest) > 60 and self.hold is None:   # far behind (teleport, fell off): catch up
             self.stop_walk()
             self.pos = dest
             return self.show()
@@ -1100,6 +1105,29 @@ class Bots:
         if by_hand:                       # `.bot stop` keeps dungeons from turning it back on
             (self.clear_off.discard if on else self.clear_off.add)(me)
 
+    def order(self, session, what):
+        """Orders from the bot menu (bot_menu.py) or `.bot follow|stay|clear|stop`:
+        follow = come along in formation (and stop pulling), stay = hold the place each bot
+        stands on (fighting what comes near; no pulling), clear = follow and the tank pulls packs
+        on its own, stop = no pulling, keep following or holding. Returns a line for the master."""
+        mine = self.mine(session)
+        if not mine:
+            raise ValueError('no bots: .bot party first')
+        if what in ('follow', 'clear'):
+            for b in mine:
+                b.hold = None
+        if what == 'stay':
+            for b in mine:
+                b.hold = b.where()
+        if what != 'clear':
+            self.set_clearing(session, False)
+        else:
+            self.set_clearing(session, True)
+        return {'follow': 'Your bots follow you.',
+                'stay': 'Your bots hold their places.',
+                'clear': 'Your bots start clearing: the tank leads and pulls the packs near you, rests, and pulls again.',
+                'stop': 'Your bots stop pulling.'}[what]
+
     def fill_party(self, session):
         """`.bot party`: add the bots that make tank + healer + 2 dps around the master."""
         present = [b.klass for b in self.mine(session)]
@@ -1139,6 +1167,7 @@ class Bots:
                 self.remove(session, bot)         # auto bots stay in their dungeon
         for bot in self.mine(session):
             bot.master = session
+            bot.hold = None                   # a new place: everyone follows again
             if level != bot.level:            # a dungeon (or back outside): fit the place
                 bot.setup(level)
             bot.pos = bot.spot()
