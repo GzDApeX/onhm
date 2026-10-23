@@ -1,8 +1,9 @@
 """Hostile creature AI: idle roaming, aggro, chase, melee, leash, hero death and release.
 
 Wire shapes are in protocol/combat.py. Everything numeric here is [I] local policy, not
-reversed server rules: radii, speeds, swing cooldown, damage from creature level, the HP
-refill after a leash, roam pauses and the respawn point. Training dummies never aggro or move.
+reversed server rules: radii, speeds, the HP
+refill after a leash, roam pauses and the respawn point. Swing damage and attack time are the
+template's own creature_proto columns [C data] (creature_damage below). Training dummies never aggro or move.
 
 Roaming: an idle creature with a wander radius (creature_spawns col 27, gameplay.wander_radius)
 walks to a random point within that radius of its spawn point, waits, and picks another. Each
@@ -71,29 +72,28 @@ def average_damage(level, mob=None):
     return 4 + 2 * max(1, level)
 
 
-# Creature melee [C data] creature_proto col 53/54 = damage per swing (min, max), col 12 = attack
-# time in ms; col 3 rank. About a quarter of the templates carry damage; the rest use the median
-# of ranks 0-2 at their level (interpolated) times RANK_FACTOR, the data's own ratios [I].
-RANK_FACTOR = {3: 7.0, 4: 20.0, 5: 20.0}
-DAMAGE_SPREAD = 0.15                   # [I] +- around the median for templates without a range
-BOSS_CAP = 0.5                         # [I] a boss swing is at most half a geared same-level tank's HP
-
-
-def reference_hp(level):
-    """[I] Max HP of a geared hero of `level` (hero_stats with bot_brain.best_gear: 826 at 20,
-    4448 at 60, 6176 at 70), as 1.26 x level^2."""
-    return max(300.0, 1.26 * level * level)
+# Creature melee [C data] creature_proto col 14/15 = damage per swing (min, max), col 12 = attack
+# time in ms, col 3 rank. The table follows ArcEmu's creature_proto order: col 7/8 HP, 9 mana,
+# 10 scale, 11 NPC flags, 12 attack time, 14/15 damage, 16 ranged attack time, 17/18 ranged
+# damage, 19 respawn, 22 armour [I data]; col 53/54 is the money range (copper): humanoids carry
+# it, beasts mostly and critters never do, and its spread (max/min ~1.8) is a coin roll's, not a
+# weapon's (14/15: ~1.1). Col 14/15 is on 3399 of the 3879 templates; the rest use the median of
+# ranks 0-2 at their level (interpolated) times RANK_FACTOR: the medians of each rank's col 14/15
+# over the rank-0..2 median of its level [C data]. No cap: the data's bosses hit 4-7x a normal.
+RANK_FACTOR = {1: 1.3, 2: 1.4, 3: 5.0, 4: 6.6, 5: 3.8}
+DAMAGE_SPREAD = 0.05                   # [I] +- around the median for templates without a range
+DAMAGE_COLS = ('14', '15')
 
 
 def damage_curve(templates):
-    """level -> median per-swing damage of ranks 0-2 templates with col 53/54, every level 1..80."""
+    """level -> median per-swing damage of ranks 0-2 templates with col 14/15, every level 1..80."""
     import statistics
     by = {}
     for c in templates.values():
         raw = c.get('raw') or {}
-        hi = int(raw.get('54', 0) or 0)
+        hi = int(raw.get(DAMAGE_COLS[1], 0) or 0)
         if hi and int(raw.get('3', 0) or 0) in (0, 1, 2):
-            lo = int(raw.get('53', 0) or 0)
+            lo = int(raw.get(DAMAGE_COLS[0], 0) or 0)
             by.setdefault(int(raw.get('4', 1) or 1), []).append((lo + hi) / 2)
     known = sorted((lvl, statistics.median(v)) for lvl, v in by.items())
     curve = {}
@@ -117,17 +117,13 @@ def creature_damage(curve, template, level, native=None):
     raw = (template or {}).get('raw') or {}
     native = native or level
     rank = int(raw.get('3', 0) or 0)
-    lo, hi = int(raw.get('53', 0) or 0), int(raw.get('54', 0) or 0)
+    lo, hi = (int(raw.get(c, 0) or 0) for c in DAMAGE_COLS)
     if not hi:
         mid = curve.get(min(80, max(1, native)), 4 + 2 * native) * RANK_FACTOR.get(rank, 1.0)
         lo, hi = mid * (1 - DAMAGE_SPREAD), mid * (1 + DAMAGE_SPREAD)
     if level != native:
         k = curve.get(min(80, max(1, level)), 1) / max(1.0, curve.get(min(80, max(1, native)), 1))
         lo, hi = lo * k, hi * k
-    if rank in RANK_FACTOR:
-        cap = BOSS_CAP * reference_hp(level)
-        if hi > cap:
-            lo, hi = lo * cap / hi, cap
     return max(1, round(lo)), max(1, round(hi))
 
 

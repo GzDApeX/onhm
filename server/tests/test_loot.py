@@ -42,6 +42,8 @@ class LootPacketTests(unittest.TestCase):
         catalog = {10: dict(raw={'5': 2, '16': 4}), 11: dict(raw={'5': 5, '16': 4}),   # epic: no
                    12: dict(raw={'5': 2, '16': 30})}                                   # too high
         self.assertEqual(loot.roll_loot(6, catalog, FixedRng()), (18, [10]))
+        beast = dict(raw={'14': 9, '15': 12})                       # no col 53/54: no coins
+        self.assertEqual(loot.roll_loot(6, catalog, FixedRng(), beast)[0], 0)
 
 
 class CorpseFlowTests(unittest.IsolatedAsyncioTestCase):
@@ -54,6 +56,7 @@ class CorpseFlowTests(unittest.IsolatedAsyncioTestCase):
         game = self.session.gameplay
         game.corpses.rng = FixedRng()
         self.server.item_catalog[3]['raw'].update({'5': 2, '16': 1})
+        game.templates[7].setdefault('raw', {}).update({'53': 3, '54': 5})     # money in copper
         guid = game.add_creature(7)
         await flow.read_frame(self.reader)
         game.creatures[guid]['hp'] = 1

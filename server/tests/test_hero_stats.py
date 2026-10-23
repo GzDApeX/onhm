@@ -112,8 +112,8 @@ class FormulaTests(unittest.TestCase):
         self.assertEqual(a[hs.ARMOR] - b[hs.ARMOR], 99 + 2 * 4)        # col 54 + [I] 2 per Agility
         self.assertEqual((a[hs.MH_MIN], a[hs.MH_MAX], a[hs.MH_SPEED]), (39, 69, 3000))
         self.assertEqual((b[hs.MH_MIN], b[hs.MH_MAX], b[hs.MH_SPEED]), hs.UNARMED)
-        self.assertEqual(geared['max_hp'] - bare['max_hp'], 2 * 5)        # Stamina feeds HP
-        self.assertEqual(geared['max_resource'] - bare['max_resource'], 3 * 7)
+        self.assertEqual(geared['max_hp'] - bare['max_hp'], 10 * 5)       # 10 HP per Stamina past 20
+        self.assertEqual(geared['max_resource'] - bare['max_resource'], 15 * 7)   # 15 MP per Wisdom
 
     def test_health_mana_and_resistance_types(self):
         ring = {'1': 4, '28': 1, '29': 30, '30': 2, '31': 40, '32': 3, '33': 6, '34': 9, '35': 2,

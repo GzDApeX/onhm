@@ -35,6 +35,21 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(modes.scale(65, 100, 60), (65, 100))       # already above: unchanged
 
 
+class TwinTests(unittest.TestCase):
+    def test_legend_twin_by_name_rank_and_level(self):
+        t = lambda i, name, level, rank=2, hp=800, reaction=0: dict(
+            id=i, name=name, raw={'3': rank, '4': level, '6': reaction, '7': hp})
+        golem, twin, marker = t(1, 'Bone Golem', 20), t(2, 'Bone Golem', 60, hp=6856), t(3, 'Bone Golem', 60, 0, 10)
+        server = type('S', (), {})()
+        server.gameplay_data = dict(creatures=[golem, twin, marker, t(4, 'Bone Golem', 72, hp=66514),
+                                               t(5, 'Bone Golem', 60, reaction=1), t(6, 'Imp', 20)])
+        modes = dm.DungeonModes(server)
+        self.assertIs(modes.twin(golem, 60), twin)              # same rank beats the 10-HP marker
+        self.assertEqual(modes.twin(golem, 70)['id'], 4)         # within 3 levels of 70
+        self.assertIsNone(modes.twin(server.gameplay_data['creatures'][5], 60))
+        self.assertIsNone(modes.twin(twin, 60))                 # already at the legend level
+
+
 class ModeFlowTests(test_groups.World):
     gameplay = True
     enter_map = test_groups.InstanceTests.enter_map

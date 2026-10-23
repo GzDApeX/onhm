@@ -27,9 +27,15 @@ Policy [I]:
     mode.
   - Legend applies to the dungeons with a legend entry in the queue table, at that entry's level
     (60, or 70 for the Mechanical ones). Below it the hero gets the normal dungeon and a notice.
-    Legend creatures are raised to the dungeon's legend level (60 or 70, legend_levels; damage
-    and XP follow the level) and their HP is scaled by the median creature HP of that level over
-    that of their own. Their loot (loot.py) still rolls their own rows at their own level, plus
+    Legend creatures take the stats of their legend twin [C data]: creature_proto has a second
+    template with the same name at the legend level for 114 of the 132 hostile templates spawned
+    in the legend dungeons (map 22's other 10 are level 60 already) (Knahswahs' level-20 Bone Golem 800 HP / 13-16 is 6856 HP / 525-630 at 60, the
+    Executioner 2500 HP / 45-56 is 100,000 / 2600-2700; the 70 dungeons' trash and bosses have
+    70-73 twins). The twin gives level, HP, swing damage and attack time; the creature keeps its
+    own entry, so the client draws it as before. Creatures without one (triggers, summons) are
+    raised to the legend level (60 or 70, legend_levels; damage along combat.damage_curve, XP by
+    level) with HP scaled by the median creature HP of that level over that of their own [I].
+    Their loot (loot.py) still rolls their own rows at their own level, plus
     the APK's legend rows ("Level 60/70(legend)", bosses "Boss all Legend" and the killer's
     class "BOSS ... Legend").
   - A dungeon is finished when every boss (creature_proto col 3 in BOSS_RANKS) spawned on its map
@@ -103,6 +109,7 @@ class DungeonModes:
         self.exhaustion = {}     # (character guid, day) -> exhaustion used
         self._bosses = {}        # map id -> set of boss entries
         self._hp = None          # level -> median HP of normal creatures
+        self._by_name = None     # creature name -> hostile/passive templates (legend twins)
 
     @staticmethod
     def of(server):
@@ -137,6 +144,26 @@ class DungeonModes:
             return 0
         near = min(self._hp, key=lambda lvl: abs(lvl - level))
         return self._hp[near]
+
+    def twin(self, template, legend_level):
+        """The legend twin of `template` for a dungeon of `legend_level`: a hostile/passive
+        template with the same name, a higher level within 3 of the legend level, the same rank
+        preferred (Kha-Anata also has 10-HP rank-0 phase markers), then the nearest level."""
+        if self._by_name is None:
+            self._by_name = {}
+            for c in self.data().get('creatures', ()):
+                raw = c.get('raw') or {}
+                if c.get('name') and int(raw.get('6', 0) or 0) in (0, 2):
+                    self._by_name.setdefault(c['name'], []).append(c)
+        raw = (template or {}).get('raw') or {}
+        level, rank = int(raw.get('4', 1) or 1), int(raw.get('3', 0) or 0)
+        found = [c for c in self._by_name.get((template or {}).get('name'), ())
+                 if c.get('id') != template.get('id') and level < int(c['raw'].get('4', 1) or 1)
+                 and abs(int(c['raw'].get('4', 1) or 1) - legend_level) <= 3]
+        if not found:
+            return None
+        return min(found, key=lambda c: (int(c['raw'].get('3', 0) or 0) != rank,
+                                         abs(int(c['raw'].get('4', 1) or 1) - legend_level), c.get('id', 0)))
 
     def scale(self, level, hp, legend_level):
         """A legend creature's (level, hp)."""
@@ -241,6 +268,15 @@ def legend_tier(session):
     if inst is None or not getattr(inst, 'legend', False):
         return 0
     return legend_levels().get(inst.dungeon.map_id, 0)
+
+
+def legend_twin(session, template):
+    """add_creature hook: the legend twin template (DungeonModes.twin) in a legend instance."""
+    inst = getattr(session, 'instance', None)
+    if inst is None or not getattr(inst, 'legend', False):
+        return None
+    need = legend_levels().get(inst.dungeon.map_id)
+    return DungeonModes.of(session.server).twin(template, need) if need else None
 
 
 def creature_stats(session, level, hp):

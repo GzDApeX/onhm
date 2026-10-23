@@ -266,6 +266,8 @@ class SharedKillTests(World):
         ga, gb = self.session(self.a).gameplay, self.session(self.b).gameplay
         self.session(self.b).hero_pos = self.session(self.a).hero_pos
         guid = (0x40a << 32) | 77                                        # the same spawn for both
+        for g in (ga, gb):
+            g.templates[7].setdefault('raw', {}).update({'53': 3, '54': 5})   # copper (col 53/54)
         ga.add_creature(7, guid=guid)
         gb.add_creature(7, guid=guid)
         await self.a.quiet(); await self.b.quiet()

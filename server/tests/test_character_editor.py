@@ -94,7 +94,7 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertEqual([op for op, _, _ in self.sent], [0x9e, 0xa1])
         # A level change restarts the XP bar: field 3 + fields 57/58 (0 / [I] requirement).
         self.assertEqual(self.sent[0][1], struct.pack('<QIIIIII', ch.wire_guid(self.hero['guid']), 59,
-                                                      1 << 3, (1 << 25) | (1 << 26), 12, 0, 5040))
+                                                      1 << 3, (1 << 25) | (1 << 26), 12, 0, 19680))
         self.assertEqual(self.sent[1][1], b'\0\0\0\0\1')
         self.assertEqual(self.db.get_character(self.hero['guid'])['level'], 12)
         self.sent.clear()

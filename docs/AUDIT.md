@@ -52,8 +52,13 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    client has none: "air autorun" (0x0AE0..2) is jump/fall telemetry with no reply, now accepted
    (`airborne.py`). Still approximations: festival mini-games that only ran from scripts (Run
    Quickly, Wisdom Questions, Boss Rush), mounts' own skills, the [U] fields of 0x0900.
-5. Many numbers are local policy [I] (damage and heal formulas, gear stat use, prices of rune items in
-   emblems, drop limits): playable but not the original balance.
+5. ~~Many numbers are local policy [I]~~ balance pass done 2026-10-23 (docs/GAMEPLAY.md "Balance"):
+   creature damage from creature_proto col 14/15 and money from col 53/54 (the 2026-10-22 build had
+   them swapped; the boss cap is gone), legend dungeons use the data's own level-60/70 twins, hero
+   HP/MP/ratings/armour follow WoW 2.x conversions (the item budgets match it) on bases fitted to
+   creature_proto, the XP curve is fitted to quest and finder XP, loot checked per rank (no change).
+   No per-level hero or XP table exists in either client, so those bases stay [I]. Still [I]:
+   prices of rune items in emblems, creature armour (col 22) unused, potion/food sizes [U].
 6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds
    to other players (iPhone), Android dropped.
 
