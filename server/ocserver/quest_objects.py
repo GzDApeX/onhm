@@ -276,6 +276,8 @@ class QuestObjects:
         True when handled."""
         entry = item_spells(self.s.server).get(row['entry_id'])
         quests = self.g.quests
+        if entry and self.creates(entry):
+            return self.create_item(entry)
         if not entry or entry not in quests.use_spells():
             return False
         guid = target if target in self.shown else None
@@ -311,6 +313,42 @@ class QuestObjects:
             if not self.g.closed and self.s.world_ready:
                 self.s.send(0x024b, spell.build_spell_go(hero, entry, visual, target or hero, point))
                 self.g.quests.on_cast(entry, target)
+        if cast_ms:
+            self.g.cast_timer = self.s.server.loop.call_later(cast_ms / 1000, complete)
+        else:
+            complete()
+        return True
+
+    def creates(self, entry):
+        """[(item, count)] quest items spell `entry` makes (quests.json `creates`, a "Create Item"
+        effect) that an active quest still needs."""
+        from .quests import load_quest_data
+        made = (load_quest_data(self.s.server).get('creates') or {}).get(str(entry)) or {}
+        quests = self.g.quests
+        return [(item, count) for item, count in made.get('makes', ())
+                if item in quests.quest_items and quests.wants_item(item)]
+
+    def create_item(self, entry):
+        """A quest item whose use spell makes another (Note of Lytton 3020 -> Red-Handed Name List
+        3019 for "Question the Traitor" 105): cast bar on the hero, then SpellGo and the item."""
+        if self.g.casting:
+            return self.g.fail(entry, spell.CASTING)
+        hero = ch.wire_guid(self.s.selected_guid)
+        raw = (self.g.spells.get(entry) or {}).get('raw') or {}
+        cast_ms = max(0, min(MAX_CAST_MS, int(raw.get('16') or 0)))
+        visual = (self.g.spells.get(entry) or {}).get('visual_id', 0)
+        self.s.send(0x024a, spell.build_spell_start(hero, entry, cast_ms, visual, hero, self.s.hero_pos))
+        self.g.casting = True
+
+        def complete():
+            self.g.casting = False
+            if self.g.closed or not self.s.world_ready:
+                return
+            self.s.send(0x024b, spell.build_spell_go(hero, entry, visual, hero, self.s.hero_pos))
+            for item, count in self.creates(entry):
+                if self.g.quests.give(item, count):
+                    log.info('%s spell %d made quest item %d x%d', self.s.peer, entry, item, count)
+            self.g.quests.sync_items()
         if cast_ms:
             self.g.cast_timer = self.s.server.loop.call_later(cast_ms / 1000, complete)
         else:

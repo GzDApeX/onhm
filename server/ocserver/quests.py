@@ -13,7 +13,10 @@ the matching items in the bag.
     left out. Column meanings: game_data.quest_from_row.
   * Kill, use and cast counts are stored per objective index (character_quests kill0..kill3).
     A quest's source item (quests.tbl col 17/18) is handed over on accept and taken back when
-    the quest is abandoned or turned in. Cast objectives count the objective's spell cast at a
+    the quest is abandoned or turned in; its provided item (col 127/131) likewise, but kept
+    after the turn-in (a later quest may ask for it). Items whose use spell makes a quest item
+    (quests.json `creates`: a Create Item effect or a scripted transform) give it while wanted
+    (quest_objects.create_item). Cast objectives count the objective's spell cast at a
     creature (any creature: the table names none) or by the hero on itself.
   * Collect objectives count the bag (re-checked on the 3 s gameplay refresh and before every
     quest action); turning in removes the required items. The items come from loot, gather
@@ -486,10 +489,10 @@ class Quests:
         self.s.db.add_quest(self.s.selected_guid, qid, slot)
         self.active[qid] = dict(slot=slot, kills=[0] * proto.OBJECTIVES, items=[0] * proto.OBJECTIVES)
         self.sync_items(send=False)
-        source = self.quests[qid].get('source')
-        if source:
-            self.give(*source)
-            self.sync_items(send=False)
+        for key in ('source', 'provided'):
+            if self.quests[qid].get(key):
+                self.give(*self.quests[qid][key])
+                self.sync_items(send=False)
         self.s.send(0x0456, proto.build_quest_accept(qid, slot, self.log_body(qid), guid))
         for body in self.objective_markers(qid):
             self.s.send(0x0450, body)
@@ -670,9 +673,10 @@ class Quests:
         self._drop_objectives(qid)
         self.s.db.drop_quest(self.s.selected_guid, qid)
         del self.active[qid]
-        source = self.quests[qid].get('source')
-        if source:
-            self._take_items({source[0]: source[1]})
+        for key in ('source', 'provided'):
+            item = self.quests[qid].get(key)
+            if item:
+                self._take_items({item[0]: item[1]})
         self.teach_use_spells()
         self.s.send(0x044b, proto.build_quest_destroyed(slot, qid))
         self.refresh_givers()

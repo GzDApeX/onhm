@@ -306,8 +306,9 @@ class Gameplay:
             if row['map'] != self.s.map_id or template is None or npc or (
                     instance is not None and SCRIPTED.search(template['name'])) or not self.shown(row['entry']):
                 continue
-            if row.get('quest') and not self.quests.objective_open(row['quest'], row['objective']):
-                continue                # quest spawns (quests.json): only while the objective is open
+            if row.get('quest') and not any(self.quests.objective_open(q, i) for q, i in
+                                            [(row['quest'], row['objective']), *row.get('also', ())]):
+                continue                # quest spawns (quests.json): only while an objective is open
             guid = (0x40a << 32) | row['id']
             if instance is not None and guid in instance.dead:
                 continue

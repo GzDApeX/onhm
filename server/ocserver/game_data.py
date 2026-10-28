@@ -179,6 +179,9 @@ def quest_from_row(r):
       col 17 / 18 an item (and count) the quest hands over on accept (quest 760: Carpent Toolkit
                  6707, whose use spell is 6027; quest 831: 5 x Doda's mead 7577, which col 39
                  then asks back without naming it in col 35)
+      col 127 / 131 another item (and count) handed over on accept, kept after the turn-in
+                 (`provided`; col 17 often repeats it: quest 138): Lu Gong's Spell (Empty) 10313
+                 for "Ghost Shield III" 1269, the Magical Music Box 10721 of 1341 that 1342 asks for
       col 19..22 quests_zones of the objectives (the map markers: within a few metres of the
                  objective's creatures on most quests), col 23 the turn-in NPC's quests_zones
       col 75..78 / 81..84 reward items + counts, col 87..90 / 91..94 choice items + counts
@@ -194,6 +197,7 @@ def quest_from_row(r):
     kills, collect, triggers, casts = ([None] * 4 for _ in range(4))
     kill_also, collect_from, object_spells = {}, {}, {}
     source = [num(17), max(1, num(18))] if num(17) else None
+    provided = [num(127), max(1, num(131))] if num(127) and num(127) != num(17) else None
     other = False
     for i in range(4):
         creatures = [e for e in (num(43 + 4 * i + j) for j in range(4)) if e]
@@ -237,6 +241,7 @@ def quest_from_row(r):
         complete=r['28'], incomplete=r['29'], objective_text=[r[str(c)] for c in range(31, 35)],
         kills=trim(kills), collect=trim(collect), triggers=trim(triggers), casts=trim(casts),
         kill_also=kill_also, collect_from=collect_from, object_spells=object_spells, source=source,
+        provided=provided,
         rewards=_pairs(r, range(75, 79), range(81, 85)),
         choices=_pairs(r, range(87, 91), range(91, 95)),
         xp=min(int(r['108'] or 0), 10_000_000), money=min(int(r['109'] or 0), 10_000_000),
@@ -383,6 +388,46 @@ def build_quest_data(assets, server_tables=None, gossip=None):
         kind = objects.get(str(r['1']))
         if kind is not None and not any(sp[0] == r['id'] for sp in kind['spawns']):
             kind['spawns'].append([r['id'], r['2'], round(r['3'], 3), round(r['4'], 3), round(r['5'], 3), round(r['7'], 4)])
+    # [I data] Quest items made by using another item: a use spell (items col 58) with a spell_effect
+    # of type 20 "Create Item" (col 7; col 11 the item, col 9 the count) whose item a collect
+    # objective asks for (Note of Lytton 3020, the source item of "Question the Traitor" 105:
+    # spell 219 "quest105_item" -> Red-Handed Name List 3019). quests.py hands the item over.
+    collected = {item[0] for q in quests.values() for item in q['collect'] if item}
+    creates = {}
+    for entry, row in sorted(items.items()):
+        use = spells.get(int(row.get('58') or 0))
+        if use is None:
+            continue
+        made = [[e['11'], max(1, e['9'])] for e in (effects.get(use[str(c)]) for c in range(33, 39))
+                if e and e['7'] == CREATE_ITEM and e['11'] in collected]
+        if made:
+            creates[str(use['id'])] = dict(item=entry, makes=made)
+    # [I] Scripted transforms: a quest's own item (collect, source or provided) whose use spell
+    # does nothing but run a script (every effect type 18 "Effect Do Nothing": quest_934_Fulfill
+    # the Water, quest_1069_skin, 12305 "Collect") makes that quest's collect items no loot row,
+    # reward or other item gives (Empty Vial 8205 -> Acheron's Water 8206 for 934, Frosted Teeth
+    # 8580 -> Skin of Frosted Teeth 8581 for 1069, Lu Gong's Spell (Empty) 10313 -> (Full)
+    # 10314 for 1269). The original scripts also asked for a place or target (spell_new col 49/
+    # 50: quests_zones ids on some); here the use works anywhere.
+    features = (server_tables or {}).get('loot_features') or {}
+    owned = {fid for owners in ((server_tables or {}).get('loot') or {}).values() for fids in owners.values() for fid in fids}
+    looted = {item for fid in owned for item, *_ in features.get(str(fid), {}).get('items', ())}
+    given = {pair[0] for q in quests.values() for pair in q['rewards'] + q['choices'] if pair} | \
+            {q[k][0] for q in quests.values() for k in ('source', 'provided') if q[k]}
+    for q in quests.values():
+        lacking = [item for item in q['collect'] if item and item[0] not in looted | given | {m[0] for c in creates.values() for m in c['makes']}]
+        if q['unused'] or not lacking:
+            continue
+        for own in [item[0] for item in q['collect'] if item] + [q[k][0] for k in ('source', 'provided') if q[k]]:
+            use = spells.get(int((items.get(own) or {}).get('58') or 0))
+            rows = [effects.get(use[str(c)]) for c in range(33, 39)] if use else []
+            rows = [e for e in rows if e]
+            if rows and all(e['7'] == DO_NOTHING for e in rows):
+                makes = [[item[0], item[1]] for item in lacking if item[0] != own]
+                if makes:
+                    creates.setdefault(str(use['id']), dict(item=own, makes=[]))['makes'] += \
+                        [m for m in makes if m not in creates[str(use['id'])]['makes']]
+                    break
     zones = {r['id']: r for r in table('quests_zones')}
     # friendly templates (npcs.is_npc: interaction flags, a menu, quest links, reaction 1)
     quest_npcs = {int(n) for group in links.values() for n in group if int(n) > 0}
@@ -391,24 +436,45 @@ def build_quest_data(assets, server_tables=None, gossip=None):
     turns = {q for g in (gossip or {}).values() if g.get('kind') in ('hostile', 'summon') for q in g.get('quests', ())}
     spawns = quest_spawns(quests, links, objects, zones, table('creature_spawns'), server_tables or {},
                           friendly, turns)
+    # [I] Cut content: quests whose givers or turn-in NPCs stand nowhere (no creature_spawns row off
+    # SandBox, no quest spawn, no staticobject giver), such as the Eternal Iceland chain, a region
+    # with no map. Marked unused, so not offered; `cut` says why (scripts/check_content.py).
+    standing = ({r['1'] for r in table('creature_spawns') if r['2'] != SANDBOX} | {r['entry'] for r in spawns}
+                | {-int(k) for k, v in objects.items() if v['spawns']})
+    for q in quests.values():
+        if q['unused']:
+            continue
+        gives = [int(n) for n, qs in starters.items() if q['id'] in qs]
+        takes = [int(n) for n, qs in finishers.items() if q['id'] in qs]
+        if (str(q['id']) not in item_starts and gives and not any(n in standing for n in gives)) or \
+                (takes and not any(n in standing for n in takes)):
+            q['unused'] = True
+            q['cut'] = 'givers and turn-in NPCs placed nowhere'
     return dict(quests=quests, starters=links['starters'], finishers=links['finishers'],
                 learn=learn, professions=professions, item_starts=item_starts,
-                handbooks=handbooks, recipes=recipes, objects=objects, spawns=spawns)
+                handbooks=handbooks, recipes=recipes, objects=objects, spawns=spawns, creates=creates)
 
 
 SANDBOX = 9                 # [I data] map_info 9 "SandBox": the developers' test map, no way in
+CREATE_ITEM = 20            # [I data] spell_effect col 7 "Create Item"
+DO_NOTHING = 18             # [I data] spell_effect col 7 "Effect Do Nothing" (a script ran instead)
 QUEST_SPAWN_BASE = 900000   # quest spawn ids, clear of creature_spawns ids
+AWAY = 12.0                 # [I] metres between a turn-in NPC and a creature placed at its point
+NEAR = 4.0                  # [I] metres between a turn-in NPC and a giver placed at its point
 
 
 def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendly=frozenset(), turns=frozenset()):
     """[I] Spawns the shipped tables leave out, put at the quest's quests_zones point (col 1 map,
     col 2..4 x/y/z, col 6..8 the area's size) (quests.tbl col 19+i for objective i, else col 19;
     col 23 for a turn-in NPC; the original scripts placed these):
-      * quest NPCs with no creature_spawns row (Rose Priest 2587, the Hydra's Calling crew
-        1171..1176): at the turn-in point of a quest they finish (a giver that finishes
-        nothing stays unplaced);
-      * kill objectives whose creatures spawn nowhere or only on SandBox (Swordskin 1386,
-        the Thunder trials 4430..): at the objective's point, shown while the objective is open
+      * quest NPCs with no creature_spawns row (Rose Priest 2587): at the turn-in point of a
+        quest they finish, else NEAR metres off the turn-in point of a quest they give (Sayiddy
+        3058). The Eternal Iceland quests (244..261, 286..290: Hydra's Calling crew 1171..1192)
+        have no quests_zones point at all, so their NPCs stay unplaced and the quests are cut
+        (build_quest_data);
+      * kill objectives whose creatures spawn nowhere or only on SandBox (the Thunder trials
+        4430..): at the objective's point, else AWAY metres off the turn-in point (escort
+        ambushes: Swordskin 1386, Shadow of Aheal 1831), shown while the objective is open
         (`quest`, `objective`);
       * the creature whose APK loot is the only source of a collect objective's item when it
         spawns nowhere or only on SandBox (Qiu Yuelan 4502 -> Phoenix Feathers): likewise;
@@ -435,6 +501,12 @@ def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendl
         p = point(zid)
         if p is None:
             return False
+        x, z = round(p[1] + offset[0], 3), round(p[3] + offset[1], 3)
+        same = next((r for r in out if (r['entry'], r['map'], r['x'], r['z']) == (entry, p[0], x, z)), None)
+        if same is not None:            # one creature for several quests (A Sultan's Lament x7: Lamiyt)
+            if quest and same['quest']:
+                same.setdefault('also', []).append([quest, objective])
+            return True
         out.append(dict(id=QUEST_SPAWN_BASE + len(out), entry=entry, map=p[0], x=round(p[1] + offset[0], 3),
                         y=round(p[2], 3), z=round(p[3] + offset[1], 3), facing=0.0, move=0, wander=0.0,
                         route=0, leader=0, quest=quest, objective=objective))
@@ -442,6 +514,13 @@ def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendl
 
     def objective_zone(q, i):
         return q['zones'][i] if i < len(q['zones']) and q['zones'][i] in zones else q['zones'][0]
+
+    def add_for(entry, q, i):
+        # quests with no objective zone (escort ambushes: Swordskin 1386 for 229, Shadow of Aheal
+        # 1831 for 627) get the creature beside the turn-in point, AWAY metres off the NPC
+        if add(entry, objective_zone(q, i), q['id'], i):
+            return True
+        return add(entry, q['turn_in_zone'], q['id'], i, offset=(AWAY, 0.0))
     by_id = {q['id']: q for q in quests.values()}
     npcs_done = set()
     for npc, qs in sorted(links['finishers'].items(), key=lambda kv: int(kv[0])):
@@ -450,6 +529,16 @@ def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendl
             continue
         for qid in qs:
             if add(entry, by_id[qid]['turn_in_zone']):
+                npcs_done.add(entry)
+                break
+    # givers that finish nothing (Sayiddy 3058, who starts "A Stray Warrior" 816 inside Sailen):
+    # beside the turn-in point of a quest they give
+    for npc, qs in sorted(links['starters'].items(), key=lambda kv: int(kv[0])):
+        entry = int(npc)
+        if entry < 0 or elsewhere(entry) or entry in npcs_done:
+            continue
+        for qid in qs:
+            if not by_id[qid]['unused'] and add(entry, by_id[qid]['turn_in_zone'], offset=(NEAR, 0.0)):
                 npcs_done.add(entry)
                 break
     drops = {}
@@ -465,7 +554,7 @@ def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendl
                 continue
             ents = [kill[0], *q['kill_also'].get(str(i), ())]
             if not any(elsewhere(e) for e in ents):
-                add(kill[0], objective_zone(q, i), q['id'], i)
+                add_for(kill[0], q, i)
             elif all(e in friendly for e in ents) and q['id'] not in turns and kill[0] in first:
                 r = first[kill[0]]
                 out.append(dict(id=QUEST_SPAWN_BASE + len(out), entry=kill[0], map=r['2'], x=round(r['3'] + 2.0, 3),
@@ -476,7 +565,7 @@ def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendl
                 continue
             droppers = drops.get(item[0], set())
             if droppers and not any(elsewhere(e) for e in droppers):
-                add(min(droppers), objective_zone(q, i), q['id'], i)
+                add_for(min(droppers), q, i)
             elif droppers and all(e in friendly for e in droppers) and min(droppers & set(first), default=0):
                 r = first[min(droppers & set(first))]     # Energy Cores 3408.. (NPC templates) for 1218
                 out.append(dict(id=QUEST_SPAWN_BASE + len(out), entry=r['1'], map=r['2'], x=round(r['3'] + 2.0, 3),

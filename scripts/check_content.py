@@ -44,6 +44,21 @@ from ocserver.protocol import npc as npc_proto  # noqa: E402
 from ocserver.travel import FLAG_TELEPORTER, GOSSIP_SCRIPTS, TravelData  # noqa: E402
 
 CATALOG = ROOT / 'server' / 'data' / 'catalog'
+# Why the quests still broken stay so (looked into; shown in the report next to the checker's own
+# findings). Update when one is fixed.
+KNOWN = {
+    1218: 'the Energy Cores are adds the Mechanical Pyramid bosses call in (gameplay.SCRIPTED keeps '
+          'the placed ones out of instances); they drop the cores once the boss fights summon them',
+    1345: 'the four hearts come from the "heart of boss" box 10722; the server does not open item boxes',
+    1370: 'Dragon Boat festival zongzi: no table says where they come from',
+    1371: 'Dragon Boat festival zongzi: no table says where they come from',
+    1372: 'Dragon Boat festival zongzi: no table says where they come from',
+    400001: 'counts arena matches, which the server does not count yet',
+    400002: 'counts arena matches, which the server does not count yet',
+    500004: 'the summer wisdom cards come from box 516966; the server does not open item boxes',
+    500005: 'the summer wisdom cards come from box 516966; the server does not open item boxes',
+    500006: 'the summer wisdom cards come from box 516966; the server does not open item boxes',
+}
 CLASSES = {1: 'warrior', 2: 'mage', 3: 'ranger', 4: 'monk'}
 OK, WARN, FAIL = 'ok', 'warn', 'fail'
 
@@ -232,8 +247,12 @@ class Content:
             for pair in q['rewards'] + q['choices']:
                 if pair:
                     src[pair[0]].add(f'reward of quest {q["id"]}')
-            if q.get('source'):
-                src[q['source'][0]].add(f'source item of quest {q["id"]}')
+            for key in ('source', 'provided'):
+                if q.get(key):
+                    src[q[key][0]].add(f'{key} item of quest {q["id"]}')
+        for info in self.qdata.get('creates', {}).values():
+            for item, _ in info['makes']:
+                src[item].add(f'made by using item {info["item"]}')
         for r in self.qdata.get('recipes', {}).values():
             src[r['product']].add('recipe')
         for kit in self.tables.get('player_create', {}).values():
@@ -539,6 +558,7 @@ def run(args):
         return 0
     import re
     unused = {q for q in results if c.unused(q)}
+    cut = sorted(q for q in unused if c.quests[q].get('cut'))
     results = {q: r for q, r in results.items() if q not in unused}
     counts = collections.Counter(s for s, _, _ in results.values())
     root_fail = {q: r for q, r in results.items() if r[0] == FAIL
@@ -566,7 +586,8 @@ def run(args):
     w('## Quests')
     w('')
     w(f'{len(results) + len(unused)} quests in quests.tbl; {len(unused)} are not in the game (no giver, starting item '
-      f'or turn-in row, or untitled / "(deleted)" / "(cancel)"; the server does not offer them). Of the other {len(results)}: '
+      f'or turn-in row, untitled / "(deleted)" / "(cancel)", or cut: givers or turn-in NPCs placed nowhere, '
+      f'{len(cut)} quests: {", ".join(map(str, cut))}; the server does not offer them). Of the other {len(results)}: '
       f'**{counts[OK]} ok**, {counts[WARN]} ok with warnings, '
       f'**{len(root_fail)} broken**, {len(blocked)} blocked only by a broken earlier quest.')
     w('')
@@ -578,12 +599,12 @@ def run(args):
         w('')
     w('### Broken quests')
     w('')
-    w('| quest | title | level | problems |')
-    w('|---|---|---|---|')
+    w('| quest | title | level | problems | why |')
+    w('|---|---|---|---|---|')
     titles = c.titles()
     for qid, (status, problems, _) in root_fail.items():
         q = c.quests[qid]
-        w(f'| {qid} | {titles.get(q["title"], q["title"])} | {q["min_level"]} | {"; ".join(problems)} |')
+        w(f'| {qid} | {titles.get(q["title"], q["title"])} | {q["min_level"]} | {"; ".join(problems)} | {KNOWN.get(qid, "")} |')
     w('')
     if blocked:
         w('### Blocked by a broken earlier quest')

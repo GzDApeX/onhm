@@ -17,6 +17,7 @@ DATA = Path(__file__).resolve().parents[1] / 'data/catalog'
 FIRE, STONES, BOARD = 194, 3, 73        # quest objects: use / collect-from / quest giver (type 7)
 STONE, TOOLKIT, LASSO = 1124, 6707, 6036
 FIRE_SPELL, LASSO_SPELL = 2226, 2121
+NOTE, NAME_LIST, NOTE_SPELL = 3020, 3019, 219     # "Question the Traitor" 105: the note makes the list
 CHAMELEON = 1500
 
 
@@ -73,6 +74,12 @@ class DecodingTests(unittest.TestCase):
         self.assertTrue(quests['objects']['194']['spawns'])                      # placed at its zone
         self.assertIn(117, quests['starters']['-102'])                           # "Letter in cave"
         self.assertTrue(quests['quests']['144']['unused'])                       # "(deleted)"
+        self.assertEqual(quests['quests']['244']['cut'], 'givers and turn-in NPCs placed nowhere')
+        self.assertEqual(quests['quests']['1269']['provided'], [10313, 1])         # Lu Gong's Spell (Empty)
+        self.assertEqual(quests['creates']['219'], dict(item=3020, makes=[[3019, 1]]))
+        lamiyt = [r for r in quests['spawns'] if r['entry'] == 3623]             # one for A Sultan's Lament x7
+        self.assertEqual((len(lamiyt), lamiyt[0]['quest'], len(lamiyt[0]['also'])), (1, 955, 6))
+        self.assertIn(1386, {r['entry'] for r in quests['spawns'] if r['quest'] == 229})   # escort ambush
         npcs = json.loads((DATA / 'npcs.json').read_text())
         self.assertEqual(npcs['chat_menus']['527'][0], 8266)                     # Malin -> Hanging Gardens
         self.assertEqual(npcs['gossip_scripts']['1087']['teleport'], 66)
@@ -83,9 +90,11 @@ def object_data():
                         '21': quest_row(21, collect=[[STONE, 2]], collect_from={'0': STONES}),
                         '22': quest_row(22, casts=[[LASSO_SPELL, 1]], source=[LASSO, 1]),
                         '23': quest_row(23, title=400),
-                        '24': quest_row(24, kills=[[EDGAR, 1]])},
-                starters={str(EDGAR): [20, 21, 22, 24], str(-BOARD): [23]},
-                finishers={str(EDGAR): [20, 21, 22, 24], str(-BOARD): [23]},
+                        '24': quest_row(24, kills=[[EDGAR, 1]]),
+                        '25': quest_row(25, collect=[[NAME_LIST, 1]], provided=[NOTE, 1])},
+                starters={str(EDGAR): [20, 21, 22, 24, 25], str(-BOARD): [23]},
+                finishers={str(EDGAR): [20, 21, 22, 24, 25], str(-BOARD): [23]},
+                creates={str(NOTE_SPELL): dict(item=NOTE, makes=[[NAME_LIST, 1]])},
                 objects={str(FIRE): dict(name='Fire', type=6, display=5, spell=FIRE_SPELL, respawn=30, range_cm=200,
                                          spawns=[[11, 1, 0.0, 0.0, 0.0, 0.0]]),
                          str(STONES): dict(name='Stones', type=6, display=6, spell=1, respawn=30, range_cm=200,
@@ -102,20 +111,22 @@ def object_world():
     data['creatures'].append(dict(id=CHAMELEON, name='Chameleon', name_id=CHAMELEON, display_id=1, raw={'4': 1, '7': 30}))
     data['spells'] += [dict(id=FIRE_SPELL, name='Quest_578_OBJ 1', visual_id=0, raw={'16': 0}),
                        dict(id=1, name='Gather Normal(P)', visual_id=13, raw={'16': 0}),
-                       dict(id=LASSO_SPELL, name='Lasso', visual_id=0, raw={'16': 0})]
+                       dict(id=LASSO_SPELL, name='Lasso', visual_id=0, raw={'16': 0}),
+                       dict(id=NOTE_SPELL, name='quest105_item', visual_id=0, raw={'16': 0})]
     return data
 
 
 class QuestObjectTests(QuestFlowTests):
     test_offer_accept_kill_turn_in = None                 # the inherited flows use other data
     test_low_level_list_and_relog_restores_log = None
-    items = [STONE, TOOLKIT, LASSO]
+    items = [STONE, TOOLKIT, LASSO, NOTE, NAME_LIST]
     quest_data = staticmethod(object_data)
     world_data = staticmethod(object_world)
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.server.item_catalog[LASSO]['raw']['58'] = LASSO_SPELL
+        self.server.item_catalog[NOTE]['raw']['58'] = NOTE_SPELL
         self.server.quest_item_spells = None
         tables = self.server.server_tables = dict(self.server.server_tables or {})
         tables['loot'] = dict(object={str(STONES): [1]}, creature={})
@@ -191,6 +202,21 @@ class QuestObjectTests(QuestFlowTests):
         self.send(0x447, struct.pack('<QIi', GIVER, 22, -1))
         await self.frames()
         self.assertEqual(self.db.list_items(hero), [])                          # taken back
+
+    async def test_provided_item_makes_the_quest_item(self):
+        await self.spawn_giver()
+        await self.accept(25)
+        hero = self.guid & 0xffffffff
+        note = next(r for r in self.db.list_items(hero) if r['entry_id'] == NOTE)     # handed over
+        self.send(0x31b, struct.pack('<iQIQfff', note['slot'], note['guid'], 2, 0, 0, 0, 0))
+        frames = await self.frames()
+        self.assertIn(0x24b, [op for op, _ in frames])
+        self.assertIn((0x44d, quest.build_quest_update_item(25, 0, 1, True)), frames)
+        self.send(0x31b, struct.pack('<iQIQfff', note['slot'], note['guid'], 2, 0, 0, 0, 0))
+        self.assertNotIn(0x24b, [op for op, _ in await self.frames()])                # not wanted now
+        self.send(0x447, struct.pack('<QIi', GIVER, 25, -1))
+        await self.frames()
+        self.assertEqual([r['entry_id'] for r in self.db.list_items(hero)], [NOTE])  # kept, list taken
 
     async def test_quest_giver_object(self):
         self.objects_shown()
