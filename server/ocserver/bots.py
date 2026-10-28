@@ -55,6 +55,7 @@ import struct
 import time
 
 from . import bot_brain as brain
+from . import bot_rotation, bot_spells, bot_talents
 from . import groups as gr
 from . import hero_stats, server_tables
 from . import navmesh
@@ -221,10 +222,24 @@ class Bot(gr.Member):
         # the same formulas as a hero of this class, level and gear (hero_stats.py)
         self.stats = hero_stats.compute(self.klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},
                                         start=kit['stats'] if kit else None)
+        game = self.master.gameplay
+        book = game.book if game is not None else None
+        # a full talent spec for its role and level (bot_talents.py): its spell lines join the kit,
+        # its spell modifiers change the bot's spells, its attribute auras its stats
+        self.role = bot_talents.role_of(self.klass)
+        self.talents = bot_talents.spec(book, self.klass, self.level, self.role) if book else {}
+        self.talent_mods = bot_talents.modifiers(book, self.talents) if book else []
+        self.stats['level'] = self.level
+        self.talent_extra = bot_talents.apply_stats(
+            self.stats, bot_talents.attribute_effects(bot_talents.passive_spells(book, self.talents)) if book else [])
+        self.base_stats = {k: (list(v) if k == 'attributes' else v) for k, v in self.stats.items()}
+        self.buffs = {}
+        self.shield = 0
         self.max_hp = self.hp = self.stats['max_hp']
         self.max_mana = self.mana = max(1, self.stats.get('max_resource', 100))
-        game = self.master.gameplay
-        self.book = brain.sort_spells(game.book if game is not None else None, self.klass, self.level)
+        a = self.stats['attributes']
+        weapon = (a[hero_stats.MH_MIN] + a[hero_stats.MH_MAX]) / 2 or brain.WEAPON_GUESS
+        self.book = brain.sort_spells(book, self.klass, self.level, self.talents, self.role, weapon)
 
     @property
     def alive(self):
@@ -463,7 +478,7 @@ class Bot(gr.Member):
         return out
 
     def ready(self, spell, now):
-        return self.cooldowns.get(spell.id, 0) <= now and spell.cost <= self.mana
+        return self.cooldowns.get(spell.id, 0) <= now and bot_spells.cost_of(self, spell) <= self.mana
 
     def affordable(self, spell, now):
         """ready, and for the tank: its attacks leave the morale its next taunt needs [I]."""
@@ -472,8 +487,8 @@ class Bot(gr.Member):
         taunts = [s for s in self.book.get('taunt', ()) if s is not spell]
         if self.klass != TANK or not taunts or not spell.cost:
             return True
-        reserve = min(s.cost for s in taunts)
-        return self.mana - spell.cost >= reserve
+        reserve = min(bot_spells.cost_of(self, s) for s in taunts)
+        return self.mana - bot_spells.cost_of(self, spell) >= reserve
 
     def reach(self, spell):
         return min(spell.range, RANGED) if spell.range else MELEE
@@ -495,12 +510,14 @@ class Bot(gr.Member):
         return max(1, int(total))
 
     def cast_spell(self, spell, target, point, done):
+        """Cast with the spell's cost, cast time and cooldown after talent and buff modifiers."""
         now = time.monotonic()
-        self.cooldowns[spell.id] = now + spell.cooldown / 1000
-        if spell.cost:
-            self.set_mana(self.mana - spell.cost)
+        self.cooldowns[spell.id] = now + bot_spells.cooldown_of(self, spell) / 1000
+        cost = bot_spells.cost_of(self, spell)
+        if cost:
+            self.set_mana(self.mana - cost)
         s = self.master
-        duration = max(0, min(5000, spell.cast))
+        duration = max(0, min(5000, bot_spells.cast_ms_of(self, spell)))
         s.send(0x024a, sp.build_spell_start(self.guid, spell.id, duration, spell.visual, target, point))
         self.casting = True
 
@@ -527,7 +544,7 @@ class Bot(gr.Member):
             if bot is None or not bot.alive:
                 return
             before = bot.hp
-            bot.set_hp(bot.hp + amount)
+            bot.set_hp(bot.hp + round(amount * (100 + bot.taken('healing_taken')) / 100))
             self.master.send(0x0256, sp.build_spell_damage_log(self.guid, bot.guid, spell.id, sp.DAMAGE_HEAL,
                                                                bot.hp - before, hero))
         for guid, mob in game.creatures.items():
@@ -535,80 +552,111 @@ class Bot(gr.Member):
                 game.combat.add_threat(guid, self.guid, amount * HEAL_THREAT)
 
     def try_heal(self, now, idle=False):
-        """Healer (thresholds from mod-playerbots): anyone under CRITICAL gets the strongest
-        ready heal at once; 2+ under MEDIUM get the group heal (Ring of Healing) when they are
-        in its radius; else the weakest under MEDIUM gets a single heal. With nothing else to do
-        (`idle`) it tops up anyone under ALMOST_FULL."""
-        book = self.book
-        if not (book['heal'] or book['group_heal']):
-            return False
-        party = self.party()
-        line = ALMOST_FULL if idle else MEDIUM
-        hurt = [p for p in party if p[1] < line * p[2]]
-        if not hurt:
-            return False
-        weakest = min(hurt, key=lambda p: p[1] / p[2])
-        group = next((g for g in book['group_heal'] if self.ready(g, now)), None)
-        if group is not None and len(hurt) >= 2 and weakest[1] >= CRITICAL * weakest[2]:
-            radius = brain.area_radius(group)
-            near = [p for p in party if math.dist(p[3], self.pos) <= radius]
-            if sum(1 for p in near if p in hurt) >= 2:
-                amount = self.roll(group)
-                self.cast_spell(group, self.guid, self.pos,
-                                lambda g: [self.heal_unit(g, group, p[0], amount) for p in near])
-                return True
-            self.walk(weakest[3], radius * 0.5)
-            return True
-        single = next((h for h in book['heal'] + book['group_heal'] if self.ready(h, now)), None)
-        if single is None:
-            return False
-        if math.dist(self.pos, weakest[3]) > self.reach(single):
-            self.walk(weakest[3], self.reach(single) * 0.8)
-            return True
-        amount = self.roll(single)
-        target = weakest[0]
-        self.cast_spell(single, target, weakest[3], lambda g: self.heal_unit(g, single, target, amount))
-        return True
+        """Healer: the heal part of the priority brain (bot_rotation.heal)."""
+        game = self.game()
+        return game is not None and bot_rotation.heal(self, game, now, idle)
 
     def try_attack(self, game, now):
-        """Area spell when AREA_COUNT+ enemies stand within its radius, else the best single."""
-        target = self.enemy(game)
-        if not target:
-            return False
-        self.target = target
-        mob = game.creatures[target]
-        fighting = {g: m for g, m in game.creatures.items() if m.get('ai') == 'chase' and m['hp'] > 0}
-        need = 2 if self.klass == TANK else AREA_COUNT
-        for spell in self.book['area']:
-            if not self.affordable(spell, now):
-                continue
-            radius = brain.area_radius(spell)
-            around_me = any(e.affect in spl.ENEMY_AREAS for e in spell.effects)
-            centre = self.pos if around_me else mob['pos']
-            hits = [g for g, m in fighting.items() if math.dist(m['pos'], centre) <= radius]
-            if len(hits) < need:
-                continue
-            reach = radius * 0.6 if around_me else self.reach(spell)
-            if math.dist(self.pos, mob['pos']) > reach:
-                self.approach(mob['pos'], reach, game, mob)
-                return True
-            amount = self.roll(spell)
-            self.cast_spell(spell, target, mob['pos'],
-                            lambda g: [g.hit(spell.id, h, amount, attacker=self.guid) for h in hits if h in g.creatures])
-            return True
-        spell = next((x for x in self.book['single'] if self.affordable(x, now)), None)
-        if spell is None:
-            return True                          # everything on cooldown: wait
-        if math.dist(self.pos, mob['pos']) > self.reach(spell):
-            self.approach(mob['pos'], self.reach(spell), game, mob)
-            return True
-        behind = self.behind_spot(game, mob, self.reach(spell))
-        if behind is not None:
-            self.walk(behind)                    # in front of it: step round to its back
-            return True
-        amount = self.roll(spell)
-        self.cast_spell(spell, target, mob['pos'], lambda g: g.hit(spell.id, target, amount, attacker=self.guid))
-        return True
+        """The attack part of the priority brain (bot_rotation.attack)."""
+        return bot_rotation.attack(self, game, now)
+
+    # -- buffs, talents and spell effects (bot_spells.py, bot_talents.py) ----------------
+    role = 'dps'
+    talents = {}
+    talent_mods = ()
+    talent_extra = {}
+    buffs = {}
+    shield = 0
+    enchant = None
+
+    def modifiers(self):
+        """Spell modifiers: the talents' and those of running buffs (Skyfire)."""
+        now = time.monotonic()
+        mods = list(self.talent_mods)
+        for spell_id, (expiry, auras, spell) in self.buffs.items():
+            if expiry > now:
+                mods.extend(spl.modifiers_of(spell))
+        return mods
+
+    def mates(self):
+        return Bots.of(self.master.server).mine(self.master)
+
+    def hero_auras(self):
+        """spell id -> expiry of the bots' buffs on the master."""
+        return Bots.of(self.master.server).hero_auras.setdefault(ch.wire_guid(self.master.selected_guid), {})
+
+    def has_buff(self, spell_id):
+        return self.buffs.get(spell_id, (0,))[0] > time.monotonic()
+
+    def add_buff(self, spell, auras, until):
+        self.buffs = dict(self.buffs)
+        self.buffs[spell.id] = (until, auras, spell)
+        for e in auras:
+            if e.type == brain.A_ABSORB:
+                self.shield = max(self.shield, e.base)
+        self.restat()
+
+    def drop_buff(self, spell_id):
+        if spell_id in self.buffs and self.buffs[spell_id][0] <= time.monotonic() + 0.05:
+            self.buffs = {k: v for k, v in self.buffs.items() if k != spell_id}
+            if not any(e.type == brain.A_ABSORB for _t, auras, _s in self.buffs.values() for e in auras):
+                self.shield = 0
+            self.restat()
+
+    def restat(self):
+        """Stats = the talented base + the running buffs' attribute auras (bot_talents)."""
+        stats = {k: (list(v) if k == 'attributes' else v) for k, v in self.base_stats.items()}
+        now = time.monotonic()
+        effects = []
+        for expiry, auras, spell in self.buffs.values():
+            if expiry > now:
+                effects += bot_talents.attribute_effects([spl.Spell(id=spell.id, name=spell.name, effects=auras)])
+        extra = bot_talents.apply_stats(stats, effects)
+        self.buff_extra = extra
+        self.stats = stats
+        if stats['max_hp'] != self.max_hp:
+            gain = stats['max_hp'] - self.max_hp
+            self.max_hp = stats['max_hp']
+            self.set_hp(max(1, self.hp + max(0, gain)) if self.alive else 0)
+
+    buff_extra = {}
+
+    def taken(self, kind):
+        """Damage / healing taken in % from talents and buffs (Guardian Stance, Vigor)."""
+        return self.talent_extra.get(kind, 0) + self.buff_extra.get(kind, 0)
+
+    def invincible(self):
+        now = time.monotonic()
+        return any(expiry > now and any(e.type == brain.A_INVINCIBLE for e in auras)
+                   for expiry, auras, _s in self.buffs.values())
+
+    def mitigate(self, amount, physical=True):
+        """A hit after invincibility, damage-taken auras (Rampart's Extra Physics Damage for
+        physical hits) and an absorb shield (Energy Field)."""
+        if self.invincible():
+            return 0
+        pct = self.taken('damage_taken')
+        if physical:
+            now = time.monotonic()
+            pct += sum(e.base for expiry, auras, _s in self.buffs.values() if expiry > now
+                       for e in auras if e.type == brain.A_EXTRA_PHYSICAL)
+        amount = max(0, round(amount * max(0, 100 + pct) / 100))
+        if self.shield > 0 and amount > 0:
+            soak = min(self.shield, amount)
+            self.shield -= soak
+            amount -= soak
+        return amount
+
+    def later(self, delay, fn):
+        """Run fn(game) after `delay` seconds while the bot and its master's game are still on."""
+        def run():
+            game = self.game()
+            if game is not None and self.alive:
+                fn(game)
+        self.master.server.loop.call_later(delay, run)
+
+    def note(self, spell, why):
+        log.info('%s bot %s casts %s: %s', self.master.peer, self.name, spell.name, why)
 
     def approach(self, goal, reach, game=None, mob=None):
         """Melee: walk up to the target (a damage bot to its back, behind_spot). Ranged: to this
@@ -809,15 +857,7 @@ class Bot(gr.Member):
         now = time.monotonic()
         if now < self.ready_at:
             return True
-        if self.klass == HEALER and (self.try_resurrect(game, now) or self.try_heal(now)):
-            return True
-        if self.klass == TANK and self.try_taunt(game, now):
-            return True
-        if self.try_control(game, now):
-            return True
-        if self.try_attack(game, now):
-            return True
-        return self.klass == HEALER and self.try_heal(now, idle=True)
+        return bot_rotation.step(self, game, now)
 
     def fight_simple(self, game):
         """Without spell data (tests, protocol-only servers): the class's first kit spell."""
@@ -941,7 +981,7 @@ class Bot(gr.Member):
         if not self.alive:
             return
         result, amount = defend(melee_damage(mob['level'], mob, rng or random), self.stats['attributes'], rng or random)
-        amount = min(self.hp, amount)
+        amount = min(self.hp, self.mitigate(amount))
         self.master.send(MELEE_RESULT, build_melee_result(mob_guid, self.guid, result, amount))
         if amount == 0:
             return
@@ -958,7 +998,7 @@ class Bot(gr.Member):
         if rng is not None:
             from .combat import defend
             result, amount = defend(amount, self.stats['attributes'], rng)
-        amount = min(self.hp, amount)
+        amount = min(self.hp, self.mitigate(amount, physical=rng is not None))
         hero = ch.wire_guid(self.master.selected_guid)
         self.master.send(0x0256, sp.build_spell_damage_log(caster, self.guid, spell_id, result, amount, hero))
         if amount == 0:
@@ -979,6 +1019,9 @@ class Bot(gr.Member):
 
     def revive(self):
         self.dead_since = None
+        self.buffs = {}
+        self.shield = 0
+        self.restat()
         self.hp = self.max_hp
         self.mana = self.max_mana
         self.resting = False
@@ -1070,6 +1113,7 @@ class Bots:
         self.clear_mode = set()     # master wire guids whose bots pull on their own
         self.auto_off = set()       # master wire guids that don't want auto-filled dungeon groups
         self.clear_off = set()      # master wire guids that stopped clear mode by hand
+        self.hero_auras = {}        # master wire guid -> {spell id: expiry} of bot buffs on it
         self.serial = 0
         self.timer = None
 

@@ -128,7 +128,9 @@ def interrupts(game_book, bot):
     """Stun / sleep / silence spells of at most 1 s cast in a bot's kit (one trigger deep)."""
     if not game_book:
         return []
-    talents = {line['talent'] for line in game_book.classes.get(bot.klass, {}).get('lines', ()) if line['talent']}
+    # the bot's own talent spec (bot_talents.py); without one, every talent line of its class
+    talents = getattr(bot, 'talents', None) or {
+        line['talent'] for line in game_book.classes.get(bot.klass, {}).get('lines', ()) if line['talent']}
     out = []
     for spell_id in game_book.kit(bot.klass, bot.level, talents):
         spell = game_book.get(spell_id)

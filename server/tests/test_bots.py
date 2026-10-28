@@ -55,7 +55,7 @@ class BrainDataTests(unittest.TestCase):
         self.assertIn('Frost Blast', self.names(2, 60, 'area'))
         self.assertIn('Fireball', self.names(2, 60, 'single'))
         self.assertIn('Split Shot', self.names(3, 60, 'area'))
-        self.assertEqual(self.names(4, 60, 'group_heal'), ['Ring of Healing'])
+        self.assertEqual(self.names(4, 60, 'group_heal'), ['Prayer of Pure Faith', 'Ring of Healing'])
         self.assertIn('Rapid Healing', self.names(4, 60, 'heal'))
 
     def test_dungeon_level_is_its_creatures_level(self):

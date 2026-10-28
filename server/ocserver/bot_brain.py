@@ -35,8 +35,20 @@ LEVEL_CAP = 70
 # Ring of Healing: affect 11 party, 20 m. Rapid Healing's 9 (chain friend) heals one target.
 GROUP_HEAL_AFFECTS = {sp.AFFECT_AREA_FRIEND, sp.AFFECT_PARTY, sp.AFFECT_POS_FRIEND, sp.AFFECT_POS_PARTY}
 AREA_AFFECTS = sp.ENEMY_AREAS | sp.TARGET_AREAS | {sp.AFFECT_CHAIN}
-DAMAGE_TYPES = {sp.E_DAMAGE, sp.E_AP_DAMAGE, sp.E_ETHEREAL_AOE} | sp.WEAPON_EFFECTS
 E_REVIVE, E_THREAT, E_INTERRUPT = 25, 35, 43   # [C data] effect labels Revive / Threat / Spell Interrupt
+E_TELEPORT_TO, E_RESET_COOLDOWN, E_DAMAGE_BY_POWER, E_ITEM_ENCHANT, E_SHIELD_DAMAGE = 14, 15, 21, 29, 31
+DAMAGE_TYPES = {sp.E_DAMAGE, sp.E_AP_DAMAGE, E_DAMAGE_BY_POWER, E_SHIELD_DAMAGE} | sp.WEAPON_EFFECTS
+# [C data] spell_aura_sub labels: 3 Energy Field (absorb), 4 / 14 Modifier Attribute (flat / PCT),
+# 16 Speedup, 18 Periodic Power Recover, 23 Stealth, 24 (Vanish's aura), 25 Periodic Damage
+# Modified When Move, 28 Change Faction, 34 Invincible, 40 Extra Physics Damage (PCT)
+A_ABSORB, A_MOD_ATTR, A_MOD_ATTR_PCT, A_SPEEDUP, A_PERIODIC_POWER = 3, 4, 14, 16, 18
+A_STEALTH, A_VANISH, A_MOVE_DAMAGE, A_CHARM, A_INVINCIBLE, A_EXTRA_PHYSICAL = 23, 24, 25, 28, 34, 40
+PERIODIC_DAMAGE = {sp.A_PERIODIC_DAMAGE, A_MOVE_DAMAGE}
+CONTROL_AURAS = {sp.A_STUN, sp.A_SLEEP, A_CHARM}
+U_ARMOR, U_DODGE, U_DAMAGE_TAKEN = 0, 20, 83   # unit attribute ids (bot_talents.py)
+PARTY_AFFECTS = {sp.AFFECT_PARTY, sp.AFFECT_AREA_FRIEND, sp.AFFECT_POS_PARTY, sp.AFFECT_FRIEND}
+THORNS_RADIUS = 4.0                # [I] a periodic self trigger this short only hits who stands close
+WEAPON_GUESS = 20.0                # [I] average weapon hit when the bot's weapon is not known
 CONTROL_MIN_MS = 4000              # [I] a stun / sleep this long is worth spending on an extra add
 
 
@@ -160,11 +172,65 @@ def is_heal(e):
     return (e.aura == 0 and e.type == sp.E_HEAL) or (e.aura == 1 and e.type == sp.A_PERIODIC_HEAL)
 
 
-def strength(spell):
-    values = [(e.base + e.rand / 2) for e in spell.effects
-              if (e.aura == 0 and e.type in DAMAGE_TYPES) or is_heal(e)]
-    weapon = any(e.type in sp.WEAPON_EFFECTS for e in spell.effects)
-    total = sum(values) + (20 if weapon else 0)
+def ticks_of(spell):
+    """Periodic ticks of an aura spell (duration / period, at least 1)."""
+    return max(1, spell.aura_ms // spell.period) if spell.period and spell.aura_ms else 1
+
+
+def expanded(book, spell):
+    """[(effect, owner spell, times)]: the spell's own effects, those of spells it always
+    triggers (Shield Slap -> Threat, Cyclone -> Elemental Release) and those its EtherealAOE /
+    periodic-trigger aura casts every period (Flame Storm, Permafrost, Prayer of Pure Faith,
+    Lightning Shield), times = how often they land. One deep."""
+    out = []
+    for e in spell.effects:
+        out.append((e, spell, 1))
+        triggered = book.get(e.misc) if book is not None and e.misc else None
+        if triggered is None or triggered is spell:
+            continue
+        if e.aura == 0 and e.type == sp.E_TRIGGER and (e.base or 100) >= 100:
+            out += [(x, triggered, 1) for x in triggered.effects]
+        elif (e.aura == 0 and e.type == sp.E_ETHEREAL_AOE) or (e.aura and e.type == sp.A_PERIODIC_TRIGGER):
+            out += [(x, triggered, ticks_of(spell)) for x in triggered.effects]
+    return out
+
+
+def is_damage(e):
+    return (e.aura == 0 and e.type in DAMAGE_TYPES) or (e.aura and e.type in PERIODIC_DAMAGE)
+
+
+def effect_value(e, owner, weapon=WEAPON_GUESS):
+    """Expected amount of one landing of a damage / heal effect (before power bonuses)."""
+    if e.aura == 0 and e.type in sp.WEAPON_EFFECTS:
+        return weapon * (e.misc or 100) / 100 + e.base
+    if e.aura == 0 and e.type == sp.E_AP_DAMAGE:
+        return weapon * 2 * e.base / 100                   # [I] AP ~ 2 x weapon damage
+    if e.aura == 0 and e.type == E_DAMAGE_BY_POWER:
+        return e.base / 2                                  # [I] half the power pool on average
+    value = e.base + e.rand / 2
+    if e.aura and e.type in PERIODIC_DAMAGE | {sp.A_PERIODIC_HEAL}:
+        value *= ticks_of(owner)
+    return value
+
+
+def value(book, spell, weapon=WEAPON_GUESS, heal=None):
+    """Expected damage (or with heal=True healing) per target of one cast, periodic parts and
+    triggered / ethereal parts included."""
+    total = 0.0
+    for e, owner, times in expanded(book, spell):
+        if e.affect in sp.FRIEND_AFFECTS and not is_heal(e):
+            continue
+        if (heal is True and is_heal(e)) or (heal is not True and is_damage(e) and e.affect not in sp.FRIEND_AFFECTS):
+            total += effect_value(e, owner, weapon) * times
+    return total
+
+
+def strength(spell, book=None, weapon=WEAPON_GUESS):
+    """Value per second of cast (+1 s): damage spells by their damage, heals by their healing."""
+    heal = any(is_heal(e) for e, _o, _t in expanded(book, spell))
+    total = value(book, spell, weapon, heal=heal or None)
+    if not book and not heal:          # legacy callers: weapon spells get a flat bonus
+        total += 20 if any(e.type in sp.WEAPON_EFFECTS for e in spell.effects) else 0
     return total / (spell.cast / 1000 + 1.0)
 
 
@@ -185,52 +251,151 @@ def is_taunt(book, spell):
 
 
 def control_ms(book, spell):
-    """How long a single-target stun / sleep on an enemy holds (the aura's own duration), 0
-    when the spell is no such crowd control. Area and self effects don't count."""
+    """How long a single-target stun / sleep / charm on an enemy holds (the aura's own
+    duration), 0 when the spell is no such crowd control. Area and self effects don't count."""
     if any(e.affect in AREA_AFFECTS for e in spell.effects):
         return 0
     return max((owner.aura_ms for e, owner in with_triggers(book, spell)
-                if e.aura and e.type in (sp.A_STUN, sp.A_SLEEP) and e.affect == sp.AFFECT_ENEMY), default=0)
+                if e.aura and e.type in CONTROL_AURAS and e.affect == sp.AFFECT_ENEMY), default=0)
 
 
 def is_resurrect(spell):
     return any(e.aura == 0 and e.type == E_REVIVE for e in spell.effects)
 
 
-def sort_spells(book, klass, level):
-    """{'single', 'area', 'heal', 'group_heal'} strongest first, plus 'taunt' (threat spells),
-    'control' (single-target stuns/sleeps of at least CONTROL_MIN_MS, longest first) and
-    'resurrect' (the monk's Resurrect)."""
-    out = {'single': [], 'area': [], 'heal': [], 'group_heal': [], 'taunt': [], 'control': [], 'resurrect': []}
-    if not book:
-        return out
-    # [I] a bot knows every talent-taught line of its class (a full spec), still gated by level
-    talents = {line['talent'] for line in book.classes.get(klass, {}).get('lines', ()) if line['talent']}
-    for spell_id in book.kit(klass, level, talents):
-        spell = book.get(spell_id)
-        if spell is None or not spell.effects:
+def tags(book, spell):
+    """What a spell is for, from its effects (and those it triggers or casts periodically):
+      single / area   immediate damage on one / several enemies (EtherealAOE fields: area)
+      dot             periodic damage on an enemy at least half its immediate damage
+      heal / group_heal  heals one friend / the party (party, area-friend, position affects)
+      taunt / area_taunt  Threat on one enemy / every enemy around (Counter Stance's trigger)
+      control         single-target stun / sleep / charm (control_ms), resurrect
+      interrupt       Spell Interrupt effect (Cyclone, Ankle Slash, Dragon Tail Kick, Cutthroat)
+      defensive       self aura that absorbs (Energy Field), makes invincible (Deities Infused),
+                      lowers damage taken (Guardian Stance, Rampart), adds armour / dodge (Stone
+                      Armor, Counter Stance), heals a % (Courage) or hits whoever stands next to
+                      the caster (Lightning Shield)
+      party_buff      attribute aura on the party (Vitality Shout, Offensive Shout)
+      offensive       self aura with spell modifiers or attack attributes (Skyfire, Assassin's
+                      Contract, Martialist / Shooter Stance)
+      mana            restores resource (Divine Breath, Martialist Stance)
+      escape          stealth / speed-up / vanish on self (Escape, Sneak, Smoke Bomb)
+      enchant         weapon enchant / poison (Acute Toxicity, Paralyzing Toxicity)
+      reset           resets cooldowns (Frozen Mind)
+      gap             teleports to the enemy (Charge, Shadow Blink)"""
+    key = spell.id
+    cache = getattr(book, '_bot_tags', None) if book is not None else None
+    if cache is not None and key in cache:
+        return cache[key]
+    out = set()
+    effects = expanded(book, spell)
+    on_self = spell.aura_ms > 0 and all(e.affect in sp.FRIEND_AFFECTS for e in spell.effects)
+    imm = sum(effect_value(e, o) * t for e, o, t in effects
+              if e.aura == 0 and e.type in DAMAGE_TYPES and e.affect not in sp.FRIEND_AFFECTS)
+    dot = sum(effect_value(e, o) * t for e, o, t in effects
+              if e.aura and e.type in PERIODIC_DAMAGE and e.affect not in sp.FRIEND_AFFECTS)
+    hits = [(e, o, t) for e, o, t in effects if is_damage(e) and e.affect not in sp.FRIEND_AFFECTS]
+    for e, owner, times in effects:
+        friend = e.affect in sp.FRIEND_AFFECTS
+        if is_heal(e) and (friend or e.affect == 0):
+            group = e.affect in GROUP_HEAL_AFFECTS or (times > 1 and owner is not spell)
+            out.add('group_heal' if group else 'heal')
+        if e.aura == 0 and e.type == E_THREAT and not friend:
+            out.add('area_taunt' if e.affect in AREA_AFFECTS else 'taunt')
+        if e.aura == 0 and e.type == E_INTERRUPT and not friend:
+            out.add('interrupt')
+        if e.aura == 0 and e.type == E_TELEPORT_TO and e.affect == sp.AFFECT_ENEMY:
+            out.add('gap')
+        if e.aura == 0 and e.type == E_ITEM_ENCHANT:
+            out.add('enchant')
+        if e.aura == 0 and e.type == E_RESET_COOLDOWN:
+            out.add('reset')
+        if friend and ((e.aura == 0 and e.type == sp.E_POWER) or (e.aura and e.type in (A_PERIODIC_POWER, sp.A_POWER_PCT))):
+            out.add('mana')
+        if not (e.aura and friend):
             continue
-        if is_taunt(book, spell):
-            out['taunt'].append(spell)
-        if control_ms(book, spell) >= CONTROL_MIN_MS:
-            out['control'].append(spell)
-        if is_resurrect(spell):
-            out['resurrect'].append(spell)
-        heals =[e for e in spell.effects if is_heal(e)]
-        hits = [e for e in spell.effects if e.aura == 0 and e.type in DAMAGE_TYPES]
-        if heals:
-            group = any(e.affect in GROUP_HEAL_AFFECTS for e in heals)
-            out['group_heal' if group else 'heal'].append(spell)
-        elif hits and (spell.needs_enemy or any(e.affect in sp.ENEMY_AREAS for e in hits)) and strength(spell) > 0:
-            area = any(e.affect in AREA_AFFECTS for e in hits)
-            out['area' if area else 'single'].append(spell)
-    for kind, spells in out.items():
-        spells.sort(key=(lambda s: control_ms(book, s)) if kind == 'control' else strength, reverse=True)
+        if e.type in (A_ABSORB, A_INVINCIBLE, sp.A_PERIODIC_HEAL_PCT) and on_self:
+            out.add('defensive')
+        elif e.type in (A_EXTRA_PHYSICAL, A_MOD_ATTR_PCT) and e.misc in (0, U_DAMAGE_TAKEN) and e.base < 0 and \
+                (on_self or e.type == A_EXTRA_PHYSICAL):
+            out.add('defensive')
+        elif e.type == A_MOD_ATTR and e.misc in (U_ARMOR, U_DODGE) and e.base > 0 and on_self:
+            out.add('defensive')
+        elif e.type in (A_MOD_ATTR, A_MOD_ATTR_PCT) and e.affect in PARTY_AFFECTS and e.base > 0:
+            out.add('party_buff')
+        elif e.type in (sp.A_MOD_FLAT, sp.A_MOD_PCT) and on_self:
+            out.add('offensive')
+        elif e.type in (A_MOD_ATTR, A_MOD_ATTR_PCT) and on_self and e.base > 0:
+            out.add('offensive')
+        elif e.type in (A_STEALTH, A_VANISH) or (e.type == A_SPEEDUP and e.base > 0):
+            out.add('escape')
+        elif e.type == sp.A_PERIODIC_TRIGGER and on_self and any(
+                is_damage(x) and x.radius <= THORNS_RADIUS for x, o, _t in effects if o is not spell):
+            out.add('defensive')
+    if 'offensive' in out and 'defensive' in out and any(
+            e.aura and e.type in (sp.A_MOD_FLAT, sp.A_MOD_PCT) for e in spell.effects):
+        out.discard('defensive')               # Shooter Stance: a damage stance that also heals
+    if out & {'heal', 'group_heal'}:
+        out.discard('defensive')               # Prayer of Pure Faith: its damage cut rides on a group heal
+    if hits and 'defensive' not in out and 'heal' not in out and 'group_heal' not in out:
+        area = any(e.affect in AREA_AFFECTS | {sp.AFFECT_POS_AREA} for e, _o, _t in hits)
+        if imm > 0 or area:
+            out.add('area' if area else 'single')
+        if dot > 0 and dot >= imm / 2 and not area:
+            out.add('dot')
+    if is_taunt(book, spell):
+        out.add('taunt')
+    if control_ms(book, spell) >= CONTROL_MIN_MS:
+        out.add('control')
+    if is_resurrect(spell):
+        out.add('resurrect')
+    if cache is None and book is not None:
+        try:
+            cache = book._bot_tags = {}
+        except AttributeError:
+            cache = None
+    if cache is not None:
+        cache[key] = out
     return out
 
 
-def area_radius(spell):
-    return max((e.radius for e in spell.effects if e.affect in AREA_AFFECTS | GROUP_HEAL_AFFECTS), default=0) or 6.0
+KINDS = ('single', 'area', 'dot', 'heal', 'group_heal', 'taunt', 'area_taunt', 'control', 'resurrect',
+         'interrupt', 'defensive', 'party_buff', 'offensive', 'mana', 'escape', 'enchant', 'reset', 'gap')
+
+
+def sort_spells(book, klass, level, talents=None, role=None, weapon=WEAPON_GUESS):
+    """kind (KINDS, tags) -> spells: damage and heals strongest first, control longest first,
+    the rest cheapest cooldown first. `talents` = the learned talents (bot_talents.spec for the
+    class's role and level when None): only their spell lines join the kit."""
+    out = {k: [] for k in KINDS}
+    if not book:
+        return out
+    if talents is None:
+        from . import bot_talents
+        talents = bot_talents.spec(book, klass, level, role)
+    for spell_id in book.kit(klass, level, set(talents)):
+        spell = book.get(spell_id)
+        if spell is None or not spell.effects:
+            continue
+        for kind in tags(book, spell):
+            out[kind].append(spell)
+    for kind, spells in out.items():
+        if kind == 'control':
+            spells.sort(key=lambda s: control_ms(book, s), reverse=True)
+        elif kind in ('single', 'area', 'dot', 'heal', 'group_heal'):
+            spells.sort(key=lambda s: strength(s, book, weapon), reverse=True)
+        else:
+            spells.sort(key=lambda s: (s.cooldown, s.cost))
+    return out
+
+
+def area_radius(spell, book=None):
+    radius = max((e.radius for e in spell.effects if e.affect in AREA_AFFECTS | GROUP_HEAL_AFFECTS), default=0)
+    if not radius and book is not None:
+        radius = max((e.radius for e, o, _t in expanded(book, spell)
+                      if o is not spell and e.affect in AREA_AFFECTS | GROUP_HEAL_AFFECTS | {sp.AFFECT_POS_AREA}),
+                     default=0)
+    return radius or 6.0
 
 
 def best_potion(book, catalog, level, effect_type):
