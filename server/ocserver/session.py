@@ -543,6 +543,7 @@ class WorldSession:
         from . import hero_buffs
         book = getattr(self.gameplay, 'book', None) if self.gameplay else None
         self.set_spells = hero_buffs.set_bonus_spells(book, equipped.values())    # item set bonuses
+        self.gem_spells = gems.proc_spells(self, worn, book)                     # Legendary gem procs
         effects = hero_buffs.active(self) + [e for s in self.set_spells for e in hero_buffs.stat_effects(s.effects)]
         stats, self.hero_extras = hero_buffs.compute(
             self.selected_row["class"], level, equipped, server_tables.start_stats(

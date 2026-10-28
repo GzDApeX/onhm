@@ -27,7 +27,8 @@ The client's prices above are kept for reference only. Other items have no socke
 colour 0: nothing fits). Embedded gems on worn gear add their stats (items col 28..45) to the
 hero's (session._hero_stats); one Legendary gem (quality 6) at a time over the worn gear (0x11).
 The Legendary gems' Gear Mastery procs (items col 58: "ranged attacks have a chance to trigger
-Absolute Flame...") are proc spells like the set bonus procs.
+Absolute Flame...") are proc spells like the set bonus procs (proc_spells -> session.gem_spells ->
+spellcast.SpellCaster.procs). Party bots have no sockets, so neither gem stats nor gem procs.
 """
 import json
 import logging
@@ -104,6 +105,19 @@ def gem_stats(session, row):
                 stat, value = int(raw.get(str(type_col)) or 0), int(raw.get(str(value_col)) or 0)
                 if stat and value:
                     out.append((stat, value))
+    return out
+
+
+def proc_spells(session, rows, book):
+    """The Gear Mastery proc spells (items col 58, aura 15: procs.py) of the gems embedded in the
+    worn item `rows`: the Legendary Lava gems (one at a time, see above)."""
+    out = []
+    for row in rows if book is not None else ():
+        for state, _ in sockets_for(session, row) or ():
+            if state > LOCKED:
+                spell = book.get(int((economy.raw_of(session.server, state) or {}).get('58') or 0))
+                if spell is not None and any(e.aura and e.type == 15 for e in spell.effects):
+                    out.append(spell)
     return out
 
 

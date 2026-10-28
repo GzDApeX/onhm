@@ -1390,6 +1390,12 @@ The client has no proc handler, so when each fires is [I] from its text (`procs.
   Frost); aura 37 passive talents (Barrage, Martial Master) every period while in combat;
 - running buffs with aura 15 proc while they last (Counter Stance, Deities Infused, Assassin's
   Contract); triggered spells never proc again.
+- Legendary Lava gems embedded in worn gear (`gems.proc_spells`, items col 58, one at a time):
+  bow 11898 on ranged weapon hits only, polearm 11900 / dagger 11908 on melee weapon hits only
+  (weapon-hit events carry 'melee' / 'ranged'), shield 11902 on damage taken (2,475 Fire to the
+  attacker + Fire Saint armour +3,000), hammer 11904 on healing spells and staff 11906 on attacking
+  spells (their masks), warrior 11940 on weapon hits [I: its text names no trigger]; chance 15-30 %
+  (100 % for 11940), internal cooldowns 20-25 s. Heroes only: bots have no sockets.
 Hero (`SpellCaster.proc`, events from apply / autoattack / combat.swing / creature_spells.hurt /
 gameplay.hit) and party bots (`bot_spells.proc`, from land / take_swing / take_spell / the bot
 tick) run the triggered spell the usual way: stat auras -> hero_buffs / Bot.restat once per stack

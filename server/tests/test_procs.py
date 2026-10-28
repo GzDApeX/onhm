@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ocserver import bot_spells, bots, hero_buffs as hb, procs
+from ocserver import bot_spells, bots, gems, hero_buffs as hb, procs
 from ocserver import spells as sp
 from ocserver.protocol import character as ch, spell as wire
 from ocserver.protocol.packet import PacketWriter
@@ -71,6 +71,23 @@ class DataTests(unittest.TestCase):
         self.assertEqual(kinds[10438], [(10418, 'parry', '')])       # Warpath
         self.assertEqual(self.procs(2719)[0].chance, 10)
         self.assertEqual(self.procs(10340), [])                      # Brutal Impulsion: not simulated
+
+    def test_legendary_gems(self):
+        gems_ = {sid: [(p.spell, p.event, p.detail, p.chance) for p in self.procs(sid)]
+                 for sid in (11898, 11900, 11902, 11904, 11906, 11908, 11940)}
+        self.assertEqual(gems_[11898], [(11899, 'melee', 'ranged', 25)])     # bow: ranged attacks
+        self.assertEqual(gems_[11900], [(11901, 'melee', 'melee', 25)])      # polearm
+        self.assertEqual(gems_[11908], [(11909, 'melee', 'melee', 30)])      # dagger
+        self.assertEqual(gems_[11902], [(11903, 'hurt', '', 15)])            # shield: damage taken
+        self.assertEqual(gems_[11904], [(11905, 'cast', '', 25)])            # hammer: healing spells
+        self.assertEqual(gems_[11906], [(11907, 'cast', '', 30)])            # staff: attacking spells
+        self.assertEqual(gems_[11940], [(11910, 'melee', '', 100)])          # warrior
+        bow = self.procs(11898)[0]
+        self.assertTrue(bow.matches('melee', detail=('ranged',)) and not bow.matches('melee', detail=('melee',)))
+        self.assertEqual(procs.internal_cooldown(self.book, bow), 20000)
+        heal = self.procs(11904)[0]
+        self.assertTrue(heal.matches('cast', sp.Spell(0, 'a heal', mask=0x10000)))
+        self.assertFalse(heal.matches('cast', sp.Spell(0, 'Fireball', mask=0x80)))
 
     def test_internal_cooldowns(self):
         self.assertEqual(procs.internal_cooldown(self.book, self.procs(2719)[0]), 12000)    # Rip
@@ -181,6 +198,32 @@ class ProcFlowTests(tq.QuestFlowTests):
         self.caster.hurt(wolf, 10, 'spell')
         self.assertIn(ARMOUR, hb.buffs(self.session))
         self.assertEqual(self.caster.stacks[ARMOUR][1], 1)
+
+    async def test_legendary_gem_in_worn_gear_procs(self):
+        book = self.game.book
+        gem, armour = 10048, 7001
+        book.spells[11902] = sp.Spell(11902, 'Fire Crown', effects=[aura(sp.A_TRIGGER, ARMOUR, 100)])
+        self.server.item_catalog[gem] = dict(id=gem, name='Lava gem', raw={'5': 6, '58': 11902})
+        self.server.item_catalog[armour] = dict(id=armour, name='Robe', raw={'1': 4, '5': 4})
+        row = self.db.add_item(self.guid & 0xffffffff, armour, 1)
+        gems.save(self.db, row['guid'], [(gem, 1), (0, 2), (0, 3)])
+        self.assertEqual([s.id for s in gems.proc_spells(self.session, [row], book)], [11902])
+        self.assertEqual(gems.proc_spells(self.session, [row], None), [])
+        self.session.gem_spells = [book.get(11902)]
+        procs.TRIGGERS[ARMOUR] = ('hurt', False, '', False)
+        with mock.patch.object(gems, 'proc_spells', lambda *a: [book.get(11902)]):
+            self.caster.hurt(await self.wolf(), 10, 'melee')
+        self.assertIn(ARMOUR, hb.buffs(self.session))
+
+    async def test_ranged_only_proc_skips_melee_hits(self):
+        book = self.game.book
+        book.spells[9201] = sp.Spell(9201, 'Phoenix Wing', effects=[aura(sp.A_TRIGGER, ARMOUR, 100)])
+        procs.TRIGGERS[ARMOUR] = ('melee', False, 'ranged', False)
+        self.wear(9201)
+        self.caster.proc('melee', target=await self.wolf(), detail=('melee',))
+        self.assertNotIn(ARMOUR, self.caster.stacks)
+        self.caster.proc('melee', detail=('ranged',))
+        self.assertIn(ARMOUR, self.caster.stacks)
 
     async def test_bot_gets_its_own_procs(self):
         self.send(0x420, PacketWriter().u32(3).u64(0).str16('.bot add mage').str16('').bytes())

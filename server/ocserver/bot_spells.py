@@ -141,7 +141,7 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
     if game is None or game.closed or not bot.alive:
         return
     point = point or bot.pos
-    crits, melee = False, False
+    crits, melee, ranged = False, False, False
     for e in spell.effects:
         if e.aura:
             continue
@@ -152,6 +152,7 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
                 hit = crit(bot, spell, e, rng)
                 crits = crits or hit
                 melee = melee or e.type in spl.WEAPON_EFFECTS
+                ranged = ranged or e.type == spl.E_RANGED_WEAPON
                 value = amount(bot, spell, e, rng) * (CRIT_MULTIPLIER if hit else 1)
                 if physical(e):
                     value = armor_cut(game.creatures.get(unit), value, bot.level)
@@ -214,7 +215,7 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
     if depth == 0:                               # the bot's own cast: its procs (procs.py)
         proc(bot, game, 'cast', spell, target, crits, rng=rng)
         if melee:
-            proc(bot, game, 'melee', spell, target, crits, rng=rng)
+            proc(bot, game, 'melee', spell, target, crits, ('ranged',) if ranged else ('melee',), rng=rng)
 
 
 def bot_procs(bot):

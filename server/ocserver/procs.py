@@ -62,6 +62,12 @@ TRIGGERS = {
     12577: ('melee', False, '', True),       # Assassin's Contract: on its target, per hit
     10596: ('melee', False, '', True),       # Deities Infused: "When you score a Melee Hit"
     10670: ('melee', False, '', True),       # Insight: "When you score a Melee Hit"
+    # Legendary Lava gems' Gear Mastery (items col 58; the two masked ones go by their mask)
+    11899: ('melee', False, 'ranged', False),   # Phoenix Wing (bow): "Your ranged attacks"
+    11901: ('melee', False, 'melee', False),    # Flame Fist (polearm): "Your melee attacks"
+    11909: ('melee', False, 'melee', False),    # Invincible Flame (dagger): "Your melee attacks"
+    11903: ('hurt', False, '', False),          # Fire Crown (shield): "When you take damage"
+    11910: ('melee', False, '', False),         # Rage Storm (warrior): the text names no trigger [I]
     10316: ('never', False, '', False),      # Brutal Impulsion: critical ranged damage taken [U]
     10782: ('never', False, '', False),      # Vigilance: a critical melee hit taken [U]
 }
@@ -74,7 +80,8 @@ class Proc:
     chance: int            # %
     event: str             # 'cast' 'melee' 'hurt' 'parry' 'dodge' 'kill' 'tick'
     crit: bool = False
-    detail: str = ''       # a tag the event must carry ('hurt': 'melee' / 'spell', 'cc', 'low')
+    detail: str = ''       # a tag the event must carry ('hurt': 'melee' / 'spell', 'cc', 'low';
+                           # 'melee': 'melee' / 'ranged')
     mask: int = 0          # 'cast': the spells that set it off (0 = any)
     mask2: int = 0
     period: int = 0        # 'tick': ms between casts

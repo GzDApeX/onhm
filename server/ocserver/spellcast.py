@@ -126,8 +126,8 @@ class SpellCaster:
 
     # -- procs (procs.py) ------------------------------------------------------------
     def procs(self):
-        """The hero's procs: worn set bonuses, learned passive talents, running proc buffs."""
-        passive = list(getattr(self.s, 'set_spells', ()))
+        """The hero's procs: worn set bonuses and Legendary gems, learned passive talents, running proc buffs."""
+        passive = list(getattr(self.s, 'set_spells', ())) + list(getattr(self.s, 'gem_spells', ()))
         talents = self.g.talents
         if talents is not None and talents.learned:
             from .bot_talents import passive_spells
@@ -364,7 +364,7 @@ class SpellCaster:
             elif target in self.g.creatures:
                 self.g.hit(spell.id, target, amount)
             return
-        crits, melee = False, False
+        crits, melee, ranged = False, False, False
         for e in immediate:
             units = self.select(e, spell, target, point, mods)
             if e.type in (sp.E_DAMAGE, sp.E_AP_DAMAGE) or e.type in sp.WEAPON_EFFECTS:
@@ -374,6 +374,7 @@ class SpellCaster:
                     crit = self.crit(spell, e, mods, attributes)
                     crits = crits or crit
                     melee = melee or e.type in sp.WEAPON_EFFECTS
+                    ranged = ranged or e.type == sp.E_RANGED_WEAPON
                     value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
                     value = hero_buffs.scaled(self.s, 'damage_done', value)
                     if physical(e):
@@ -410,7 +411,7 @@ class SpellCaster:
         if depth == 0:                              # the hero's own cast: its procs (procs.py)
             self.proc('cast', spell, target, crits)
             if melee:
-                self.proc('melee', spell, target, crits)
+                self.proc('melee', spell, target, crits, ('ranged',) if ranged else ('melee',))
 
     def reset_cooldowns(self, spell):
         """Reset Cooldown: the spells in its group mask (Bloodthirsty: Shadow Blink), else all."""
