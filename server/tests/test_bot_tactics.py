@@ -86,6 +86,18 @@ class Tactics(tq.QuestFlowTests):
         self.assertEqual(self.starts(await self.frames(), grim.guid), [902])
         self.assertEqual(self.game.combat.victim(mob)[0], grim.guid)
 
+    async def test_tank_keeps_morale_for_its_taunt(self):
+        grim = await self.add('warrior', 'Grim')
+        hit = spl.Spell(id=906, name='hit', cost=20)
+        slap = spl.Spell(id=907, name='slap', cost=30)
+        grim.book = book(single=[hit], taunt=[slap])
+        grim.mana = 40
+        self.assertTrue(grim.ready(hit, 0))
+        self.assertFalse(grim.affordable(hit, 0))                # 40 - 20 < 30
+        self.assertTrue(grim.affordable(slap, 0))
+        grim.mana = 50
+        self.assertTrue(grim.affordable(hit, 0))
+
     async def test_damage_bot_sleeps_an_extra_add_and_leaves_it_alone(self):
         elo = await self.add('mage', 'Elowen')
         elo.book = book(single=[spell(905, [(spl.AFFECT_ENEMY, 0.0, 0, spl.E_DAMAGE, 0, 50, 0, 0)], rng=25.0)],

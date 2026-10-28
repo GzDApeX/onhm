@@ -37,7 +37,16 @@ Policy [I]:
     (hero_stats.compute); creature swings roll miss/dodge/parry/block like against the hero; HP shows on the bot's bar and party frame. At 0 the bot dies (0x0507 UnitDead), drops
     out of every threat table and stands still; REVIVE_AFTER seconds after the fight ends (no
     creature chasing the master) it gets up with full HP (0x0502 PlayerRevive). The master's own
-    death ends the fight for all (creatures evade).
+    death no longer ends the fight while a bot stands: creatures turn on the bots, the bots finish
+    the fight, and a monk bot then walks to the body and casts Resurrect (its Revive effect: 50 %
+    HP and resource). When the last bot falls too it is a wipe (creatures evade); dead bots get up
+    only once the master is alive again.
+  * Tactics: the tank taunts (Shield Slap) enemies hitting someone else, the healer first, and
+    keeps the morale for it; a damage bot puts one extra add of a 3+ pack to sleep / stuns it
+    (Winter Sleep, Shadow Strike) and bots leave it alone; interrupts in creature_spells.bot_react;
+    melee damage bots stand behind their target; no walk ends inside an area spell (unsafe).
+  * Orders: follow, stay (hold the place), clear, stop (`.bot ...` or the client-UI menus in
+    bot_menu.py: Trade on a bot, Invite, Kick).
 """
 import logging
 import math
@@ -456,6 +465,16 @@ class Bot(gr.Member):
     def ready(self, spell, now):
         return self.cooldowns.get(spell.id, 0) <= now and spell.cost <= self.mana
 
+    def affordable(self, spell, now):
+        """ready, and for the tank: its attacks leave the morale its next taunt needs [I]."""
+        if not self.ready(spell, now):
+            return False
+        taunts = [s for s in self.book.get('taunt', ()) if s is not spell]
+        if self.klass != TANK or not taunts or not spell.cost:
+            return True
+        reserve = min(s.cost for s in taunts)
+        return self.mana - spell.cost >= reserve
+
     def reach(self, spell):
         return min(spell.range, RANGED) if spell.range else MELEE
 
@@ -561,7 +580,7 @@ class Bot(gr.Member):
         fighting = {g: m for g, m in game.creatures.items() if m.get('ai') == 'chase' and m['hp'] > 0}
         need = 2 if self.klass == TANK else AREA_COUNT
         for spell in self.book['area']:
-            if not self.ready(spell, now):
+            if not self.affordable(spell, now):
                 continue
             radius = brain.area_radius(spell)
             around_me = any(e.affect in spl.ENEMY_AREAS for e in spell.effects)
@@ -577,7 +596,7 @@ class Bot(gr.Member):
             self.cast_spell(spell, target, mob['pos'],
                             lambda g: [g.hit(spell.id, h, amount, attacker=self.guid) for h in hits if h in g.creatures])
             return True
-        spell = next((x for x in self.book['single'] if self.ready(x, now)), None)
+        spell = next((x for x in self.book['single'] if self.affordable(x, now)), None)
         if spell is None:
             return True                          # everything on cooldown: wait
         if math.dist(self.pos, mob['pos']) > self.reach(spell):
