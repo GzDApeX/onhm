@@ -7,6 +7,7 @@ import struct
 import tempfile
 import unittest
 
+from ocserver import quests
 from ocserver.config import Config
 from ocserver.db import Database
 from ocserver.gameserver import WorldServer
@@ -146,6 +147,14 @@ class QuestDataTests(unittest.TestCase):
         self.assertEqual((data['professions']['1394'], data['professions']['1392']), (0x17, 0x18))
         self.assertEqual(data['quests']['7']['prev'], 6)
         self.assertEqual(data['starters']['732'], [5])      # Alex sends you to Edgar
+
+    def test_event_quests_count_arena_matches_and_legend_finals(self):
+        data = quests.with_events(json.loads((Path(__file__).resolve().parents[1] / 'data' / 'catalog'
+                                              / 'quests.json').read_text()))
+        arena, legend = data['quests']['400001'], data['quests']['400002']
+        self.assertEqual(arena['casts'], [[quests.EVENT_ARENA, 4]])          # "Complete 4 arena matches"
+        self.assertEqual(legend['casts'], [[quests.EVENT_LEGEND_FINAL, 3]])
+        self.assertTrue(quests.supported(arena) and quests.supported(legend))
 
     @unittest.skipUnless(spawner.ASSETS.exists(), 'game assets absent')
     def test_extraction_matches_committed_data(self):

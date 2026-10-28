@@ -343,6 +343,10 @@ class Match(pvp.Fight):
                                        mine + change if f.human else mine))
         self.make_friendly()
         self.s.send(wire.ARENA_RESULT, wire.build_result(results))
+        game = self.s.gameplay
+        if game is not None and getattr(game, 'quests', None) is not None:
+            from .quests import EVENT_ARENA
+            game.quests.on_event(EVENT_ARENA)              # "Complete 4 arena matches, win or lose"
         log.info('%s arena %d: team %d won, rating %+d, %d points', self.s.peer, self.id, winner, change, gained)
         self.later(LEAVE_AFTER, self.leave)
 

@@ -48,21 +48,8 @@ CATALOG = ROOT / 'server' / 'data' / 'catalog'
 # Why the quests still broken stay so (looked into; shown in the report next to the checker's own
 # findings). Update when one is fixed.
 KNOWN = {
-    1222: 'Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon '
-          'scripts (boss-mechanics branch) put it in',
-    1377: 'Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon '
-          'scripts (boss-mechanics branch) put it in',
     1218: 'the Energy Cores are adds the Mechanical Pyramid bosses call in (gameplay.SCRIPTED keeps '
           'the placed ones out of instances); they drop the cores once the boss fights summon them',
-    1345: 'the four hearts come from the "heart of boss" box 10722; the server does not open item boxes',
-    1370: 'Dragon Boat festival zongzi: no table says where they come from',
-    1371: 'Dragon Boat festival zongzi: no table says where they come from',
-    1372: 'Dragon Boat festival zongzi: no table says where they come from',
-    400001: 'counts arena matches, which the server does not count yet',
-    400002: 'counts arena matches, which the server does not count yet',
-    500004: 'the summer wisdom cards come from box 516966; the server does not open item boxes',
-    500005: 'the summer wisdom cards come from box 516966; the server does not open item boxes',
-    500006: 'the summer wisdom cards come from box 516966; the server does not open item boxes',
 }
 CLASSES = {1: 'warrior', 2: 'mage', 3: 'ranger', 4: 'monk'}
 OK, WARN, FAIL = 'ok', 'warn', 'fail'
@@ -86,7 +73,7 @@ def client_maps():
 class Content:
     def __init__(self):
         self.game = load('gameplay.json')
-        self.qdata = load('quests.json')
+        self.qdata = qmod.with_events(load('quests.json'))
         self.npc_data = load('npcs.json')
         self.tables = load('server_tables.json')
         self.travel_raw = load('travel.json')
@@ -133,6 +120,12 @@ class Content:
             if row['map'] in dungeon and gp.SCRIPTED.search(t['name']) and row['entry'] not in self.npc_templates:
                 continue                                        # left out inside instances
             (self.spawn_maps if row['id'] in normal else self.festival_maps)[row['entry']].add(row['map'])
+        # bosses and adds the dungeon scripts put in (dungeon_bosses.py: Mechanical Origin...)
+        from ocserver import dungeon_bosses
+        for d in dungeon_bosses.ALL:
+            for entry in {e for b in d.bosses for e in b.entries} | set(d.final):
+                if entry in self.templates:
+                    self.spawn_maps[entry] |= set(d.maps)
         # legend twins (game_data.build_quest_data, dungeon_mode.legend_twin): an unspawned template
         # named like a lower-level one spawned in a dungeon is met there in legend mode
         by_name = collections.defaultdict(set)
@@ -276,10 +269,17 @@ class Content:
         for kit in self.tables.get('player_create', {}).values():
             for item, _ in kit['items']:
                 src[item].add('start kit')
+        from ocserver import festival_games as fg
         for box, fids in self.tables.get('loot', {}).get('item', {}).items():
+            raw = (self.items.get(int(box)) or {}).get('raw') or {}
+            name = (self.items.get(int(box)) or {}).get('name') or ''
+            opens = int(box) in fg.BOXES or (int(raw.get('1') or 0) == fg.BOX_CLASS and int(box) not in fg.CLOSED_BOXES
+                                            and 'charge' not in name.lower())        # festival_games.is_box
             for fid in fids:
                 for item, *_ in lf.get(str(fid), {}).get('items', ()):
-                    src[item].add(f'opened from item {box} [not served]')
+                    src[item].add(f'opened from item {box}' + ('' if opens else ' [not served]'))
+        for item, (festivals, _chance, *_rest) in {**fg.DROPS, **fg.ANY_KILL_DROPS}.items():
+            src[item].add(f'festival drop ({", ".join(map(str, festivals))})')
         self.item_sources = src
 
     def obtainable(self, item, quest=None):
@@ -337,6 +337,8 @@ class Content:
         memo[qid] = ('fail', ['chain loops back to itself'], [])     # cycle guard
         q = self.quests[qid]
         fails, warns, notes = [], [], []
+        if q.get('event'):
+            notes.append('counted by a game event (quests.EVENT_QUESTS: arena matches / legend final bosses)')
         if q.get('other'):
             fails.append('objective the server cannot count (arena matches): not offered')
         elif not qmod.supported(q):

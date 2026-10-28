@@ -402,6 +402,9 @@ def finish(session, dungeon, legend):
     session.party.system(f"{dungeon.name} cleared{' (legend)' if legend else ''}!")
     if legend:
         tire(session)                                   # one of today's legend runs used
+        from .quests import EVENT_LEGEND_FINAL, LATEST_LEGEND
+        if dungeon.map_id in LATEST_LEGEND and session.gameplay is not None:
+            session.gameplay.quests.on_event(EVENT_LEGEND_FINAL)    # quest 400002
         from . import leaderboard
         try:
             leaderboard.add(session.db, leaderboard.DUNGEON, guid, 1)

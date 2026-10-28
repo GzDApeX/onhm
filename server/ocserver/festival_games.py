@@ -107,6 +107,30 @@ DROPS = {   # item -> (festivals it drops in, chance per kill) [I]
 }
 BOXES = frozenset({516854, 516902, 516904, 516905, 516906, 516907, 516908, 516909, 516910, 516911,
                    KNOWLEDGE_BOX, MOON_GIFT_BAG, 517013, 517048})
+BOX_CLASS = 5                   # items col 1: containers (gift packs, chests, dungeon reward boxes)
+# [owner: no pay-to-win] boxes the original sold for real money stay closed; test items too
+CLOSED_BOXES = frozenset({517007, 517012, 10027})     # First / Halloween Charge Gift Box, "test"
+# [I] the Dragon Boat zongzi: no table says where they come from (their text: "Zheng Yuan in the
+# Mist Trader base camp would love this"); any creature of level 15+ drops one now and then while
+# the festival runs, as the other festival drops
+ANY_KILL_DROPS = {10987: ((fest.DRAGON_BOAT,), 0.05, 15), 10988: ((fest.DRAGON_BOAT,), 0.05, 15),
+                  10989: ((fest.DRAGON_BOAT,), 0.05, 15)}
+
+
+def is_box(session, entry):
+    """Festival boxes, and every other container (items col 1 == 5) with item loot rows in the
+    APK tables (class gift packs, chests, Dungeon Reward boxes, the Mysterious Heart Box...), but
+    not the paid Charge boxes. Before 2026-10-28 only the festival boxes opened."""
+    if entry in BOXES:
+        return True
+    if entry in CLOSED_BOXES:
+        return False
+    from . import economy, server_tables
+    raw = economy.raw_of(session.server, entry) or {}
+    name = (getattr(session.server, 'item_catalog', {}).get(entry) or {}).get('name') or ''
+    tables = server_tables.load_server_tables(session.server)
+    return (int(raw.get('1') or 0) == BOX_CLASS and 'charge' not in name.lower()
+            and bool(tables.get('loot', {}).get('item', {}).get(str(entry))))
 
 
 def load_data(server):
@@ -581,6 +605,9 @@ def event_drops(session, mob, rng=random):
             rule = DROPS.get(item)
             if rule and any(f in on for f in rule[0]) and rng.random() < rule[1] and item not in [e for e, _ in out]:
                 out.append((item, 1))
+    for item, (festivals, chance, min_level) in ANY_KILL_DROPS.items():
+        if level >= min_level and any(f in on for f in festivals) and rng.random() < chance:
+            out.append((item, 1))
     return out
 
 
@@ -606,7 +633,7 @@ def open_box(session, row):
     tables = server_tables.load_server_tables(session.server)
     features = [tables['loot_features'].get(str(f)) for f in tables.get('loot', {}).get('item', {}).get(str(entry), ())]
     features = [f for f in features if f]
-    if entry not in BOXES or not features:
+    if not is_box(session, entry) or not features:
         return False
     catalog = getattr(session.server, 'item_catalog', {}) or {}
     items = []
@@ -733,7 +760,7 @@ def entered(session):
 
 def use_item(session, row):
     """0x031B hook: festival boxes. True when handled."""
-    return row is not None and row['entry_id'] in BOXES and open_box(session, row)
+    return row is not None and is_box(session, row['entry_id']) and open_box(session, row)
 
 
 def cmd(session, args, t):

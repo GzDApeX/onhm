@@ -213,6 +213,35 @@ class GameFlowTests(tq.QuestFlowTests):
         await self.frames()
         self.assertEqual((self.count(fg.KNOWLEDGE_BOX), self.count(CARD)), (0, 1))
 
+    async def test_any_loot_box_opens_but_not_charge_boxes(self):
+        HEART_BOX, CHARGE = 10722, 517007
+        for entry, name in ((HEART_BOX, 'Mysterious Heart Box'), (CHARGE, 'First Charge Gift Box')):
+            self.server.item_catalog[entry] = dict(id=entry, name=name, raw={'1': fg.BOX_CLASS, '5': 4})
+        tables = dict(server_tables.EMPTY, loot={'item': {str(HEART_BOX): [1], str(CHARGE): [1]}},
+                      loot_features={'1': dict(items=[[CARD, 100.0, 1, 1]], drops=[1, 1], money=[0, 0], levels=[0, 0])})
+        self.server.server_tables = tables
+        self.assertTrue(fg.is_box(self.session, HEART_BOX))
+        self.assertFalse(fg.is_box(self.session, CHARGE))                   # paid boxes stay closed
+        self.assertFalse(fg.is_box(self.session, tq.BREAD))
+        self.db.add_item(self.hero, HEART_BOX, 1)
+        row = next(r for r in self.db.list_items(self.hero) if r['entry_id'] == HEART_BOX)
+        self.send(0x31b, struct.pack('<iQIQfff', row['slot'], row['guid'], 1, self.guid, 0, 0, 0))
+        await self.frames()
+        self.assertEqual((self.count(HEART_BOX), self.count(CARD)), (0, 1))
+
+    async def test_zongzi_drop_during_dragon_boat(self):
+        self.server.festival_games_data['drops'] = {}
+        class Always:
+            def random(self):
+                return 0.0
+        on = festivals.overrides(self.server)
+        on[festivals.DRAGON_BOAT] = False
+        self.assertEqual(fg.event_drops(self.session, dict(entry=tq.WOLF, level=30), Always()), [])
+        on[festivals.DRAGON_BOAT] = True
+        self.assertEqual({e for e, _ in fg.event_drops(self.session, dict(entry=tq.WOLF, level=30), Always())},
+                         {10987, 10988, 10989})
+        self.assertEqual(fg.event_drops(self.session, dict(entry=tq.WOLF, level=5), Always()), [])
+
     async def test_event_drops_follow_the_calendar(self):
         self.server.festival_games_data['drops'] = {'501098': dict(items=[PUMPKIN], levels=[0, 70],
                                                                    creatures=[tq.WOLF], _set=frozenset({tq.WOLF}))}

@@ -61,13 +61,35 @@ F_PROFESSION = 68
 F_PROFESSION_SKILL = 77
 
 
+# [C data: quests.tbl col 63 = the count, texts String_Quest] objectives the client counts with no
+# entry ('other' quests of the iOS rebuild): an event id stands in as a counted cast objective
+# (0x044C like a kill), counted by on_event. 400001 "Complete 4 arena matches, win or lose."
+# (arena.py, every finished match); 400002 "In Legend mode, defeat the final boss 3 times across
+# the latest five dungeons" (dungeon_mode.finish, legend runs of LATEST_LEGEND).
+EVENT_ARENA, EVENT_LEGEND_FINAL = 900001, 900002
+EVENT_QUESTS = {400001: (EVENT_ARENA, 4), 400002: (EVENT_LEGEND_FINAL, 3)}
+EVENTS = frozenset(e for e, _ in EVENT_QUESTS.values())
+LATEST_LEGEND = frozenset({26, 29, 32, 33, 34})    # [I] the five newest legend dungeons by map id
+
+
 def load_quest_data(server):
     """quests.json beside gameplay.json, cached on the server."""
     data = getattr(server, 'quest_data', None)
     if data is None:
         path = Path(server.cfg.gameplay_data_path).with_name('quests.json')
-        data = json.loads(path.read_text()) if path.exists() else {}
+        data = with_events(json.loads(path.read_text()) if path.exists() else {})
         server.quest_data = data
+    return data
+
+
+def with_events(data):
+    """quests.json with the EVENT_QUESTS objectives in (also used by scripts/check_content.py)."""
+    for qid, (event, required) in EVENT_QUESTS.items():
+        quest = data.get('quests', {}).get(str(qid))
+        if quest is not None and quest.get('other'):
+            quest['other'] = False
+            quest['casts'] = [[event, required]]
+            quest['event'] = True
     return data
 
 
@@ -471,13 +493,19 @@ class Quests:
         return any([self.count(qid, i) for qid in list(self.active)
                     for i, goal in self.goals_of(qid, proto.GOAL_CAST) if goal[1] == spell])
 
+    def on_event(self, event):
+        """A counted game event (EVENT_QUESTS): an arena match ended, a legend final boss died."""
+        self.load()
+        return any([self.count(qid, i) for qid in list(self.active)
+                    for i, goal in self.goals_of(qid, proto.GOAL_CAST) if goal[1] == event])
+
     def use_spells(self):
         """Spells active quests are done with: cast objectives and their objects' tap spells."""
         from .quest_objects import object_spell
         self.load()
         out = set()
         for qid in self.active:
-            out |= {goal[1] for _, goal in self.goals_of(qid, proto.GOAL_CAST)}
+            out |= {goal[1] for _, goal in self.goals_of(qid, proto.GOAL_CAST) if goal[1] not in EVENTS}
             out |= {object_spell(self.s.server, self.quests[qid], obj, i) for obj, i in self.objects_of(qid).items()}
         return out - {0}
 

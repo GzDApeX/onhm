@@ -6,35 +6,12 @@ Map info from the client tables: yes. Reachable maps: 1, 4, 6, 7, 10, 11, 12, 13
 
 ## Quests
 
-1356 quests in quests.tbl; 209 are not in the game (no giver, starting item or turn-in row, untitled / "(deleted)" / "(cancel)", or cut: givers or turn-in NPCs placed nowhere, 23 quests: 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 286, 287, 288, 289, 290; the server does not offer them). Of the other 1147: **1080 ok**, 54 ok with warnings, **12 broken**, 1 blocked only by a broken earlier quest.
-
-Problems of the broken quests (a quest can have several):
-
-- 11 x collect N x N
-- 7 x festival quest
-- 2 x kill N x N
-- 2 x objective the server cannot count
+1356 quests in quests.tbl; 209 are not in the game (no giver, starting item or turn-in row, untitled / "(deleted)" / "(cancel)", or cut: givers or turn-in NPCs placed nowhere, 23 quests: 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 286, 287, 288, 289, 290; the server does not offer them). Of the other 1147: **1085 ok**, 62 ok with warnings, **0 broken**, 0 blocked only by a broken earlier quest.
 
 ### Broken quests
 
 | quest | title | level | problems | why |
 |---|---|---|---|---|
-| 1218 | Shining | 52 | collect 15 x 9553 (Exhausted Energy Cores): no drop, node, object, vendor or reward gives it | the Energy Cores are adds the Mechanical Pyramid bosses call in (gameplay.SCRIPTED keeps the placed ones out of instances); they drop the cores once the boss fights summon them |
-| 1222 | Search and Destroy | 56 | kill 1 x [3711, 4231] (Mechanical Origin): not spawned | Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon scripts (boss-mechanics branch) put it in |
-| 1345 | Love Is War II | 70 | collect 1 x 10650 (Broken Heart): no drop, node, object, vendor or reward gives it; collect 1 x 10651 (Lonely Heart): no drop, node, object, vendor or reward gives it; collect 1 x 10652 (Regretful Heart): no drop, node, object, vendor or reward gives it; collect 1 x 10653 (Disappointed Heart): no drop, node, object, vendor or reward gives it; festival quest: giver [4659] spawns only while its festival runs | the four hearts come from the "heart of boss" box 10722; the server does not open item boxes |
-| 1370 | I Want to Eat a Red Date Zongzi | 25 | collect 1 x 10987 (Red Date Zongzi): no drop, node, object, vendor or reward gives it; festival quest: giver [4763] spawns only while its festival runs | Dragon Boat festival zongzi: no table says where they come from |
-| 1371 | I Want to Eat a Meat Zongzi | 25 | collect 1 x 10988 (Meat Zongzi): no drop, node, object, vendor or reward gives it; festival quest: giver [4763] spawns only while its festival runs | Dragon Boat festival zongzi: no table says where they come from |
-| 1372 | I Want to Eat a Bean Zongzi | 25 | collect 1 x 10989 (Bean Zongzi): no drop, node, object, vendor or reward gives it; festival quest: giver [4763] spawns only while its festival runs | Dragon Boat festival zongzi: no table says where they come from |
-| 1377 | Wanted by Aryurumoka: Mechanical Origin (Daily) | 70 | kill 1 x [4231] (Mechanical Origin): not spawned | Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon scripts (boss-mechanics branch) put it in |
-| 400001 | Awakened from a Dream | 70 | objective the server cannot count (arena matches): not offered | counts arena matches, which the server does not count yet |
-| 400002 | Keep Fighting | 70 | objective the server cannot count (arena matches): not offered | counts arena matches, which the server does not count yet |
-| 500004 | Proof of Wisdom!! | 10 | collect 200 x 516918 (card of summer wisdom certificate): no drop, node, object, vendor or reward gives it; festival quest: giver [512878] spawns only while its festival runs | the summer wisdom cards come from box 516966; the server does not open item boxes |
-| 500005 | Bad Deal I | 10 | collect 15 x 516918 (card of summer wisdom certificate): no drop, node, object, vendor or reward gives it; festival quest: giver [512878] spawns only while its festival runs | the summer wisdom cards come from box 516966; the server does not open item boxes |
-| 500006 | Bad Deal II | 10 | collect 60 x 516918 (card of summer wisdom certificate): no drop, node, object, vendor or reward gives it; festival quest: giver [512878] spawns only while its festival runs | the summer wisdom cards come from box 516966; the server does not open item boxes |
-
-### Blocked by a broken earlier quest
-
-1346 (after 1345)
 
 ### Warnings
 
@@ -67,6 +44,8 @@ Problems of the broken quests (a quest can have several):
 - 1341: festival quest: giver [4610] spawns only while its festival runs
 - 1342: festival quest: giver [4610] spawns only while its festival runs
 - 1344: festival quest: giver [4611] spawns only while its festival runs
+- 1345: festival quest: giver [4659] spawns only while its festival runs
+- 1346: festival quest: giver [4659] spawns only while its festival runs
 - 1347: festival quest: giver [4667] spawns only while its festival runs
 - 1348: festival quest: giver [4666] spawns only while its festival runs
 - 1349: festival quest: giver [4666] spawns only while its festival runs
@@ -80,12 +59,18 @@ Problems of the broken quests (a quest can have several):
 - 1364: festival quest: giver [4764] spawns only while its festival runs
 - 1365: festival quest: giver [4764] spawns only while its festival runs
 - 1366: festival quest: giver [4764] spawns only while its festival runs
+- 1370: festival quest: giver [4763] spawns only while its festival runs
+- 1371: festival quest: giver [4763] spawns only while its festival runs
+- 1372: festival quest: giver [4763] spawns only while its festival runs
 - 1374: festival quest: giver [4848] spawns only while its festival runs
 - 1387: festival quest: giver [4765] spawns only while its festival runs
 - 1388: festival quest: giver [4849] spawns only while its festival runs
 - 1389: festival quest: giver [4865] spawns only while its festival runs
 - 500002: festival quest: giver [512874] spawns only while its festival runs
 - 500003: festival quest: giver [512874] spawns only while its festival runs
+- 500004: festival quest: giver [512878] spawns only while its festival runs
+- 500005: festival quest: giver [512878] spawns only while its festival runs
+- 500006: festival quest: giver [512878] spawns only while its festival runs
 - 500007: festival quest: giver [512881] spawns only while its festival runs
 - 500008: festival quest: giver [512880] spawns only while its festival runs
 - 500010: festival quest: giver [512893] spawns only while its festival runs
@@ -105,20 +90,20 @@ Every trigger, teleport spot, bus route and summoning stone leads to a loadable 
 
 | map | name | level | ways in | creature templates | status |
 |---|---|---|---|---|---|
-| 14 | Knahswahs Jail | 10 | trigger 2820@1; queue | 14 | ok |
-| 15 | Swamp Eye | 20 | trigger 2807@1; queue | 3 | ok |
-| 16 | Swamp Eye Legend | 60 | - | 3 | no way in but the GM command |
+| 14 | Knahswahs Jail | 10 | trigger 2820@1; queue | 15 | ok |
+| 15 | Swamp Eye | 20 | trigger 2807@1; queue | 9 | ok |
+| 16 | Swamp Eye Legend | 60 | - | 9 | no way in but the GM command |
 | 17 | Eristar Temple | 30 | trigger 2825@4; queue | 15 | ok |
-| 18 | Sailen: The Lower City | 40 | trigger 3681@4; queue | 19 | ok |
-| 19 | Sailen: The Palace | 45 | trigger 3868@4, 3869@19, 3870@19; queue | 14 | ok |
-| 22 | Eidolon's Horizon | 50 | trigger -22@4, 4087@22, 4088@22, 4089@22, 4462@22, 4463@22, 4464@22, 4465@22; queue | 6 | ok |
-| 25 | Mechanical Pyramid | 52 | trigger 5083@6; queue | 13 | ok |
-| 26 | Mechanical Dungeon | 56 | trigger 5084@6, 5095@26; queue | 11 | ok |
-| 29 | The Insane In Arcadian Forest | 63 | trigger 5178@1; queue | 9 | ok |
+| 18 | Sailen: The Lower City | 40 | trigger 3681@4; queue | 22 | ok |
+| 19 | Sailen: The Palace | 45 | trigger 3868@4, 3869@19, 3870@19; queue | 15 | ok |
+| 22 | Eidolon's Horizon | 50 | trigger -22@4, 4087@22, 4088@22, 4089@22, 4462@22, 4463@22, 4464@22, 4465@22; queue | 12 | ok |
+| 25 | Mechanical Pyramid | 52 | trigger 5083@6; queue | 20 | ok |
+| 26 | Mechanical Dungeon | 56 | trigger 5084@6, 5095@26; queue | 12 | ok |
+| 29 | The Insane In Arcadian Forest | 63 | trigger 5178@1; queue | 17 | ok |
 | 31 | Field trials | 70 | trigger 5353@23 | 9 | ok |
 | 32 | Crazy of Sky-Summit | 61 | trigger 5765@13 | 7 | ok |
 | 33 | Flame: Fate of Collapse | 61 | trigger 5770@13 | 5 | ok |
-| 34 | Flame: Khalin's Rebirth | 62 | trigger 6830@1 | 7 | ok |
+| 34 | Flame: Khalin's Rebirth | 62 | trigger 6830@1 | 11 | ok |
 | 100 | Pirate Island | 8 | trigger -100@1 | 9 | ok |
 
 ## Creature loot levels
