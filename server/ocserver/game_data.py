@@ -253,7 +253,7 @@ def quest_from_row(r):
 DROPPED = re.compile(r'delet|cancel|test only|for coders', re.I)
 
 
-def build_quest_data(assets, server_tables=None, gossip=None):
+def build_quest_data(assets, server_tables=None, gossip=None, creatures=None):
     """Server-side quest data (quests.json, beside gameplay.json): quests.tbl rows plus the
     creature_quest_starter / creature_quest_finisher links ([I data] col 0 creature, col 1 quest:
     Alex 732 starts quest 5, Sheriff Edgar 745 finishes it and starts 6 and 7)."""
@@ -337,6 +337,28 @@ def build_quest_data(assets, server_tables=None, gossip=None):
     # "(cancel)", "Test Fonts(For Coders Test Only)"). Not offered (quests.availability).
     titles = {r['id']: r['1'] for r in table('String_Quest_en')}
     starters, finishers = links['starters'], links['finishers']
+    # [I] Daily quests with neither a giver nor a turn-in row (the legend bounties "Wanted by
+    # Aryurumoka: Khaphichelur" 739 and the rest of 737..781, Kristna's "Summons For Help" 812 and
+    # 767..814) belong to the NPC who takes the other dailies at the same turn-in point (col 23):
+    # the only one there, else the one whose dailies share the title up to ':' (Arzarany 2773 for
+    # zone 602, beside a Guard and a Steward). It gives and takes them.
+    linked = {q for group in (starters, finishers) for qs in group.values() for q in qs}
+    at_zone = {}
+    for npc, qs in finishers.items():
+        for qid in qs:
+            q = quests.get(str(qid))
+            if q and q['flags'] & DAILY and int(npc) > 0:
+                at_zone.setdefault(q['turn_in_zone'], {}).setdefault(int(npc), []).append(titles.get(q['title'], ''))
+    for q in sorted(quests.values(), key=lambda q: q['id']):
+        if not q['flags'] & DAILY or q['id'] in linked or str(q['id']) in item_starts or not q['turn_in_zone']:
+            continue
+        npcs = at_zone.get(q['turn_in_zone'], {})
+        head = titles.get(q['title'], '').split(':')[0]
+        pick = list(npcs) if len(npcs) == 1 else [n for n, ts in npcs.items() if ':' in titles.get(q['title'], '')
+                                                  and any(t.split(':')[0] == head for t in ts)]
+        if len(pick) == 1:
+            starters.setdefault(str(pick[0]), []).append(q['id'])
+            finishers.setdefault(str(pick[0]), []).append(q['id'])
     started = {q for qs in starters.values() for q in qs} | {int(q) for q in item_starts}
     finished = {q for qs in finishers.values() for q in qs}
     for q in quests.values():
@@ -434,8 +456,22 @@ def build_quest_data(assets, server_tables=None, gossip=None):
     friendly = {r['id'] for r in table('creature_proto')
                 if int(r['11'] or 0) or int(r['56'] or 0) or r['id'] in quest_npcs or int(r['6'] or 0) == 1}
     turns = {q for g in (gossip or {}).values() if g.get('kind') in ('hostile', 'summon') for q in g.get('quests', ())}
+    # [I] Legend twins (gameplay.json `creatures` given): a kill objective's creature that spawns
+    # nowhere but shares its name with a lower-level creature spawned in an instance map (map_info
+    # col 2 == 2; SandBox has it too and is left out) is that creature's legend-mode stats (dungeon_mode.legend_twin: Khaphichelur 2761
+    # for "Wanted by Aryurumoka: Khaphichelur" 739). Killed in a legend run it counts
+    # (quests.on_kill), so it is not placed in the world.
+    instance_maps = {r['id'] for r in table('map_info') if r['2'] == 2} - {SANDBOX}
+    names = {c['id']: c['name'] for c in creatures or () if c.get('name')}
+    levels = {c['id']: int((c.get('raw') or {}).get('4') or 0) for c in creatures or ()}
+    in_instances = {}
+    for r in table('creature_spawns'):
+        if r['2'] in instance_maps and r['1'] in names:
+            in_instances.setdefault(names[r['1']], set()).add(r['1'])
+    twins = {e for e, n in names.items()
+             if any(levels.get(o, 0) < levels[e] for o in in_instances.get(n, ()) if o != e)}
     spawns = quest_spawns(quests, links, objects, zones, table('creature_spawns'), server_tables or {},
-                          friendly, turns)
+                          friendly, turns, twins)
     # [I] Cut content: quests whose givers or turn-in NPCs stand nowhere (no creature_spawns row off
     # SandBox, no quest spawn, no staticobject giver), such as the Eternal Iceland chain, a region
     # with no map. Marked unused, so not offered; `cut` says why (scripts/check_content.py).
@@ -456,6 +492,7 @@ def build_quest_data(assets, server_tables=None, gossip=None):
 
 
 SANDBOX = 9                 # [I data] map_info 9 "SandBox": the developers' test map, no way in
+DAILY = 2                   # [I data] quests.tbl col 14 flag of the "(Daily)" quests (quests.DAILY)
 CREATE_ITEM = 20            # [I data] spell_effect col 7 "Create Item"
 DO_NOTHING = 18             # [I data] spell_effect col 7 "Effect Do Nothing" (a script ran instead)
 QUEST_SPAWN_BASE = 900000   # quest spawn ids, clear of creature_spawns ids
@@ -463,7 +500,8 @@ AWAY = 12.0                 # [I] metres between a turn-in NPC and a creature pl
 NEAR = 4.0                  # [I] metres between a turn-in NPC and a giver placed at its point
 
 
-def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendly=frozenset(), turns=frozenset()):
+def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendly=frozenset(), turns=frozenset(),
+                 twins=frozenset()):
     """[I] Spawns the shipped tables leave out, put at the quest's quests_zones point (col 1 map,
     col 2..4 x/y/z, col 6..8 the area's size) (quests.tbl col 19+i for objective i, else col 19;
     col 23 for a turn-in NPC; the original scripts placed these):
@@ -553,7 +591,7 @@ def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendl
             if not kill:
                 continue
             ents = [kill[0], *q['kill_also'].get(str(i), ())]
-            if not any(elsewhere(e) for e in ents):
+            if not any(elsewhere(e) or e in twins for e in ents):
                 add_for(kill[0], q, i)
             elif all(e in friendly for e in ents) and q['id'] not in turns and kill[0] in first:
                 r = first[kill[0]]

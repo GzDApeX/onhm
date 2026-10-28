@@ -152,7 +152,8 @@ class QuestDataTests(unittest.TestCase):
         from ocserver.game_data import build_quest_data
         tables = json.loads((DATA / 'server_tables.json').read_text())
         gossip = json.loads((DATA / 'npcs.json').read_text())['gossip_scripts']
-        self.assertEqual(json.loads(json.dumps(build_quest_data(spawner.ASSETS, tables, gossip))),
+        creatures = json.loads((DATA / 'gameplay.json').read_text())['creatures']
+        self.assertEqual(json.loads(json.dumps(build_quest_data(spawner.ASSETS, tables, gossip, creatures))),
                          json.loads((DATA / 'quests.json').read_text()))
 
 

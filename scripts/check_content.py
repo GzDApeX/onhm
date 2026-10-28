@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'server'), str(ROOT / 'scripts')]
 
 from ocserver import gameplay as gp  # noqa: E402
+from ocserver.game_data import SANDBOX  # noqa: E402
 from ocserver import npcs as npc_mod  # noqa: E402
 from ocserver import quests as qmod  # noqa: E402
 from ocserver.arena import ARENA_MAPS  # noqa: E402
@@ -47,6 +48,10 @@ CATALOG = ROOT / 'server' / 'data' / 'catalog'
 # Why the quests still broken stay so (looked into; shown in the report next to the checker's own
 # findings). Update when one is fixed.
 KNOWN = {
+    1222: 'Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon '
+          'scripts (boss-mechanics branch) put it in',
+    1377: 'Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon '
+          'scripts (boss-mechanics branch) put it in',
     1218: 'the Energy Cores are adds the Mechanical Pyramid bosses call in (gameplay.SCRIPTED keeps '
           'the placed ones out of instances); they drop the cores once the boss fights summon them',
     1345: 'the four hearts come from the "heart of boss" box 10722; the server does not open item boxes',
@@ -128,6 +133,17 @@ class Content:
             if row['map'] in dungeon and gp.SCRIPTED.search(t['name']) and row['entry'] not in self.npc_templates:
                 continue                                        # left out inside instances
             (self.spawn_maps if row['id'] in normal else self.festival_maps)[row['entry']].add(row['map'])
+        # legend twins (game_data.build_quest_data, dungeon_mode.legend_twin): an unspawned template
+        # named like a lower-level one spawned in a dungeon is met there in legend mode
+        by_name = collections.defaultdict(set)
+        for e, maps in self.spawn_maps.items():
+            if e in self.templates and maps & dungeon:
+                by_name[self.templates[e]['name']].add(e)
+        level = lambda e: int(self.templates[e]['raw'].get('4') or 0)
+        self.twin_maps = {e: {m for o in by_name.get(t['name'], ()) if level(o) < level(e)
+                              for m in self.spawn_maps[o] & dungeon}
+                          for e, t in self.templates.items() if not self.spawn_maps.get(e, set()) - {SANDBOX} and t.get('name')}
+        self.twin_maps = {e: m for e, m in self.twin_maps.items() if m}
 
     def _reachable(self):
         start = {kit['map'] for kit in self.tables.get('player_create', {}).values()} or {1}
@@ -205,7 +221,8 @@ class Content:
             entry = int(entry)
             maps = self.maps_ok(self.spawn_maps.get(entry, ()))
             festival = not maps and self.maps_ok(self.festival_maps.get(entry, ()))
-            maps = maps or festival
+            legend = not maps and not festival and self.maps_ok(self.twin_maps.get(entry, ()))
+            maps = maps or festival or legend
             if not maps or (entry in self.npc_templates and entry not in self.hostile_copies):
                 continue
             t = self.templates.get(entry)
@@ -217,7 +234,8 @@ class Content:
                 self.loot_level_problems.append((entry, t['name'] if t else '?', level, bands, sorted(maps)))
             for f in hits:
                 for item, chance, *_ in f['items']:
-                    src[item].add(f'drop {entry} {t["name"] if t else ""} ({chance:g}%)' + (' [festival]' if festival else ''))
+                    src[item].add(f'drop {entry} {t["name"] if t else ""} ({chance:g}%)' + (' [festival]' if festival else '')
+                                  + (' [legend twin]' if legend else ''))
         gather = self.tables.get('gather', {})
         live = {p for z in gather.get('zones', {}).values() if z['map'] in self.reachable for p, _ in z['pool']}
         for obj in live:
@@ -406,8 +424,12 @@ class Content:
                 ents = qmod.creatures(q, i)
                 where = {e: self.maps_ok(self.spawn_maps.get(e, ())) for e in ents}
                 hostile = [e for e in ents if where[e] and (e not in self.npc_templates or e in self.hostile_copies)]
+                twins = {e: self.maps_ok(self.twin_maps.get(e, ())) for e in ents}
                 if hostile:
                     notes.append(f'kill {need} x {"/".join(map(str, ents))}: maps {sorted(set().union(*where.values()))}')
+                elif any(twins.values()):
+                    notes.append(f'kill {need} x {"/".join(map(str, ents))}: legend twin, in a legend run of '
+                                 f'maps {sorted(set().union(*twins.values()))}')
                 elif any(self.festival_maps.get(e) for e in ents):
                     warns.append(f'kill {need} x {ents}: festival creature only')
                 elif self.gossip_for(qid, ('hostile', 'summon')):

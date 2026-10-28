@@ -30,6 +30,6 @@ for s in npcs['gossip_scripts'].values():
 print(f"{len(npcs['chat_menus'])} chat menus, gossip scripts {kinds} -> {out.with_name('npcs.json')}")
 
 data = game_data.build_quest_data(str(table.assets().parent), json.loads(tables.read_text()) if tables.exists() else None,
-                                  npcs['gossip_scripts'])
+                                  npcs['gossip_scripts'], json.loads(out.with_name('gameplay.json').read_text())['creatures'])
 game_data.write_json(out, data)
 print(f"{len(data['quests'])} quests, {len(data['objects'])} quest objects, {len(data['spawns'])} quest spawns -> {out}")

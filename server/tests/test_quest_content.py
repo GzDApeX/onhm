@@ -232,6 +232,13 @@ class QuestObjectTests(QuestFlowTests):
         self.send(0x447, struct.pack('<QIi', board, 23, -1))
         self.assertEqual((await self.frames())[0], (0x458, quest.build_quest_complete(23, board)))
 
+    async def test_festival_refilter_keeps_quest_spawns(self):
+        from ocserver import festivals
+        self.game.festivals = None                    # force the re-filter login runs
+        festivals.apply(self.session)
+        self.assertIn(900001, [r['id'] for r in self.game.spawns])
+        self.assertNotIn(900001, [r['id'] for r in self.game.npcs.spawns])   # a hostile copy
+
     async def test_hostile_quest_spawn_only_while_the_objective_is_open(self):
         from ocserver.npcs import Npcs
         game = self.game

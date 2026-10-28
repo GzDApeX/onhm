@@ -6,12 +6,13 @@ Map info from the client tables: yes. Reachable maps: 1, 4, 6, 7, 10, 11, 12, 13
 
 ## Quests
 
-1356 quests in quests.tbl; 223 are not in the game (no giver, starting item or turn-in row, untitled / "(deleted)" / "(cancel)", or cut: givers or turn-in NPCs placed nowhere, 23 quests: 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 286, 287, 288, 289, 290; the server does not offer them). Of the other 1133: **1068 ok**, 54 ok with warnings, **10 broken**, 1 blocked only by a broken earlier quest.
+1356 quests in quests.tbl; 209 are not in the game (no giver, starting item or turn-in row, untitled / "(deleted)" / "(cancel)", or cut: givers or turn-in NPCs placed nowhere, 23 quests: 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 286, 287, 288, 289, 290; the server does not offer them). Of the other 1147: **1080 ok**, 54 ok with warnings, **12 broken**, 1 blocked only by a broken earlier quest.
 
 Problems of the broken quests (a quest can have several):
 
 - 11 x collect N x N
 - 7 x festival quest
+- 2 x kill N x N
 - 2 x objective the server cannot count
 
 ### Broken quests
@@ -19,10 +20,12 @@ Problems of the broken quests (a quest can have several):
 | quest | title | level | problems | why |
 |---|---|---|---|---|
 | 1218 | Shining | 52 | collect 15 x 9553 (Exhausted Energy Cores): no drop, node, object, vendor or reward gives it | the Energy Cores are adds the Mechanical Pyramid bosses call in (gameplay.SCRIPTED keeps the placed ones out of instances); they drop the cores once the boss fights summon them |
+| 1222 | Search and Destroy | 56 | kill 1 x [3711, 4231] (Mechanical Origin): not spawned | Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon scripts (boss-mechanics branch) put it in |
 | 1345 | Love Is War II | 70 | collect 1 x 10650 (Broken Heart): no drop, node, object, vendor or reward gives it; collect 1 x 10651 (Lonely Heart): no drop, node, object, vendor or reward gives it; collect 1 x 10652 (Regretful Heart): no drop, node, object, vendor or reward gives it; collect 1 x 10653 (Disappointed Heart): no drop, node, object, vendor or reward gives it; festival quest: giver [4659] spawns only while its festival runs | the four hearts come from the "heart of boss" box 10722; the server does not open item boxes |
 | 1370 | I Want to Eat a Red Date Zongzi | 25 | collect 1 x 10987 (Red Date Zongzi): no drop, node, object, vendor or reward gives it; festival quest: giver [4763] spawns only while its festival runs | Dragon Boat festival zongzi: no table says where they come from |
 | 1371 | I Want to Eat a Meat Zongzi | 25 | collect 1 x 10988 (Meat Zongzi): no drop, node, object, vendor or reward gives it; festival quest: giver [4763] spawns only while its festival runs | Dragon Boat festival zongzi: no table says where they come from |
 | 1372 | I Want to Eat a Bean Zongzi | 25 | collect 1 x 10989 (Bean Zongzi): no drop, node, object, vendor or reward gives it; festival quest: giver [4763] spawns only while its festival runs | Dragon Boat festival zongzi: no table says where they come from |
+| 1377 | Wanted by Aryurumoka: Mechanical Origin (Daily) | 70 | kill 1 x [4231] (Mechanical Origin): not spawned | Mechanical Origin is an event boss of the Mechanical Dungeon (no spawn row): the dungeon scripts (boss-mechanics branch) put it in |
 | 400001 | Awakened from a Dream | 70 | objective the server cannot count (arena matches): not offered | counts arena matches, which the server does not count yet |
 | 400002 | Keep Fighting | 70 | objective the server cannot count (arena matches): not offered | counts arena matches, which the server does not count yet |
 | 500004 | Proof of Wisdom!! | 10 | collect 200 x 516918 (card of summer wisdom certificate): no drop, node, object, vendor or reward gives it; festival quest: giver [512878] spawns only while its festival runs | the summer wisdom cards come from box 516966; the server does not open item boxes |
@@ -107,15 +110,15 @@ Every trigger, teleport spot, bus route and summoning stone leads to a loadable 
 | 16 | Swamp Eye Legend | 60 | - | 3 | no way in but the GM command |
 | 17 | Eristar Temple | 30 | trigger 2825@4; queue | 15 | ok |
 | 18 | Sailen: The Lower City | 40 | trigger 3681@4; queue | 19 | ok |
-| 19 | Sailen: The Palace | 45 | trigger 3868@4, 3869@19, 3870@19; queue | 13 | ok |
+| 19 | Sailen: The Palace | 45 | trigger 3868@4, 3869@19, 3870@19; queue | 14 | ok |
 | 22 | Eidolon's Horizon | 50 | trigger -22@4, 4087@22, 4088@22, 4089@22, 4462@22, 4463@22, 4464@22, 4465@22; queue | 6 | ok |
 | 25 | Mechanical Pyramid | 52 | trigger 5083@6; queue | 13 | ok |
-| 26 | Mechanical Dungeon | 56 | trigger 5084@6, 5095@26; queue | 12 | ok |
+| 26 | Mechanical Dungeon | 56 | trigger 5084@6, 5095@26; queue | 11 | ok |
 | 29 | The Insane In Arcadian Forest | 63 | trigger 5178@1; queue | 9 | ok |
 | 31 | Field trials | 70 | trigger 5353@23 | 9 | ok |
 | 32 | Crazy of Sky-Summit | 61 | trigger 5765@13 | 7 | ok |
 | 33 | Flame: Fate of Collapse | 61 | trigger 5770@13 | 5 | ok |
-| 34 | Flame: Khalin's Rebirth | 62 | trigger 6830@1 | 8 | ok |
+| 34 | Flame: Khalin's Rebirth | 62 | trigger 6830@1 | 7 | ok |
 | 100 | Pirate Island | 8 | trigger -100@1 | 9 | ok |
 
 ## Creature loot levels
@@ -124,4 +127,4 @@ Legend loot rows missing: none.
 
 Every spawned creature with loot rows has rows for its level.
 
-Not in the game: 48, 50, 55, 57, 72, 73, 74, 75, 104, 144, 154, 157, 165, 167, 168, 169, 179, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 263, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 467, 468, 494, 530, 531, 532, 533, 534, 539, 556, 629, 630, 631, 632, 633, 634, 635, 636, 654, 655, 656, 660, 664, 668, 673, 677, 678, 679, 680, 681, 686, 687, 695, 696, 697, 698, 699, 710, 711, 722, 737, 738, 739, 767, 768, 769, 770, 780, 781, 786, 787, 788, 810, 811, 812, 813, 814, 1021, 1034, 1035, 1036, 1037, 1050, 1089, 1106, 1135, 1136, 1148, 1149, 1150, 1151, 1152, 1171, 1172, 1198, 1199, 1200, 1201, 1216, 1225, 1313, 1353, 1354, 1355, 1356, 1367, 1368, 1369, 1373, 1375, 500000, 500009
+Not in the game: 48, 50, 55, 57, 72, 73, 74, 75, 104, 144, 154, 157, 165, 167, 168, 169, 179, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 263, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 467, 468, 494, 530, 531, 532, 533, 534, 539, 556, 629, 630, 631, 632, 633, 634, 635, 636, 654, 655, 656, 660, 664, 668, 673, 677, 678, 679, 680, 681, 686, 687, 695, 696, 697, 698, 699, 710, 711, 722, 786, 787, 788, 1021, 1034, 1035, 1036, 1037, 1050, 1089, 1106, 1135, 1136, 1148, 1149, 1150, 1151, 1152, 1171, 1172, 1198, 1199, 1200, 1201, 1216, 1225, 1313, 1353, 1354, 1355, 1356, 1367, 1368, 1369, 1373, 1375, 500000, 500009
