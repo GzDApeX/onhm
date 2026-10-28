@@ -1,5 +1,5 @@
 """Items and economy (workstream 5): Hero Emblems, account shop, Nick's shop, VIP, gift bag,
-personal-loot hello, bank and split, gem sockets, lucky chests, black market, group loot rolls
+bank and split, gem sockets, lucky chests, black market, group loot rolls
 and player trade."""
 import asyncio
 import random
@@ -38,16 +38,6 @@ class LayoutTests(unittest.TestCase):
         self.assertIsNone(default_sockets(BREAD, CATALOG[BREAD]))
         body = build_item_object_create((4 << 32) | 1, SWORD, 1, BAG_START, raw=CATALOG[SWORD])
         self.assertEqual(struct.unpack_from('<7I', body, len(body) - 28), tuple(socket_fields(default_sockets(SWORD, CATALOG[SWORD]))))
-
-    def test_personal_loot_reply_sizes_match_the_client_parser(self):
-        self.assertEqual(len(economy.build_personal_loot_reply(4, 0, 9)), 45)     # 0x2d + 17 n, n = 0
-        v5 = economy.build_personal_loot_reply(5, 0, 9)
-        self.assertEqual(len(v5), 55)
-        self.assertEqual(v5[:3], bytes([5, 0, 1]))                                   # status 1: off
-        self.assertEqual(struct.unpack_from('<I', v5, 23)[0], 9)                     # request id
-        self.assertEqual(struct.unpack_from('<BIB', v5, 49), (1, 30, 0))
-        payload = struct.pack('<BBQQIIQHBB', 5, 0, 0, 0, 9, 0, 0, 0, 1, 0)
-        self.assertEqual(economy.parse_personal_loot(payload), (5, 0, 9))
 
     def test_account_shop_reply(self):
         body = economy.build_account_shop(7, 2, 1, 0, 0, 42, 'x' * 32)
@@ -127,10 +117,6 @@ class EconomyFlowTests(tq.QuestFlowTests):
         r = PacketReader(body)
         self.assertEqual([r.u32() for _ in range(6)], [1, 3, 2, 1, 0, 0])
         self.assertEqual(r.i32(), 12)
-
-    async def test_personal_loot_hello_is_answered_off(self):
-        self.send(0x0B10, struct.pack('<BBQQIIQHBB', 5, 0, 0, 0, 1, 0, 0, 0, 1, 0))
-        self.assertEqual(dict(await self.frames())[0x0B11], economy.build_personal_loot_reply(5, 0, 1))
 
     async def test_nick_shop_open_and_buy_with_emblems(self):
         economy.give(self.session, EMBLEM, 10)

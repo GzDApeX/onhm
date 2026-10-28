@@ -1373,3 +1373,20 @@ missing), Brutal Impulsion and Vigilance (need critical hits taken), and the eff
 auras the server does not model anywhere yet (movement / attack speed, stealth, damage taken by
 school, creature armour break, "damage received" debuffs on creatures, silence on creatures):
 these show their icon only. Stacks are not kept over a relog (the buff comes back at 1).
+
+
+### Personal loot on the world bosses (2026-10-28, `personal_loot.py`)
+- [C] The client's personal-loot window (DlgPersonalLoot) covers the creature entries its
+  PersonalLoot::WorldCandidate lists: Gelinu 3832, Mato 3835, Palu the Slayer 3843 and King of the
+  Ice Beasts 3844, the level-70 world bosses (maps 9, 6, 23). No ObjectCreate flag is involved:
+  +0x760 is the creature's prototype, i.e. its entry. Wire layouts: protocol/personal_loot.py.
+- The hello the client sends on every map entry is now answered "on" (status 0; it was "off").
+  Tapping a boss corpse then sends roll (3) -> view (4) and opens the window with this hero's
+  own roll; its claim button (or any row) takes every item and the money (5). What does not fit
+  in the bag stays offered. Quest items only drop while a quest needs them.
+- Group members whose copy of the boss dies with it roll their own loot (`Corpses.share`); bots
+  get none. A client with the flow off (no hello reply) still loots the same per-hero roll with
+  0x0300. Reroll (30 Hero Emblems in the client) is not offered; its button stays hidden.
+- Not done: the client's 25 other personal-loot "candidates" (dungeon bosses 4202.., 3535..,
+  4644.., 4426.., 4808..) keep the normal window; the client would add a personal button to it
+  only for records the server pushes, and none are. `.mob ENTRY HP` spawns one at low HP to test.
