@@ -27,6 +27,7 @@ import random
 import time
 
 from . import bot_brain as brain
+from . import procs
 from .combat import armor_cut, physical
 from . import hero_stats as hs
 from . import spells as spl
@@ -41,6 +42,7 @@ MAX_DEPTH = 2
 CRIT_MULTIPLIER = 1.5
 DASH_SPEED = 4.0            # [I] a teleport-to-target spell dashes at 4 x run speed
 MELEE_RANGE = 6.0
+E_REMOVE_AURA, E_HEAL_PCT = 12, 26      # [C data] effect labels Dispel Spell Aura / heal % of max HP
 
 
 def modified(bot, spell, value, op):
@@ -139,6 +141,7 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
     if game is None or game.closed or not bot.alive:
         return
     point = point or bot.pos
+    crits, melee = False, False
     for e in spell.effects:
         if e.aura:
             continue
@@ -147,6 +150,8 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
         if e.type in brain.DAMAGE_TYPES and not friendly:
             for unit in enemies(bot, game, e, target, point, radius):
                 hit = crit(bot, spell, e, rng)
+                crits = crits or hit
+                melee = melee or e.type in spl.WEAPON_EFFECTS
                 value = amount(bot, spell, e, rng) * (CRIT_MULTIPLIER if hit else 1)
                 if physical(e):
                     value = armor_cut(game.creatures.get(unit), value, bot.level)
@@ -157,6 +162,7 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
         elif e.type == spl.E_HEAL:
             for p in friends(bot, e, spell, target, point, radius):
                 hit = crit(bot, spell, e, rng)
+                crits = crits or hit
                 bot.heal_unit(game, spell, p[0], max(1, round(amount(bot, spell, e, rng) * (CRIT_MULTIPLIER if hit else 1))))
         elif e.type == spl.E_POWER and friendly:
             for p in friends(bot, e, spell, target, point, radius):
@@ -178,9 +184,21 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
         elif e.type == spl.E_ETHEREAL_AOE and depth < MAX_DEPTH:
             centre = bot.pos if e.affect in spl.FRIEND_AFFECTS else point
             repeat(bot, game, spell, e.misc, target, centre, depth)
+        elif e.type == E_REMOVE_AURA and friendly:
+            if bot.remove_buff(e.misc) and game.book and game.book.get(e.misc):
+                gone = game.book.get(e.misc)
+                bot.master.send(0x02b8, wire.build_aura_remove(bot.guid, gone.id, gone.visual,
+                                                               ch.wire_guid(bot.master.selected_guid)))
+        elif e.type == E_HEAL_PCT and friendly:
+            for p in friends(bot, e, spell, target, point, radius):
+                bot.heal_unit(game, spell, p[0], max(1, round(p[2] * e.base / 10000)))
         elif e.type == brain.E_RESET_COOLDOWN:
             now = time.monotonic()
+            masked = spell.mask or spell.mask2
             for sid in list(bot.cooldowns):
+                other = game.book.get(sid) if masked and game.book else None
+                if masked and (other is None or not ((spell.mask & other.mask) or (spell.mask2 & other.mask2))):
+                    continue                     # Bloodthirsty: only Shadow Blink
                 if sid != spell.id:
                     bot.cooldowns[sid] = now
             log.info('%s bot %s resets its cooldowns (%s)', bot.master.peer, bot.name, spell.name)
@@ -193,6 +211,42 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
     auras = [e for e in spell.effects if e.aura]
     if auras:
         apply_auras(bot, game, spell, auras, target, point, depth, rng)
+    if depth == 0:                               # the bot's own cast: its procs (procs.py)
+        proc(bot, game, 'cast', spell, target, crits, rng=rng)
+        if melee:
+            proc(bot, game, 'melee', spell, target, crits, rng=rng)
+
+
+def bot_procs(bot):
+    """Its worn set bonuses' and passive talents' procs, plus those of its running buffs."""
+    now = time.monotonic()
+    running = [s for until, _auras, s in bot.buffs.values()
+               if until > now and any(e.aura and e.type == spl.A_TRIGGER for e in s.effects)]
+    return list(bot.passive_procs) + procs.of(running, periodic=False)
+
+
+def proc(bot, game, event, spell=None, target=0, crit=False, detail=(), rng=random):
+    """Something happened to / by the bot: land what its procs set off (as the hero's,
+    spellcast.SpellCaster.proc)."""
+    if game is None or game.closed or not bot.alive or game.book is None:
+        return
+    found = bot_procs(bot)
+    if not found:
+        return
+    if 'proc_ready' not in bot.__dict__:
+        bot.proc_ready = {}
+    for p, triggered in procs.roll(found, game.book, bot.proc_ready, rng, event, spell, crit, detail):
+        mob = game.creatures.get(target)
+        land(bot, game, triggered, target if mob is not None else 0, mob['pos'] if mob is not None else bot.pos, 1, rng)
+
+
+def hurt(bot, attacker, kind):
+    tags = [kind]
+    if time.monotonic() < getattr(bot, 'cc_until', 0):
+        tags.append('cc')
+    if bot.hp < bot.max_hp * procs.LOW_HP:
+        tags.append('low')
+    proc(bot, bot.game(), 'hurt', target=attacker, detail=tuple(tags))
 
 
 def repeat(bot, game, spell, triggered_id, target, centre, depth):
@@ -221,10 +275,16 @@ def apply_auras(bot, game, spell, auras, target, point, depth, rng):
     if not units:
         return
     debuff = not on_friends
-    until = time.monotonic() + duration / 1000
+    now = time.monotonic()
+    until = now + duration / 1000
     mine = {b.guid: b for b in bot.mates()}
     for unit in units:
-        bot.master.send(0x02b6, wire.build_aura_add(unit, bot.guid, spell.id, spell.visual, duration, duration, debuff))
+        count = 1
+        if unit in mine and spell.stacks > 1:
+            if 'stacks' not in mine[unit].__dict__:
+                mine[unit].stacks = {}
+            count = procs.stack(mine[unit].stacks, spell, now, until)
+        bot.master.send(0x02b6, wire.build_aura_add(unit, bot.guid, spell.id, spell.visual, duration, duration, debuff, count))
         bot.later(duration / 1000, lambda g, u=unit: expire(bot, g, u, spell))
         if unit in game.creatures:
             game.creatures[unit].setdefault('bot_auras', {})[(spell.id, bot.guid)] = until
@@ -233,7 +293,7 @@ def apply_auras(bot, game, spell, auras, target, point, depth, rng):
             from . import hero_buffs
             hero_buffs.add(bot.master, spell, auras, duration)    # a bot's buff on the hero: real stats
         elif unit in mine:
-            mine[unit].add_buff(spell, auras, until)
+            mine[unit].add_buff(spell, auras * count, until)
     period = spell.period or duration
     ticks = max(1, duration // period)
     for e in auras:
@@ -270,6 +330,9 @@ def apply_auras(bot, game, spell, auras, target, point, depth, rng):
 
 def expire(bot, game, unit, spell):
     hero = ch.wire_guid(bot.master.selected_guid)
+    mate = next((b for b in bot.mates() if b.guid == unit), None)
+    if mate is not None and mate.buffs.get(spell.id, (0,))[0] > time.monotonic() + 0.05:
+        return                                   # cast again / stacked since: still running
     if unit == hero or unit in game.creatures or any(b.guid == unit for b in bot.mates()):
         bot.master.send(0x02b8, wire.build_aura_remove(unit, spell.id, spell.visual, hero))
     for b in bot.mates():

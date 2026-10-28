@@ -69,6 +69,7 @@ def _spell(row, names, visuals):
                 period=row['32'], power=row['40'], cost=row['41'], min_range=row['20'],
                 range=row['21'], speed=row['39'], visual=row['26'] if row['26'] in visuals else 0,
                 mask=group_mask(row), mask2=0, flags=row['43'], equip=row['12'],
+                stacks=row['52'], interrupt=row['24'],
                 effects=[row[c] for c in ('33', '34', '35') if row[c]])
 
 

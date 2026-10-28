@@ -1400,7 +1400,7 @@ Module `bot_gear.py` (hooks in `trade.py`, `bot_menu.py`, `Bot.setup`, `Bots.add
   their attribute auras change stats (Strong Defender 2 pieces: +30 Stamina) and their spell
   modifiers join the talents' (Vanishing Magician 4: Fireball / Frost Bolt +45; Healer of God 6:
   Prayer of Pure Faith -20 s). A flat value bonus (op 11) always adds: the data stores 8 of the 10
-  as negative numbers while every text says "Increase". Bonus procs (aura 15) are not done.
+  as negative numbers while every text says "Increase". Bonus procs: see the next section.
   skills.json now carries the bonus spells (spell_data.py, 131 more spells, no others changed).
 - Buffs are saved on logout (table character_buffs, wall-clock end, the timer runs offline) and
   come back on login; every world entry resends their icons (0x02b6 with the time left).
@@ -1408,6 +1408,34 @@ Module `bot_gear.py` (hooks in `trade.py`, `bot_menu.py`, `Bot.setup`, `Bots.add
   heroes and bots with the hero's armour curve at the attacker's level (`combat.armor_cut`):
   ~6-11 % on normal creatures, up to ~14 % on bosses; magic ignores it.
 
+### Set bonus and talent procs (2026-10-28)
+`procs.py`, tests `test_procs.py`. [C data] an aura 15 "Trigger Spell" effect: misc = the spell it
+casts, base = chance %; the source's group mask (cols 44..47) = the spells whose cast sets it off.
+The triggered spell gives duration (col 31), stack limit (col 52, now `Spell.stacks`), internal
+cooldown (col 17) and "used up by the next spell it changes" (col 24 bit 4, `Spell.interrupt`).
+The client has no proc handler, so when each fires is [I] from its text (`procs.TRIGGERS`):
+- masked source: the caster's own cast of a spell in the mask, after it lands; crit-only ones need
+  a crit among its hits (Elemental Phantom, Condense, Body Chasten, Compassion, Vanishing
+  Magician's "removed by a critical spell hit");
+- unmasked: own weapon hits incl. auto attack ("Melee and Ranged Attacks"), or: damage taken
+  (Asylum, Accurate Block, Flame Revenge, Deep Sleep, Resistant Skin), damage from a creature
+  spell (Balance, Salvation), while stunned/asleep (Resurrection, Rock Mass), under 25 % HP (Gift
+  of Life), a creature swing (Counter Stance), parry (Warpath), dodge (Riposte), a kill (Wrath of
+  Frost); aura 37 passive talents (Barrage, Martial Master) every period while in combat;
+- running buffs with aura 15 proc while they last (Counter Stance, Deities Infused, Assassin's
+  Contract); triggered spells never proc again.
+Hero (`SpellCaster.proc`, events from apply / autoattack / combat.swing / creature_spells.hurt /
+gameplay.hit) and party bots (`bot_spells.proc`, from land / take_swing / take_spell / the bot
+tick) run the triggered spell the usual way: stat auras -> hero_buffs / Bot.restat once per stack
+(icon 0x02b6 with the stack count), modifier auras as buffs, damage/DoTs/debuffs on the target,
+morale/vigor/mana restores, % heals (effect 26), % mana (32), Dispel Spell Aura (12), Reset
+Cooldown (15, only its mask's spells: Bloodthirsty -> Shadow Blink). An aura refreshed by a new
+stack no longer loses its icon at the old expiry (hero and bots).
+Not simulated: aura 39 "when you move" (Duck mask: Duck Call does nothing; Guerrilla's spell is
+missing), Brutal Impulsion and Vigilance (need critical hits taken), and the effects of triggered
+auras the server does not model anywhere yet (movement / attack speed, stealth, damage taken by
+school, creature armour break, "damage received" debuffs on creatures, silence on creatures):
+these show their icon only. Stacks are not kept over a relog (the buff comes back at 1).
 
 ### Personal loot on the world bosses (2026-10-28, `personal_loot.py`)
 - [C] The client's personal-loot window (DlgPersonalLoot) covers the creature entries its

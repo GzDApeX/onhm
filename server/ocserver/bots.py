@@ -63,7 +63,7 @@ from . import hero_buffs
 from . import bot_rotation, bot_spells, bot_talents
 from . import groups as gr
 from . import bot_gear, hero_stats, server_tables
-from . import navmesh
+from . import navmesh, procs
 from . import spells as spl
 from .protocol import character as ch, world
 from .protocol import item as it
@@ -239,10 +239,13 @@ class Bot(gr.Member):
         sets = hero_buffs.set_bonus_spells(book, [raw for _, raw in self.worn.values()])
         self.talent_mods = (bot_talents.modifiers(book, self.talents) if book else []) + hero_buffs.set_modifiers(sets)
         self.stats['level'] = self.level
-        self.talent_extra = bot_talents.apply_stats(
-            self.stats, bot_talents.attribute_effects(bot_talents.passive_spells(book, self.talents) + sets) if book else [])
+        passive = bot_talents.passive_spells(book, self.talents) + sets if book else []
+        self.talent_extra = bot_talents.apply_stats(self.stats, bot_talents.attribute_effects(passive) if book else [])
+        self.passive_procs = procs.of(passive)        # set bonus / talent procs (procs.py, bot_spells.proc)
         self.base_stats = {k: (list(v) if k == 'attributes' else v) for k, v in self.stats.items()}
         self.buffs = {}
+        self.stacks = {}                # spell id -> (expiry, count) of its stacking buffs
+        self.proc_ready = {}
         self.shield = 0
         self.max_hp = self.hp = self.stats['max_hp']
         self.max_mana = self.mana = max(1, self.stats.get('max_resource', 100))
@@ -575,6 +578,9 @@ class Bot(gr.Member):
     talent_mods = ()
     talent_extra = {}
     buffs = {}
+    stacks = {}
+    passive_procs = ()
+    proc_ready = {}
     shield = 0
     enchant = None
 
@@ -604,6 +610,15 @@ class Bot(gr.Member):
             if e.type == brain.A_ABSORB:
                 self.shield = max(self.shield, e.base)
         self.restat()
+
+    def remove_buff(self, spell_id):
+        """Dispelled before its time (procs.py: Flame and Frost on a spell crit)."""
+        if spell_id in self.buffs:
+            self.buffs = {k: v for k, v in self.buffs.items() if k != spell_id}
+            self.stacks.pop(spell_id, None)
+            self.restat()
+            return True
+        return False
 
     def drop_buff(self, spell_id):
         if spell_id in self.buffs and self.buffs[spell_id][0] <= time.monotonic() + 0.05:
@@ -986,17 +1001,21 @@ class Bot(gr.Member):
         self.master.send(0x009e, world.build_value_update(self.guid, {ch.F_HP: self.hp}))
 
     def take_swing(self, mob_guid, mob, rng=None):
-        from .combat import defend, melee_damage
+        from .combat import AVOIDED, defend, melee_damage
         if not self.alive:
             return
         result, amount = defend(melee_damage(mob['level'], mob, rng or random), self.stats['attributes'], rng or random)
         amount = min(self.hp, self.mitigate(amount))
         self.master.send(MELEE_RESULT, build_melee_result(mob_guid, self.guid, result, amount))
+        if result in AVOIDED:
+            bot_spells.proc(self, self.game(), AVOIDED[result], target=mob_guid)
         if amount == 0:
             return
         self.set_hp(self.hp - amount)
         if self.hp == 0:
             self.die(mob_guid)
+        else:
+            bot_spells.hurt(self, mob_guid, 'melee')
 
     def take_spell(self, caster, spell_id, amount, rng=None):
         """A creature spell's hit (creature_spells.py); `rng` = a weapon effect, which the
@@ -1015,6 +1034,8 @@ class Bot(gr.Member):
         self.set_hp(self.hp - amount)
         if self.hp == 0:
             self.die(caster)
+        else:
+            bot_spells.hurt(self, caster, 'melee' if rng is not None else 'spell')
 
     def die(self, killer=0):
         self.dead_since = self.master.server.loop.time()
@@ -1092,6 +1113,7 @@ class Bot(gr.Member):
         self.regen(TICK)
         if self.fight():
             self.sit(False)
+            bot_spells.proc(self, self.game(), 'tick')       # aura 37 passive talents
         elif not self.rest():
             self.follow()
 

@@ -26,8 +26,9 @@ off the client's own spell texts (String_Spell_en, the spell's col 7) [C data]:
 Item sets [C data: data/catalog/item_sets.json from item_set, game_data.build_item_sets; items col
 105 = the set]: a hero or bot wearing enough pieces of a set has its bonus spells as passives:
 their attribute auras (4) change stats here, their spell modifiers (8/9: "+45 Fireball damage",
-"-20 s Prayer of Pure Faith cooldown") join the talents' (spellcast.modifiers, bots). Bonus procs
-(aura 15, 41 of the 129: "Fireball triggers Flame and Frost") are not applied yet.
+"-20 s Prayer of Pure Faith cooldown") join the talents' (spellcast.modifiers, bots); their procs
+(aura 15, 41 of the 129: "Fireball triggers Flame and Frost") cast their spell (procs.py), whose
+stat auras land here, once per stack.
 Policy [I]: buffs end with their aura (0x02b8), not on death (most of these say "will not
 disappear upon dying"); the same spell recast refreshes its timer. They are kept over logouts and
 server restarts (table character_buffs, wall-clock end time: the timer runs while offline) and
@@ -133,6 +134,12 @@ def add(session, spell, effects, duration_ms):
         loop.call_later(duration_ms / 1000, expire, session, spell.id, expiry)
     restat(session)
     return True
+
+
+def remove(session, spell_id):
+    """Dispelled or used up before its time (procs.py: Flame and Frost on a spell crit)."""
+    if buffs(session).pop(spell_id, None) is not None and not getattr(session, 'closed', False):
+        restat(session)
 
 
 def expire(session, spell_id, expiry):

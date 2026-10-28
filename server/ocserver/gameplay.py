@@ -623,6 +623,8 @@ class Gameplay:
             if party is not None:
                 party.share_kill(target, corpse)    # group members' copies die too (groups.py)
             self.award_kill(mob)
+            if not attacker:
+                self.caster.proc('kill')            # Wrath of Frost (procs.py)
             self.quests.on_kill(mob)
             dungeon_mode.on_kill(self.s, mob)       # last boss: dungeon finished
         else:

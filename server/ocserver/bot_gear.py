@@ -256,9 +256,9 @@ def regear(bot):
     """Rebuild the bot after a gear change: stats, set bonuses, look; keeps its HP/mana share and
     running buffs."""
     hp, mana = bot.hp / max(1, bot.max_hp), bot.mana / max(1, bot.max_mana)
-    buffs, alive = bot.buffs, bot.alive
+    buffs, stacks, alive = bot.buffs, bot.stacks, bot.alive
     bot.setup(bot.level)
-    bot.buffs = buffs
+    bot.buffs, bot.stacks = buffs, stacks
     bot.restat()
     bot.hp = max(1, round(hp * bot.max_hp)) if alive else 0
     bot.mana = mana * bot.max_mana
