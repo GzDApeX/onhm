@@ -1,6 +1,8 @@
 """Extract gameplay tables read-only; explicit server policies are not packet facts."""
 import argparse
 import json
+import math
+import re
 from pathlib import Path
 
 from .assets import parse_ftable, read_gbmp_zip_entry
@@ -66,9 +68,11 @@ def build_game_data(assets):
                 class_skillsets={str(r['id']): [r['3'], r['4'], r['5']] for r in table('character_class')})
 
 
-def build_npc_data(assets):
+def build_npc_data(assets, scripts=None, spots=None):
     """Server-side NPC data (npcs.json, beside gameplay.json): the client never reads these
-    quest/merchant tables itself (their DatabaseMgr::GetTable getters have no callers)."""
+    quest/merchant tables itself (their DatabaseMgr::GetTable getters have no callers).
+    `scripts` (the APK's scripts table: id -> graphml name) and `spots` (travel.json spots) name
+    and resolve the gossip scripts; without them the scripts keep their ids only."""
     root = Path(assets)
     def table(name):
         return parse_ftable(read_gbmp_zip_entry(root / 'tables.bin', 'tables/' + name + '.tbl'))[1]
@@ -80,7 +84,67 @@ def build_npc_data(assets):
         programs.setdefault(str(r['1']), []).append(r['2'])
     # [C] HandleGossip -> DlgNPCChat::SetChat(uint) looks texts up in String_Menu.
     menus = sorted(r['id'] for r in table('String_Menu_en'))
-    return dict(quest_npcs=sorted(quest_npcs), gossip_menus=menus, sell_programs=programs)
+    # [I data] chat_menu: creature_proto col 56 is a chat_menu id, not a String_Menu one (Malin
+    # Daragon 3158: 527 -> String_Menu 8266 "I will teleport you to the Hanging Gardens"). Col 1
+    # the String_Menu text, cols 2..7 the script of the text's "script=1".."script=6" links (the
+    # APK's scripts table names them: 1087 caligula_skygarden_to_sandcliff), cols 8..13 the
+    # chat_menu of its "link_menu=1".."6" links (guild Q&A 89 -> 90/91/92 = String 88/89/90).
+    chats = {}
+    for r in table('chat_menu'):
+        if r['1']:
+            chats[str(r['id'])] = [r['1'], [r[str(c)] for c in range(2, 8)], [r[str(c)] for c in range(8, 14)]]
+    texts = {r['id']: r['1'] for r in table('String_Menu_en')}
+    asked = {}                  # script id -> the has_quest ids of the chats using it
+    for chat in chats.values():
+        for sid in chat[1]:
+            if sid:
+                asked.setdefault(sid, set()).update(int(q) for q in re.findall(r'has_quest=(\d+)', texts.get(chat[0], '')))
+    named = {sid: (scripts or {}).get(sid, '') for sid in sorted(asked)}
+    return dict(quest_npcs=sorted(quest_npcs), gossip_menus=menus, sell_programs=programs, chat_menus=chats,
+                gossip_scripts={str(k): gossip_script(v, spots or {}, asked[k]) for k, v in named.items()})
+
+
+def gossip_script(name, spots, asked=()):
+    """[I data] What a gossip script does, read from its graphml name (the graphs are not shipped):
+    {'name', 'teleport': spot} for names that are a teleport_spot name ("hf_silent_town" ->
+    1 "HF-Silent town"; close spellings too: "tc_cryatal_camp" -> 30, "hf_orc_newbie" -> 25
+    OrcNewbie), else {'name', 'quest': id, 'kind'} for quest scripts. The quest is the has_quest
+    ids ('quests') are the has_quest of the menus whose links run the script and the number in its
+    name (Quest_221_Itemgiver_01, 97_Nancys_Quest_startfight; a leading "02_" is a chapter, not a
+    quest). Kinds: 'give' (Itemgiver, Item_give, open_chest, chat_give_item), 'hostile'
+    (startfight, FactionChange), 'summon' (quest_942_summon_devil, Disappear_Spawn,
+    obj_create_npc), 'talk' (chat, escort, update scripts), with 'index' the script's ordinal
+    (02_quest_other_99_02_start -> 2)."""
+    import difflib
+    out = dict(name=name)
+    key = re.sub(r'[^a-z0-9]', '', name.lower())
+    by_key = {re.sub(r'[^a-z0-9]', '', s['name'].lower()): int(k) for k, s in spots.items()}
+    bare = re.sub(r'^(hf|tc|ds|ms|gd|br)', '', key)
+    if key in by_key or bare in by_key:
+        out['teleport'] = by_key.get(key) or by_key[bare]
+        return out
+    region = key[:2] if re.match(r'^(hf|tc|ds|ms|gd|br)_', name.lower()) else ''
+    close = difflib.get_close_matches(key, [k for k in by_key if k.startswith(region)], n=1, cutoff=0.75 if region else 0.85)
+    if close and not re.search(r'quest|\d{3}', name, re.I):
+        out['teleport'] = by_key[close[0]]
+        return out
+    number = re.search(r'(?:quest[_ ]?(?:other_|escort_)?|^)(\d{2,4})(?=_|$)', re.sub(r'^\d\d_(?=quest)', '', name, flags=re.I), re.I)
+    quests = set(asked) | ({int(number.group(1))} if number else set())
+    if quests:
+        out['quests'] = sorted(quests)
+    low = name.lower()
+    if re.search(r'item_?give|give_?item|open_chest|item_taken|little_j', low):
+        out['kind'] = 'give'
+    elif re.search(r'startfight|faction', low):
+        out['kind'] = 'hostile'
+    elif quests and re.search(r'summon|_spawn|create_npc', low):
+        out['kind'] = 'summon'
+    elif quests:
+        out['kind'] = 'talk'
+    index = re.search(r'_0?(\d)(?:_start)?$', low)
+    if index:
+        out['index'] = int(index.group(1))
+    return out
 
 
 def _pairs(row, ids, counts):
@@ -102,27 +166,89 @@ def quest_from_row(r):
       col 24..29 String_Quest ids: title, details (offer), objectives, log text, completion,
                  incomplete; col 31..34 per-objective names ("Prairie Wolves")
       col 35..38 / 39..42 items to collect + counts (quest 7: 6 Bone Necklaces)
-      col 43..46 / 63..66 creatures to kill + counts (quest 6: 5 x Prairie Wolf 756)
-      col 47..62 other objective ids/counts (unsupported here)
+      col 43+4i..46+4i objective i's creatures (any of the four counts; quest 54: 868, 865,
+                 2044 Jidufha in cols 43/47/51; quest 219 has two Blood Swamp templates per
+                 objective), col 63+i its count (quest 6: 5 x Prairie Wolf 756)
+      col 59+i a static object (staticobject_proto, type 6) for objective i: with an item in
+                 col 35+i the object yields it (its APK object loot has it: Stones 1124 from
+                 object 3 for quest 8), without one using it is the objective, col 63+i times
+                 (quest 578: put out fires 194..197)
+      col 67+i the spell objective i is done with: at its object (quest 760 6027 from the
+                 Carpent Toolkit), else cast col 63+i times (quest 20: Swift Strike I 10258 on
+                 a dummy; quest 378: the Lizard Lasso's 2121)
+      col 17 / 18 an item (and count) the quest hands over on accept (quest 760: Carpent Toolkit
+                 6707, whose use spell is 6027; quest 831: 5 x Doda's mead 7577, which col 39
+                 then asks back without naming it in col 35)
+      col 19..22 quests_zones of the objectives (the map markers: within a few metres of the
+                 objective's creatures on most quests), col 23 the turn-in NPC's quests_zones
       col 75..78 / 81..84 reward items + counts, col 87..90 / 91..94 choice items + counts
       col 108 XP, col 109 money; col 7 race mask, col 8 class mask (bit 1 << id: Warrior
       Trainer 650 = 2, Mage Trainer 651 = 4, Ranger 652 = 8, Monk 653 = 16), col 14 flags (2 on
-      the "(Daily)" quests, 4 on the "(Repeatable)" ones)."""
-    kills = _pairs(r, range(43, 47), range(63, 67))
+      the "(Daily)" quests, 4 on the "(Repeatable)" ones).
+    One objective index holding both a kill (or cast) and an item (quest 848 "Defeat Galigula" +
+    his pouch, quest 886) keeps the kill and moves the item to the next free index, whose
+    objective text names it. A count with nothing to count (quests 400001/400002: arena
+    matches) stays `other` (not offered)."""
+    def num(col):
+        return int(r[str(col)] or 0)
+    kills, collect, triggers, casts = ([None] * 4 for _ in range(4))
+    kill_also, collect_from, object_spells = {}, {}, {}
+    source = [num(17), max(1, num(18))] if num(17) else None
+    other = False
+    for i in range(4):
+        creatures = [e for e in (num(43 + 4 * i + j) for j in range(4)) if e]
+        item, obj, cast, count = num(35 + i), num(59 + i), num(67 + i), num(63 + i)
+        if not item and num(39 + i) and source:
+            item = source[0]
+        if item:
+            collect[i] = [item, max(1, num(39 + i))]
+            if obj:
+                collect_from[str(i)] = obj
+        if creatures:
+            kills[i] = [creatures[0], max(1, count)]
+            if creatures[1:]:
+                kill_also[str(i)] = creatures[1:]
+        elif obj and not item:
+            triggers[i] = [obj, max(1, count)]
+        elif cast and (count or not item):
+            casts[i] = [cast, max(1, count)]
+        elif count and not item:
+            other = True
+        if cast and obj:
+            object_spells[str(i)] = cast
+    for i in range(4):
+        if collect[i] and (kills[i] or casts[i]):
+            free = next((j for j in range(4) if not (kills[j] or collect[j] or triggers[j] or casts[j])), None)
+            if free is None:
+                other = True
+                continue
+            collect[free], collect[i] = collect[i], None
+            if str(i) in collect_from:
+                collect_from[str(free)] = collect_from.pop(str(i))
+
+    def trim(goals):
+        while goals and goals[-1] is None:
+            goals.pop()
+        return goals
     return dict(
         id=r['id'], min_level=int(r['4'] or 0), level=int(r['5'] or 0),
         next=int(r['16'] or 0), prev=int(r['122'] or 0),
         title=r['24'], details=r['25'], objectives=r['26'], log=r['27'],
         complete=r['28'], incomplete=r['29'], objective_text=[r[str(c)] for c in range(31, 35)],
-        kills=kills, collect=_pairs(r, range(35, 39), range(39, 43)),
+        kills=trim(kills), collect=trim(collect), triggers=trim(triggers), casts=trim(casts),
+        kill_also=kill_also, collect_from=collect_from, object_spells=object_spells, source=source,
         rewards=_pairs(r, range(75, 79), range(81, 85)),
         choices=_pairs(r, range(87, 91), range(91, 95)),
         xp=min(int(r['108'] or 0), 10_000_000), money=min(int(r['109'] or 0), 10_000_000),
-        other=any(int(r[str(c)] or 0) for c in range(47, 63)),
-        races=int(r['7'] or 0), classes=int(r['8'] or 0), flags=int(r['14'] or 0))
+        other=other,
+        races=int(r['7'] or 0), classes=int(r['8'] or 0), flags=int(r['14'] or 0),
+        zones=[num(c) for c in range(19, 23)], turn_in_zone=num(23))
 
 
-def build_quest_data(assets):
+DROPPED = re.compile(r'delet|cancel|test only|for coders', re.I)
+
+
+def build_quest_data(assets, server_tables=None, gossip=None):
     """Server-side quest data (quests.json, beside gameplay.json): quests.tbl rows plus the
     creature_quest_starter / creature_quest_finisher links ([I data] col 0 creature, col 1 quest:
     Alex 732 starts quest 5, Sheriff Edgar 745 finishes it and starts 6 and 7)."""
@@ -191,9 +317,180 @@ def build_quest_data(assets):
         for r in table(name):
             if str(r['1']) in quests:
                 group.setdefault(str(r['0']), []).append(r['1'])
+    # Static objects that start/finish quests (type-7 boards, letters, corpses: "Letter in cave"
+    # 102 starts quest 117): staticobject_quest_starter/_finisher, col 0 proto, col 1 quest [I data,
+    # as for creatures]. Keyed by the negative proto id so they never meet a creature entry.
+    givers = set()
+    for name in ('staticobject_quest_starter', 'staticobject_quest_finisher'):
+        group = links[name.rsplit('_', 1)[1] + 's']
+        for r in table(name):
+            if str(r['1']) in quests:
+                group.setdefault(str(-r['0']), []).append(r['1'])
+                givers.add(r['0'])
+    # [I data] Quests the game never hands out: no giver, starting item or turn-in row, or a title
+    # that is missing from String_Quest_en or says it was dropped ("Heal the Wounded (deleted)",
+    # "(cancel)", "Test Fonts(For Coders Test Only)"). Not offered (quests.availability).
+    titles = {r['id']: r['1'] for r in table('String_Quest_en')}
+    starters, finishers = links['starters'], links['finishers']
+    started = {q for qs in starters.values() for q in qs} | {int(q) for q in item_starts}
+    finished = {q for qs in finishers.values() for q in qs}
+    for q in quests.values():
+        title = titles.get(q['title'])
+        q['unused'] = (not title or bool(DROPPED.search(title))
+                       or (q['id'] not in started and q['id'] not in finished))
+    # [I] Follow-ups without a giver row ("Riot of Wolf" 288 after 285, "Fire of Stars" 578 after
+    # 572) are offered by the turn-in NPC of the quest before them, or by their own turn-in NPC
+    # when there is none ("Rub the Symbol" 127): that is where the hero stands when they open.
+    for q in sorted(quests.values(), key=lambda q: q['id']):
+        if q['unused'] or q['id'] in started:
+            continue
+        prev = quests.get(str(q['prev']))
+        hosts = [npc for npc, qs in finishers.items() if prev and prev['id'] in qs] or \
+                [npc for npc, qs in finishers.items() if q['id'] in qs]
+        for npc in hosts:
+            starters.setdefault(npc, []).append(q['id'])
+        q['follow_up'] = bool(hosts)
+    # Quest objects (quest_objects.py): the static objects quest objectives name, with their
+    # staticobject_spawns rows (col1 proto, col2 map, col3..5 x/y/z, col7 facing). Proto columns as
+    # in build_gather (col1 type, col3 display, col4 name, col12 tap spell, col16 respawn s, col17
+    # range cm).
+    wanted = givers | {obj for q in quests.values()
+                       for obj in [t[0] for t in q['triggers'] if t] + list(q['collect_from'].values())}
+    protos = {r['id']: r for r in table('staticobject_proto')}
+    names = {r['id']: r['1'] for r in table('String_StaticObject_en')}
+    objects = {str(p): dict(name=names.get(protos[p]['4'], ''), type=protos[p]['1'], display=protos[p]['3'],
+                            spell=protos[p]['12'], respawn=protos[p]['16'] or 30, range_cm=protos[p]['17'],
+                            spawns=[])
+               for p in sorted(wanted) if p in protos}
+    for r in table('staticobject_spawns'):
+        if str(r['1']) in objects:
+            objects[str(r['1'])]['spawns'].append(
+                [r['id'], r['2'], round(r['3'], 3), round(r['4'], 3), round(r['5'], 3), round(r['7'], 4)])
+    # staticobject_quest_item_binding: id = object proto, col 1 quest, col 2 item [I data]: the same
+    # pairs as col 59+i where both exist, plus a few objects col 59 leaves out (479 -> 3784).
+    for r in table('staticobject_quest_item_binding'):
+        q = quests.get(str(r['1']))
+        if q is None or r['id'] not in protos:
+            continue
+        for i, item in enumerate(q['collect']):
+            if item and item[0] == r['2'] and str(i) not in q['collect_from']:
+                q['collect_from'][str(i)] = r['id']
+                objects.setdefault(str(r['id']), dict(
+                    name=names.get(protos[r['id']]['4'], ''), type=protos[r['id']]['1'],
+                    display=protos[r['id']]['3'], spell=protos[r['id']]['12'],
+                    respawn=protos[r['id']]['16'] or 30, range_cm=protos[r['id']]['17'], spawns=[]))
+    for r in table('staticobject_spawns'):
+        kind = objects.get(str(r['1']))
+        if kind is not None and not any(sp[0] == r['id'] for sp in kind['spawns']):
+            kind['spawns'].append([r['id'], r['2'], round(r['3'], 3), round(r['4'], 3), round(r['5'], 3), round(r['7'], 4)])
+    zones = {r['id']: r for r in table('quests_zones')}
+    # friendly templates (npcs.is_npc: interaction flags, a menu, quest links, reaction 1)
+    quest_npcs = {int(n) for group in links.values() for n in group if int(n) > 0}
+    friendly = {r['id'] for r in table('creature_proto')
+                if int(r['11'] or 0) or int(r['56'] or 0) or r['id'] in quest_npcs or int(r['6'] or 0) == 1}
+    turns = {q for g in (gossip or {}).values() if g.get('kind') in ('hostile', 'summon') for q in g.get('quests', ())}
+    spawns = quest_spawns(quests, links, objects, zones, table('creature_spawns'), server_tables or {},
+                          friendly, turns)
     return dict(quests=quests, starters=links['starters'], finishers=links['finishers'],
                 learn=learn, professions=professions, item_starts=item_starts,
-                handbooks=handbooks, recipes=recipes)
+                handbooks=handbooks, recipes=recipes, objects=objects, spawns=spawns)
+
+
+SANDBOX = 9                 # [I data] map_info 9 "SandBox": the developers' test map, no way in
+QUEST_SPAWN_BASE = 900000   # quest spawn ids, clear of creature_spawns ids
+
+
+def quest_spawns(quests, links, objects, zones, creature_spawns, tables, friendly=frozenset(), turns=frozenset()):
+    """[I] Spawns the shipped tables leave out, put at the quest's quests_zones point (col 1 map,
+    col 2..4 x/y/z, col 6..8 the area's size) (quests.tbl col 19+i for objective i, else col 19;
+    col 23 for a turn-in NPC; the original scripts placed these):
+      * quest NPCs with no creature_spawns row (Rose Priest 2587, the Hydra's Calling crew
+        1171..1176): at the turn-in point of a quest they finish (a giver that finishes
+        nothing stays unplaced);
+      * kill objectives whose creatures spawn nowhere or only on SandBox (Swordskin 1386,
+        the Thunder trials 4430..): at the objective's point, shown while the objective is open
+        (`quest`, `objective`);
+      * the creature whose APK loot is the only source of a collect objective's item when it
+        spawns nowhere or only on SandBox (Qiu Yuelan 4502 -> Phoenix Feathers): likewise;
+      * quest objects with no staticobject_spawns row (the four Fires of Stars 194..197):
+        spread over the objective's area, added to `objects`;
+      * kill objectives whose creatures are friendly NPCs ("Show Time!" 405: Alr' Lavor 1558) and
+        that no gossip script turns hostile, and collect objectives only friendly templates drop
+        (the Energy Cores of "Shining" 1218): a hostile copy (`hostile`) beside the NPC's first
+        spawn while the objective is open.
+    Returns creature spawn rows shaped like gameplay.json spawns."""
+    placed, first = {}, {}
+    for r in creature_spawns:
+        placed.setdefault(r['1'], set()).add(r['2'])
+        if r['2'] != SANDBOX:
+            first.setdefault(r['1'], r)
+    elsewhere = lambda entry: bool(placed.get(entry, set()) - {SANDBOX})
+    out = []
+
+    def point(zid):
+        z = zones.get(zid)
+        return (z['1'], z['2'], z['3'], z['4'], z['6'], z['8']) if z else None
+
+    def add(entry, zid, quest=0, objective=-1, offset=(0.0, 0.0)):
+        p = point(zid)
+        if p is None:
+            return False
+        out.append(dict(id=QUEST_SPAWN_BASE + len(out), entry=entry, map=p[0], x=round(p[1] + offset[0], 3),
+                        y=round(p[2], 3), z=round(p[3] + offset[1], 3), facing=0.0, move=0, wander=0.0,
+                        route=0, leader=0, quest=quest, objective=objective))
+        return True
+
+    def objective_zone(q, i):
+        return q['zones'][i] if i < len(q['zones']) and q['zones'][i] in zones else q['zones'][0]
+    by_id = {q['id']: q for q in quests.values()}
+    npcs_done = set()
+    for npc, qs in sorted(links['finishers'].items(), key=lambda kv: int(kv[0])):
+        entry = int(npc)
+        if entry < 0 or elsewhere(entry) or entry in npcs_done:
+            continue
+        for qid in qs:
+            if add(entry, by_id[qid]['turn_in_zone']):
+                npcs_done.add(entry)
+                break
+    drops = {}
+    for entry, fids in (tables.get('loot') or {}).get('creature', {}).items():
+        for fid in fids:
+            for item, *_ in (tables.get('loot_features') or {}).get(str(fid), {}).get('items', ()):
+                drops.setdefault(item, set()).add(int(entry))
+    for q in sorted(quests.values(), key=lambda q: q['id']):
+        if q['unused']:
+            continue
+        for i, kill in enumerate(q['kills']):
+            if not kill:
+                continue
+            ents = [kill[0], *q['kill_also'].get(str(i), ())]
+            if not any(elsewhere(e) for e in ents):
+                add(kill[0], objective_zone(q, i), q['id'], i)
+            elif all(e in friendly for e in ents) and q['id'] not in turns and kill[0] in first:
+                r = first[kill[0]]
+                out.append(dict(id=QUEST_SPAWN_BASE + len(out), entry=kill[0], map=r['2'], x=round(r['3'] + 2.0, 3),
+                                y=round(r['4'], 3), z=round(r['5'], 3), facing=0.0, move=0, wander=0.0, route=0,
+                                leader=0, quest=q['id'], objective=i, hostile=True))
+        for i, item in enumerate(q['collect']):
+            if not item or str(i) in q['collect_from']:
+                continue
+            droppers = drops.get(item[0], set())
+            if droppers and not any(elsewhere(e) for e in droppers):
+                add(min(droppers), objective_zone(q, i), q['id'], i)
+            elif droppers and all(e in friendly for e in droppers) and min(droppers & set(first), default=0):
+                r = first[min(droppers & set(first))]     # Energy Cores 3408.. (NPC templates) for 1218
+                out.append(dict(id=QUEST_SPAWN_BASE + len(out), entry=r['1'], map=r['2'], x=round(r['3'] + 2.0, 3),
+                                y=round(r['4'], 3), z=round(r['5'], 3), facing=0.0, move=0, wander=0.0, route=0,
+                                leader=0, quest=q['id'], objective=i, hostile=True))
+        for i, trig in enumerate(q['triggers']):
+            kind = objects.get(str(trig[0])) if trig else None
+            p = point(objective_zone(q, i))
+            if kind is not None and not kind['spawns'] and p:
+                spread = max(2.0, min(p[4], p[5]) / 3)
+                angle = 2 * math.pi * i / max(1, len(q['triggers']))
+                kind['spawns'].append([QUEST_SPAWN_BASE + 50000 + trig[0], p[0], round(p[1] + spread * math.cos(angle), 3),
+                                       round(p[2], 3), round(p[3] + spread * math.sin(angle), 3), 0.0])
+    return out
 
 
 LOOT_OWNERS = {1: 'creature', 2: 'item', 3: 'object'}   # [I data] loot col 2

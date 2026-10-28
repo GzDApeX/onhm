@@ -32,6 +32,10 @@ ACCEPT_STATUSES = (STATUS_AVAILABLE_SPECIAL, STATUS_AVAILABLE)
 COMPLETE_STATUSES = (STATUS_COMPLETE_SPECIAL, STATUS_COMPLETE)
 
 GOAL_KILL, GOAL_COLLECT = 'kill', 'collect'
+# [I] objectives counted like kills but not by killing: using a quest static object (sent in the
+# trigger fields, updated with 0x044E) and casting a spell (sent in the kill fields, 0x044C).
+GOAL_TRIGGER, GOAL_CAST = 'trigger', 'cast'
+OBJECT_STATIC = 0x12     # [C] Hero::HasQuestObjective @0x100116e4c: static object entries (+0x8058)
 OBJECTIVES = 4           # [C] QuestLog::Init @0x1000f4218 reads exactly 4 objective blocks
 LOG_SLOTS = 20           # [C] Hero::AddQuestLog @0x100116884 rejects slot > 0x13
 DIALOG_ITEMS = 12        # [C] BaseQuest::SetItems @0x100295548 walks 12 item pointers
@@ -186,8 +190,10 @@ def build_quest_log(title: int, objectives: int, log: int, can_finish: bool, goa
       QuestLog::LoadQuestItems: 4 item lists (u32 count + records, at most 15 each) [C]
       4 x u8 zone flag (+0x2c9..+0x2cc) and u8 +0x2c8 [C], each followed by a "uuffffffff"
         record when non-zero; 0 here.
-    goals: list of up to 4 (kind, entry, current, required, name id) or None per index; kind
-    GOAL_KILL fills the kill fields (creature entry in the first +0x258 u32 [I]), GOAL_COLLECT the
+    goals: list of up to 4 (kind, entry, current, required, name id, *more creatures) or None per
+    index; GOAL_KILL fills the kill fields (the creature entries in the four +0x258 u32 [I]: the
+    quest's own four per objective), GOAL_CAST the kill counts, GOAL_TRIGGER the trigger fields
+    (+0x30 / +0x2b8, which QuestLog::OnQuestUpdateTrigger @0x1000f50bc updates), GOAL_COLLECT the
     item fields."""
     goals = list(goals)
     if len(goals) > OBJECTIVES:
@@ -196,11 +202,13 @@ def build_quest_log(title: int, objectives: int, log: int, can_finish: bool, goa
     w = PacketWriter().u32(0).u32(0).u8(0).u32(0).u32(0).u8(1 if can_finish else 0)
     w.u32(title).u32(objectives).u32(log)
     for goal in goals:
-        kind, entry, current, required, name = goal or (GOAL_KILL, 0, 0, 0, 0)
-        kill = kind == GOAL_KILL
-        w.u32(current if kill else 0).u32(0).u32(0 if kill else current)   # kills, triggers, items
-        w.u32(0 if kill else entry).u32(0 if kill else required).u32(0)    # item entry/count, triggers
-        w.u32(entry if kill else 0).u32(0).u32(0).u32(0)
+        kind, entry, current, required, name, *more = goal or (GOAL_KILL, 0, 0, 0, 0)
+        kill, item, trigger = kind in (GOAL_KILL, GOAL_CAST), kind == GOAL_COLLECT, kind == GOAL_TRIGGER
+        creatures = ([entry] + list(more) + [0, 0, 0])[:4] if kind == GOAL_KILL else [0, 0, 0, 0]
+        w.u32(current if kill else 0).u32(current if trigger else 0).u32(current if item else 0)
+        w.u32(entry if item else 0).u32(required if item else 0).u32(required if trigger else 0)
+        for creature in creatures:
+            w.u32(creature)
         w.u32(0).u32(required if kill else 0).u32(name)                   # +0x2a8, +0x298, name
     w.u32(0)
     _items(w, list(rewards), LOG_ITEMS)
@@ -231,6 +239,14 @@ def build_quest_update_kill(entry: int, index: int, count: int) -> bytes:
     """0x044C -> HandleRequestCreatureQuestUpdate @0x10002569c -> QuestLog::OnQuestUpdateKill
     @0x1000f5028: u32 entry [C], u32 objective index [C], u32 kill count [C] -> +0x10[index];
     the client shows the progress message (SetRenderQuestState)."""
+    if not 0 <= index < OBJECTIVES:
+        raise ValueError('objective index out of range')
+    return struct.pack('<III', entry, index, count)
+
+
+def build_quest_update_trigger(entry: int, index: int, count: int) -> bytes:
+    """0x044E -> QuestLog::OnQuestUpdateTrigger @0x1000f50bc: u32 entry [C], u32 objective index
+    [C], u32 count [C] -> +0x30[index]; at the required count the objective is done (+0x2cd)."""
     if not 0 <= index < OBJECTIVES:
         raise ValueError('objective index out of range')
     return struct.pack('<III', entry, index, count)

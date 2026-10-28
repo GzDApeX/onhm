@@ -644,7 +644,11 @@ class WorldSession:
         # [C] SendUseItem @0x10004b568 (0x31B): handbooks (crafting.py), potions/food/scrolls (consumables.py).
         from .crafting import parse_use_item
         if self.gameplay and self.world_ready:
-            slot, guid, *_ = parse_use_item(payload)
+            slot, guid, _mask, target, _pos = parse_use_item(payload)
+            row = next((r for r in self.db.list_items(self.selected_guid)
+                        if r["slot"] == slot and r["guid"] == guid), None)
+            if row is not None and self.gameplay.quests.objects.use_item(row, target):
+                return                                  # quest items (quest_objects.py)
             self.gameplay.crafting.use_item(slot, guid)
 
     def inventory_header(self):

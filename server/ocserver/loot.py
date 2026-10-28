@@ -273,6 +273,8 @@ def handlers(session) -> dict:
     def route(guid):
         """Static-object guids (high word 0x12) are gather nodes (gathering.py)."""
         target = corpses()
+        if target is not None and session.gameplay.quests.objects.owns(guid):
+            return session.gameplay.quests.objects
         if target is not None and guid >> 32 == 0x12:
             return session.gameplay.gathering
         return target

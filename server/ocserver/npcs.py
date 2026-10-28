@@ -8,9 +8,13 @@ NPCs are sent with team 0, the hero's team, so the client cannot attack them. Te
 creature_proto col 6 reaction is 1 (friendly: guards, monks, horses, sailors without flags) are
 ambient NPCs: spawned the same way, but interactive NPCs (flags, gossip or quests) take the
 gameplay_max_npcs slots first [I policy]; town centres hold up to 94 NPC spawns within 120 units.
-[I policy] Gossip links: link_menu=N leads to String_Menu id (current + N), which matches every
-multi-option menu in String_Menu_en (guild Q&A 87 -> 88/89/90, travel 41 -> 42/43); "back" and
-the NPC's first hello show its col 56 text. Gossip scripts (teleports) are not implemented.
+Gossip [I data]: creature_proto col 56 is a chat_menu id (game_data.build_npc_data): its String_Menu
+text, the chat menus its link_menu=1..6 links open and the scripts its script=1..6 links run
+(gossip_scripts.py: teleports, quest items, NPCs turning hostile). The client sends the
+String_Menu id back with menu links but only the script number with script links
+(DlgNPCChat::HyperlinkCallback @0x100281720), so the chat menu last shown is kept per NPC.
+"back" and the first hello show the root menu. Without chat_menus in npcs.json (old data) a
+link_menu=N leads to String_Menu id (current + N), as before.
 Quest phasing: NPCs listed in the APK's creature_visibleifquest appear only in the hero's phase
 (gameplay.shown, server_tables.py), re-checked on every 3 s refresh.
 [C data] Vendor stock: creature_proto col 55 lists the vendor's sell-program ids
@@ -22,6 +26,7 @@ is local policy.
 import json
 import logging
 import math
+import time
 from pathlib import Path
 
 from .protocol import character as ch
@@ -62,9 +67,13 @@ class Npcs:
         self.quest_npcs = frozenset(extra.get('quest_npcs', ()))
         self.menus = frozenset(extra.get('gossip_menus', ()))
         self.programs = extra.get('sell_programs', {})
+        self.chats = {int(k): v for k, v in extra.get('chat_menus', {}).items()}
+        self.scripts = {int(k): v for k, v in extra.get('gossip_scripts', {}).items()}
+        self.hidden = {}            # guid -> monotonic time an NPC turned hostile comes back
         self.templates = {r['id']: r for r in data['creatures']
                           if is_npc(r, self.quest_npcs)}
-        self.spawns = [r for r in data['spawns'] if r['entry'] in self.templates]
+        # quest spawns marked hostile (quests.json) are wildlife copies of an NPC: gameplay.py's
+        self.spawns = [r for r in data['spawns'] if r['entry'] in self.templates and not r.get('hostile')]
         self.interactive = frozenset(e for e, r in self.templates.items()
                                      if is_interactive(r, self.quest_npcs))
         self.visible = {}
@@ -80,8 +89,12 @@ class Npcs:
         radius = self.s.cfg.gameplay_spawn_radius
         game = getattr(self.s, 'gameplay', None)
         shown = game.shown if game is not None else (lambda entry: True)
+        now = time.monotonic()
+        for guid, until in list(self.hidden.items()):
+            if until <= now:
+                del self.hidden[guid]
         for guid, npc in list(self.visible.items()):
-            if math.dist(pos, npc['pos']) > radius * 2 or not shown(npc['entry']):
+            if math.dist(pos, npc['pos']) > radius * 2 or not shown(npc['entry']) or guid in self.hidden:
                 self.s.send(0x009c, build_object_remove(guid))
                 del self.visible[guid]
         nearest = []
@@ -91,7 +104,7 @@ class Npcs:
             guid = (0x40a << 32) | row['id']
             point = (row['x'], row['y'], row['z'])
             distance = math.dist(pos, point)
-            if distance <= radius and guid not in self.visible:
+            if distance <= radius and guid not in self.visible and guid not in self.hidden:
                 ambient = row['entry'] not in self.interactive
                 nearest.append((ambient, distance, row['id'], guid, row['entry'], point))
         for ambient, _, _, guid, entry, point in sorted(nearest):
@@ -125,8 +138,22 @@ class Npcs:
             return None
         return npc
 
+    def hide(self, guid, seconds):
+        """Take an NPC out of this hero's view for a while (gossip_scripts: turned hostile)."""
+        self.hidden[guid] = time.monotonic() + seconds
+        if self.visible.pop(guid, None) is not None:
+            self.s.send(0x009c, build_object_remove(guid))
+
     # -- gossip -------------------------------------------------------------
+    def text(self, chat):
+        """The String_Menu id chat menu `chat` shows (0: none the client has)."""
+        string = self.chats[chat][0] if chat in self.chats else 0
+        return string if string in self.menus else 0
+
     def root_menu(self, npc):
+        if self.chats:
+            npc['chat'] = npc['menu'] if npc['menu'] in self.chats else None
+            return self.text(npc['menu'])
         return npc['menu'] if npc['menu'] in self.menus else 0
 
     def hello(self, guid):
@@ -138,10 +165,21 @@ class Npcs:
         npc = self.near(guid)
         if npc is None:
             return
-        if kind == proto.GOSSIP_KIND_SCRIPT and self.s.travel.gossip_script(npc, link):
-            self.s.send(0x0517, proto.build_gossip(guid, 0))
+        chat = self.chats.get(npc.get('chat'))
+        if kind == proto.GOSSIP_KIND_SCRIPT:
+            from . import gossip_scripts
+            script = chat[1][link - 1] if chat and 1 <= link <= len(chat[1]) else 0
+            if script and gossip_scripts.run(self.s, npc, guid, script, self.scripts.get(script, {})):
+                self.s.send(0x0517, proto.build_gossip(guid, 0))
+                return
+            if self.s.travel.gossip_script(npc, link):
+                self.s.send(0x0517, proto.build_gossip(guid, 0))
+                return
+        if chat and kind == proto.GOSSIP_KIND_MENU and 1 <= link <= len(chat[2]) and self.text(chat[2][link - 1]):
+            npc['chat'] = chat[2][link - 1]
+            self.s.send(0x0517, proto.build_gossip(guid, self.text(npc['chat'])))
             return
-        target = menu + link if kind == proto.GOSSIP_KIND_MENU and link > 0 and menu else 0
+        target = menu + link if kind == proto.GOSSIP_KIND_MENU and link > 0 and menu and not self.chats else 0
         if target not in self.menus:
             log.info('%s gossip %#x link=%d kind=%d menu=%d not modelled; closing',
                      self.s.peer, guid, link, kind, menu)

@@ -194,6 +194,7 @@ class SpellCaster:
         hits = [t for t in targets if t != hero] or ([target] if target else [])
         self.s.send(0x024b, wire.build_spell_go(hero, spell.id, spell.visual, target, point,
                                                 spell.speed, hits=hits))
+        g.quests.on_cast(spell.id, target)          # cast objectives (quests.py)
         cooldown = max(0, round(sp.modified(spell.cooldown, spell, mods, sp.OP_COOLDOWN)))
         if cooldown:
             self.cooldowns[spell.id] = time.monotonic() + cooldown / 1000

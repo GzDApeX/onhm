@@ -7,11 +7,17 @@ slot and kill counts, and turned-in quests (rewarded = 1). Collect counts are no
 the matching items in the bag.
 
 [I policy]
-  * Offered: quests whose objectives are creature kills and/or items to collect, or none ("talk
-    to X"); quests using other objective columns (47..62) are left out.
+  * Offered: quests whose objectives are creature kills (any of the objective's creatures),
+    items to collect, quest objects to use (quest_objects.py), spells to cast, or none ("talk
+    to X"); only the two arena-match quests (400001/400002, counts with nothing to count) are
+    left out. Column meanings: game_data.quest_from_row.
+  * Kill, use and cast counts are stored per objective index (character_quests kill0..kill3).
+    A quest's source item (quests.tbl col 17/18) is handed over on accept and taken back when
+    the quest is abandoned or turned in. Cast objectives count the objective's spell cast at a
+    creature (any creature: the table names none) or by the hero on itself.
   * Collect objectives count the bag (re-checked on the 3 s gameplay refresh and before every
-    quest action); turning in removes the required items. Gathering is not modelled, so the
-    items come from loot, vendors or the GM `.spawn` command.
+    quest action); turning in removes the required items. The items come from loot, gather
+    nodes, quest objects, vendors, the source item or the GM `.spawn` command.
   * A quest is available when the hero is at least its min level, it is not in the log or
     turned in, and its previous quest (col 122) is turned in. Daily quests (col 14 flag 2) count
     as turned in only on the day they were (server local date, services.today); repeatable
@@ -61,23 +67,33 @@ def load_quest_data(server):
     return data
 
 
+KINDS = (('kills', proto.GOAL_KILL), ('collect', proto.GOAL_COLLECT),
+         ('triggers', proto.GOAL_TRIGGER), ('casts', proto.GOAL_CAST))
+COUNTED = (proto.GOAL_KILL, proto.GOAL_TRIGGER, proto.GOAL_CAST)     # stored per index
+
+
 def goals(quest):
-    """Per objective index: (kind, entry, required) or None. An index used by both a kill and an
-    item makes the quest unsupported (goals returns None)."""
+    """Per objective index: (kind, entry, required) or None. An index used by two kinds makes the
+    quest unsupported (goals returns None; game_data moves a shared item to a free index)."""
     out = []
     for i in range(proto.OBJECTIVES):
-        kill = quest['kills'][i] if i < len(quest['kills']) else None
-        item = quest['collect'][i] if i < len(quest['collect']) else None
-        if kill and item:
+        found = [(kind, *quest[key][i]) for key, kind in KINDS
+                 if i < len(quest.get(key) or ()) and quest[key][i]]
+        if len(found) > 1:
             return None
-        out.append((proto.GOAL_KILL, *kill) if kill else (proto.GOAL_COLLECT, *item) if item else None)
+        out.append(found[0] if found else None)
     while out and out[-1] is None:
         out.pop()
     return out
 
 
+def creatures(quest, i):
+    """Every creature entry objective i's kills count (quests.tbl col 43+4i..46+4i)."""
+    return [quest['kills'][i][0], *quest.get('kill_also', {}).get(str(i), ())]
+
+
 def supported(quest):
-    return not quest.get('other') and goals(quest) is not None
+    return not quest.get('other') and not quest.get('unused') and goals(quest) is not None
 
 
 class Quests:
@@ -97,10 +113,14 @@ class Quests:
         self.done = set()
         self.day = None         # services.today() when daily turn-ins were last checked
         self.loaded_for = None
+        self.taught = set()
+        from .quest_objects import QuestObjects
+        self.objects = QuestObjects(gameplay)     # quest spells sent with 0x0257 (teach_use_spells)
 
     # -- state ----------------------------------------------------------------
     def reset(self):
         self.active, self.done, self.loaded_for, self.day = {}, set(), None, None
+        self.objects.reset()
 
     def load(self):
         guid = self.s.selected_guid
@@ -135,6 +155,13 @@ class Quests:
     def hero_level(self):
         return self.s.hero_fields.get(ch.F_LEVEL, (self.s.selected_row or {'level': 1})['level'])
 
+    def giver_near(self, guid):
+        """The NPC, or quest-giver static object (entry = -proto, quest_objects.py), at `guid`
+        within reach, else None."""
+        if self.objects.giver(guid) is not None:
+            return self.objects.giver(guid, near=True)
+        return self.g.npcs.near(guid)
+
     def is_giver(self, entry):
         return entry in self.starters or entry in self.finishers
 
@@ -149,7 +176,7 @@ class Quests:
     def progress(self, qid, i):
         state = self.active[qid]
         kind = goals(self.quests[qid])[i][0]
-        return state['kills'][i] if kind == proto.GOAL_KILL else state['items'][i]
+        return state['kills'][i] if kind in COUNTED else state['items'][i]
 
     def complete(self, qid):
         if qid not in self.active:
@@ -231,7 +258,7 @@ class Quests:
 
     # -- giver status -----------------------------------------------------------
     def status_of(self, guid):
-        npc = self.g.npcs.visible.get(guid)
+        npc = self.g.npcs.visible.get(guid) or self.objects.giver(guid)
         return self.giver_status(npc['entry']) if npc is not None else proto.STATUS_NONE
 
     def on_status_request(self, guid):
@@ -242,7 +269,8 @@ class Quests:
     def refresh_givers(self):
         """Re-send the status of every visible quest giver (after the log changed)."""
         statuses = [(guid, self.giver_status(npc['entry']))
-                    for guid, npc in self.g.npcs.visible.items() if self.is_giver(npc['entry'])]
+                    for guid, npc in [*self.g.npcs.visible.items(), *self.objects.givers()]
+                    if self.is_giver(npc['entry'])]
         for i in range(0, len(statuses), GIVER_STATUS_LIMIT):
             self.s.send(0x0454, proto.build_quest_status(statuses[i:i + GIVER_STATUS_LIMIT]))
 
@@ -250,6 +278,7 @@ class Quests:
         """Gameplay refresh hook (every 3 s): pick up items that entered or left the bag."""
         if self.loaded_for is not None:
             self.sync_items()
+            self.objects.refresh()
 
     # -- professions ------------------------------------------------------------
     def known_professions(self):
@@ -260,6 +289,11 @@ class Quests:
         """Re-teach learned profession spells (SpellInit only carries combat spells) and set the
         profession field the crafting UI checks."""
         self.load()
+        self.taught = set()
+        for qid in self.active:
+            for body in self.objective_markers(qid):
+                self.s.send(0x0450, body)
+        self.teach_use_spells()
         spells = self.known_professions()
         for spell in spells:
             self.s.send(0x0257, proto.build_spell_learn(spell))
@@ -282,7 +316,7 @@ class Quests:
                                   getattr(self.s.server, 'item_catalog', {}))
 
     def get_quests(self, guid, entry):
-        npc = self.g.npcs.near(guid)
+        npc = self.giver_near(guid)
         if npc is None:
             return
         self.load()
@@ -316,7 +350,8 @@ class Quests:
     def log_body(self, qid):
         quest = self.quests[qid]
         lines = [None if goal is None else
-                 (goal[0], goal[1], min(self.progress(qid, i), goal[2]), goal[2], quest['objective_text'][i])
+                 (goal[0], goal[1], min(self.progress(qid, i), goal[2]), goal[2], quest['objective_text'][i],
+                  *(creatures(quest, i)[1:] if goal[0] == proto.GOAL_KILL else ()))
                  for i, goal in enumerate(goals(quest))]
         rewards, choices = self._items(quest)
         return proto.build_quest_log(quest['title'], quest['objectives'], quest['log'],
@@ -347,11 +382,92 @@ class Quests:
 
     def wanted(self, creature, skip=None):
         """Is any unfinished kill objective (other than quest `skip`) still after this creature?"""
-        return any(goal[1] == creature and self.active[qid]['kills'][i] < goal[2]
+        return any(creature in creatures(self.quests[qid], i) and self.active[qid]['kills'][i] < goal[2]
                    for qid in self.active if qid != skip for i, goal in self.kill_goals(qid))
 
+    def goals_of(self, qid, kind):
+        return [(i, goal) for i, goal in enumerate(goals(self.quests[qid]) or ()) if goal and goal[0] == kind]
+
+    def objective_open(self, qid, i):
+        """Is quest `qid` in the log with objective i (or, for i < 0, anything) still to do?"""
+        self.load()
+        if qid not in self.active:
+            return False
+        goal = (goals(self.quests[qid]) or [None] * (i + 1))[i] if i >= 0 else None
+        return not self.complete(qid) if goal is None else self.progress(qid, i) < goal[2]
+
+    def objects_of(self, qid):
+        """{static object proto: objective index} for the quest's use and collect-from objectives."""
+        quest = self.quests[qid]
+        out = {goal[1]: i for i, goal in self.goals_of(qid, proto.GOAL_TRIGGER)}
+        out.update({obj: int(i) for i, obj in quest.get('collect_from', {}).items()})
+        return out
+
+    def objective_markers(self, qid):
+        """0x0450 / 0x0451 bodies for the quest's unfinished objectives: creatures and objects."""
+        state = self.active[qid]
+        quest = self.quests[qid]
+        out = [proto.build_objective(c) for i, goal in self.kill_goals(qid) if state['kills'][i] < goal[2]
+               for c in creatures(quest, i)]
+        for obj, i in self.objects_of(qid).items():
+            if self.progress(qid, i) < goals(quest)[i][2]:
+                out.append(proto.build_objective(obj, proto.OBJECT_STATIC))
+        return out
+
+    def object_wanted(self, obj):
+        """Is an active quest still after this static object (use or collect-from objective)?"""
+        self.load()
+        return any(self.progress(qid, i) < goals(self.quests[qid])[i][2]
+                   for qid in self.active for o, i in self.objects_of(qid).items() if o == obj)
+
+    def count(self, qid, i, amount=1):
+        """Add to a stored (kill / use / cast) objective count: 0x044C or 0x044E, then 0x044F."""
+        state = self.active[qid]
+        goal = goals(self.quests[qid])[i]
+        if state['kills'][i] >= goal[2]:
+            return False
+        state['kills'][i] = min(goal[2], state['kills'][i] + amount)
+        if goal[0] == proto.GOAL_TRIGGER:
+            self.s.send(0x044e, proto.build_quest_update_trigger(qid, i, state['kills'][i]))
+        else:
+            self.s.send(0x044c, proto.build_quest_update_kill(qid, i, state['kills'][i]))
+        self.s.db.set_quest_kills(self.s.selected_guid, qid, state['kills'])
+        if goal[0] == proto.GOAL_TRIGGER and state['kills'][i] >= goal[2] and not self.object_wanted(goal[1]):
+            self.s.send(0x0451, proto.build_objective(goal[1], proto.OBJECT_STATIC))
+        if self.complete(qid):
+            self.s.send(0x044f, proto.build_quest_can_finish(qid))
+            self.refresh_givers()
+            log.info('%s quest %d objectives complete', self.s.peer, qid)
+        return True
+
+    def use_object(self, obj):
+        """A quest object was used (quest_objects.py): count it for every use objective of it."""
+        self.load()
+        return any([self.count(qid, i) for qid in list(self.active)
+                    for i, goal in self.goals_of(qid, proto.GOAL_TRIGGER) if goal[1] == obj])
+
+    def on_cast(self, spell, target):
+        """Spell hook (spellcast.go and quest item uses): cast objectives of this spell count once
+        per cast at a creature or at the hero."""
+        self.load()
+        hero = ch.wire_guid(self.s.selected_guid)
+        if target and target != hero and target not in self.g.creatures:
+            return False
+        return any([self.count(qid, i) for qid in list(self.active)
+                    for i, goal in self.goals_of(qid, proto.GOAL_CAST) if goal[1] == spell])
+
+    def use_spells(self):
+        """Spells active quests are done with: cast objectives and their objects' tap spells."""
+        from .quest_objects import object_spell
+        self.load()
+        out = set()
+        for qid in self.active:
+            out |= {goal[1] for _, goal in self.goals_of(qid, proto.GOAL_CAST)}
+            out |= {object_spell(self.s.server, self.quests[qid], obj, i) for obj, i in self.objects_of(qid).items()}
+        return out - {0}
+
     def accept(self, guid, qid):
-        npc = self.g.npcs.near(guid)
+        npc = self.giver_near(guid)
         self.load()
         if npc is None or qid not in self.starts(npc['entry']) or self.availability(qid) != 'ok':
             log.info('%s quest %d not available from %#x', self.s.peer, qid, guid)
@@ -370,9 +486,14 @@ class Quests:
         self.s.db.add_quest(self.s.selected_guid, qid, slot)
         self.active[qid] = dict(slot=slot, kills=[0] * proto.OBJECTIVES, items=[0] * proto.OBJECTIVES)
         self.sync_items(send=False)
+        source = self.quests[qid].get('source')
+        if source:
+            self.give(*source)
+            self.sync_items(send=False)
         self.s.send(0x0456, proto.build_quest_accept(qid, slot, self.log_body(qid), guid))
-        for _, goal in self.kill_goals(qid):
-            self.s.send(0x0450, proto.build_objective(goal[1]))
+        for body in self.objective_markers(qid):
+            self.s.send(0x0450, body)
+        self.teach_use_spells()
         self.refresh_givers()
         log.info('%s accepted quest %d in slot %d', self.s.peer, qid, slot)
 
@@ -411,7 +532,7 @@ class Quests:
         for qid, state in list(self.active.items()):
             changed = False
             for i, goal in self.kill_goals(qid):
-                if goal[1] == entry and state['kills'][i] < goal[2]:
+                if entry in creatures(self.quests[qid], i) and state['kills'][i] < goal[2]:
                     state['kills'][i] += 1
                     changed = True
                     self.s.send(0x044c, proto.build_quest_update_kill(qid, i, state['kills'][i]))
@@ -428,11 +549,18 @@ class Quests:
 
     def _drop_objectives(self, qid):
         """0x0451 for the quest's unfinished kill goals no other quest still wants (finished
-        goals were dropped when they completed)."""
+        goals were dropped when they completed) and its quest objects."""
         kills = self.active[qid]['kills']
+        quest = self.quests[qid]
         for i, goal in self.kill_goals(qid):
-            if kills[i] < goal[2] and not self.wanted(goal[1], skip=qid):
-                self.s.send(0x0451, proto.build_objective(goal[1]))
+            if kills[i] < goal[2]:
+                for creature in creatures(quest, i):
+                    if not self.wanted(creature, skip=qid):
+                        self.s.send(0x0451, proto.build_objective(creature))
+        others = {obj for q in self.active if q != qid for obj in self.objects_of(q)}
+        for obj, i in self.objects_of(qid).items():
+            if obj not in others and self.progress(qid, i) < goals(quest)[i][2]:
+                self.s.send(0x0451, proto.build_objective(obj, proto.OBJECT_STATIC))
 
     def _take_items(self, wanted):
         """Remove {entry: count} from the bag, smallest stacks first (0x031C / 0x009C)."""
@@ -446,7 +574,7 @@ class Quests:
                 wanted[row['entry_id']] -= take
 
     def finish(self, guid, qid, choice):
-        npc = self.g.npcs.near(guid)
+        npc = self.giver_near(guid)
         self.load()
         self.sync_items()
         if npc is None or qid not in self.finishers.get(npc['entry'], ()) or not self.complete(qid):
@@ -479,22 +607,20 @@ class Quests:
         self._drop_objectives(qid)
         self.s.db.reward_quest(self.s.selected_guid, qid)
         del self.active[qid]
+        source = quest.get('source')
         if self.flags(qid) & DAILY:
             services.set_flag(self.s.db, self.s.selected_guid, f'daily:{qid}', services.today())
         if not self.flags(qid) & REPEATABLE:
             self.done.add(qid)
         self.s.send(0x0458, proto.build_quest_complete(qid, guid))
         self._take_items(dict(collect))
-        catalog = getattr(self.s.server, 'item_catalog', {})
+        if source and source[0] not in collect:
+            self._take_items({source[0]: source[1]})
         for entry, count in items:
-            item = self.s.db.add_item(self.s.selected_guid, entry, count)
-            if not self.s.inventory_initialized:
-                self.s.send(0x0ac8, self.s.inventory_header())
-                self.s.inventory_initialized = True
-            self.s.send(0x0094, build_item_object_create(
-                item['guid'], entry, count, item['slot'], raw=(catalog.get(entry) or {}).get('raw')))
+            self.give(entry, count)
         if taught:
             self.teach(taught)
+        self.teach_use_spells()
         if quest['money']:
             npcs = self.g.npcs
             npcs.set_money(min(0xffffffff, npcs.money() + quest['money']))
@@ -505,6 +631,36 @@ class Quests:
         log.info('%s turned in quest %d: %d items, %d spells, %d money, %d XP', self.s.peer, qid,
                  len(items), len(taught), quest['money'], quest['xp'])
 
+    def give(self, entry, count):
+        """Put an item in the bag (0x0094); False when the bag is full."""
+        catalog = getattr(self.s.server, 'item_catalog', {})
+        try:
+            item = self.s.db.add_item(self.s.selected_guid, entry, count)
+        except (OverflowError, ValueError) as exc:
+            log.info('%s quest item %d not given: %s', self.s.peer, entry, exc)
+            return False
+        if not self.s.inventory_initialized:
+            self.s.send(0x0ac8, self.s.inventory_header())
+            self.s.inventory_initialized = True
+        self.s.send(0x0094, build_item_object_create(
+            item['guid'], entry, count, item['slot'], raw=(catalog.get(entry) or {}).get('raw')))
+        return True
+
+    def teach_use_spells(self):
+        """The client taps a type-6 quest object only with its spell known or carried (Hero::
+        StartInteractive @0x1001126f8: the hero's spell list, else a bag item with that use spell).
+        [I] Quest spells no bag item carries are sent with 0x0257 while a quest needs them and
+        forgotten (0x0258) after; not stored."""
+        from .quest_objects import item_spells
+        from .protocol import spell as wire
+        carried = {item_spells(self.s.server).get(e) for e in self.bag()}
+        wanted = self.use_spells() - carried - self.g.known
+        for spell in sorted(wanted - self.taught):
+            self.s.send(0x0257, proto.build_spell_learn(spell))
+        for spell in sorted(self.taught - wanted - self.g.known):
+            self.s.send(0x0258, wire.build_spell_forget(spell))
+        self.taught = wanted
+
     def destroy(self, slot, qid):
         self.load()
         state = self.active.get(qid)
@@ -514,6 +670,10 @@ class Quests:
         self._drop_objectives(qid)
         self.s.db.drop_quest(self.s.selected_guid, qid)
         del self.active[qid]
+        source = self.quests[qid].get('source')
+        if source:
+            self._take_items({source[0]: source[1]})
+        self.teach_use_spells()
         self.s.send(0x044b, proto.build_quest_destroyed(slot, qid))
         self.refresh_givers()
         log.info('%s abandoned quest %d', self.s.peer, qid)

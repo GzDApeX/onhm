@@ -119,18 +119,20 @@ def is_script_template(template):
     return bool(template.get('invisible') and not int((template.get('raw') or {}).get('11') or 0))
 
 
-def active_spawns(data, festivals):
-    """Spawn rows minus creatures of festivals that are not running and script/test templates
-    (shared by wildlife and NPCs)."""
+def active_spawns(data, festivals, extra=()):
+    """Spawn rows (plus `extra`: quests.json quest spawns) minus creatures of festivals that are
+    not running and script/test templates (shared by wildlife and NPCs)."""
     off = {t['id'] for t in data['creatures']
            if (festival(t) and festival(t) not in festivals) or is_script_template(t)}
-    return [r for r in data['spawns'] if r['entry'] not in off]
+    return [r for r in [*data['spawns'], *extra] if r['entry'] not in off]
 
 
 class Gameplay:
     def __init__(self, session, data):
         self.s = session
-        data = dict(data, spawns=active_spawns(data, set(session.cfg.active_festivals)))
+        from .quests import load_quest_data
+        extra = load_quest_data(session.server).get('spawns', ())
+        data = dict(data, spawns=active_spawns(data, set(session.cfg.active_festivals), extra))
         self.spells = {r['id']: r for r in data['spells']}
         self.templates = {r['id']: r for r in data['creatures']}
         self.spawns = data['spawns']
@@ -300,9 +302,12 @@ class Gameplay:
         instance = getattr(self.s, 'instance', None)
         for row in self.spawns:
             template = self.templates.get(row['entry'])
-            if row['map'] != self.s.map_id or template is None or self.npcs.is_npc_template(template) or (
+            npc = self.npcs.is_npc_template(template) and not row.get('hostile') if template else False
+            if row['map'] != self.s.map_id or template is None or npc or (
                     instance is not None and SCRIPTED.search(template['name'])) or not self.shown(row['entry']):
                 continue
+            if row.get('quest') and not self.quests.objective_open(row['quest'], row['objective']):
+                continue                # quest spawns (quests.json): only while the objective is open
             guid = (0x40a << 32) | row['id']
             if instance is not None and guid in instance.dead:
                 continue
@@ -475,6 +480,8 @@ class Gameplay:
             return self.fail(entry, spell.INTERRUPTED)   # stunned / silenced (creature_spells.py)
         if entry in self.crafting.recipes:
             return self.crafting.cast(entry)          # recipes: crafting.py
+        if self.quests.objects.owns(target):
+            return self.quests.objects.cast(entry, target)   # quest objects: quest_objects.py
         if entry in GATHER_SPELLS and is_node_guid(target):
             return self.gathering.cast(entry, target)  # gather nodes: gathering.py
         if self.s.travel.is_summon(entry):
