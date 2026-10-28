@@ -7,7 +7,7 @@ lands the spells). One decision per combat step, first match wins [I]:
      Deities Infused...), a non-tank with none left escapes (Smoke Bomb / Sneak drop its threat)
   3. healer: group heals when several are low (Prayer of Pure Faith when 3+ are under LOW or 2+
      under CRITICAL, else Ring of Healing on 2+ under MEDIUM), the fastest big-enough heal on
-     anyone critical, a heal-over-time kept up on whoever is tanking, the best heal per mana
+     anyone under LOW, a heal-over-time kept up on whoever is tanking, the best heal per mana
      on the weakest under MEDIUM; mana: Divine Breath on itself or a caster that runs dry
   4. tank: area taunt (Counter Stance) on 2+ loose enemies, a single taunt (Shield Slap) on one,
      cheap defensives kept up while it is hit (Rampart)
@@ -192,7 +192,7 @@ def heal(bot, game, now, idle=False):
                     return heal_cast(bot, hot, p, 'keeps a heal-over-time on the tank')
         return False
     weakest = min(hurt, key=lambda p: pct[p[0]])
-    urgent = pct[weakest[0]] < CRITICAL
+    urgent = pct[weakest[0]] < LOW               # under 45 %: healing that lands now
     deficit = weakest[2] - weakest[1]
     options = [s for s in singles if not (any(e.aura and brain.is_heal(e) for e in s.effects)
                                          and bs.active_on(bot, weakest[0], s.id))]
@@ -202,7 +202,7 @@ def heal(bot, game, now, idle=False):
         pick = max(options, key=lambda s: heal_score(bot, s, deficit, False) / max(1, bs.cost_of(bot, s)))
     else:
         pick = max(options, key=lambda s: heal_score(bot, s, deficit, urgent))
-    why = 'emergency heal' if urgent else 'tops up' if idle else 'heals'
+    why = 'emergency heal' if pct[weakest[0]] < CRITICAL else 'tops up' if idle else 'heals'
     return heal_cast(bot, pick, weakest, f'{why} ({100 * weakest[1] // weakest[2]} %)')
 
 
@@ -212,7 +212,7 @@ def heal_cast(bot, spell, p, why):
         return True
     target = p[0]
     bot.cast_spell(spell, target, p[3], lambda g: bs.land(bot, g, spell, target, p[3]))
-    bot.note(spell, why)
+    bot.note(spell, f"{why} on {p[4].name if p[4] is not None else 'its master'}")
     return True
 
 

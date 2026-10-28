@@ -45,6 +45,10 @@ Policy [I]:
     keeps the morale for it; a damage bot puts one extra add of a 3+ pack to sleep / stuns it
     (Winter Sleep, Shadow Strike) and bots leave it alone; interrupts in creature_spells.bot_react;
     melee damage bots stand behind their target; no walk ends inside an area spell (unsafe).
+  * Talents and spells: each bot has a full talent spec for its role and level (bot_talents.py)
+    and a priority brain over its whole kit (bot_rotation.py; spells land through bot_spells.py):
+    defensives at low HP, group / emergency heals, buffs and DoTs kept up, area spells on packs,
+    resource and cooldown management. docs/GAMEPLAY.md "Party bot talents and spells".
   * Orders: follow, stay (hold the place), clear, stop (`.bot ...` or the client-UI menus in
     bot_menu.py: Trade on a bot, Invite, Kick).
 """

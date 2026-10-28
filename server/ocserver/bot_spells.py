@@ -182,7 +182,11 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
                     bot.cooldowns[sid] = now
             log.info('%s bot %s resets its cooldowns (%s)', bot.master.peer, bot.name, spell.name)
         elif e.type == brain.E_ITEM_ENCHANT:
+            # the poison sits on the weapon for the spell's duration: a buff the brain keeps up
             bot.enchant = (e.misc, e.base or 0)
+            duration = duration_of(bot, spell)
+            bot.add_buff(spell, [], time.monotonic() + duration / 1000)
+            bot.master.send(0x02b6, wire.build_aura_add(bot.guid, bot.guid, spell.id, spell.visual, duration, duration, False))
     auras = [e for e in spell.effects if e.aura]
     if auras:
         apply_auras(bot, game, spell, auras, target, point, depth, rng)

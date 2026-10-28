@@ -472,7 +472,7 @@ class GMCommands:
         self.reply(f"Travelling to {data.spots[spot]['name']}.", t)
 
     def cmd_bot(self, args, t):
-        """.bot party | .bot auto on|off | .bot clear | .bot stop | .bot follow | .bot stay | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list - party bots"""
+        """.bot party | .bot auto on|off | .bot clear | .bot stop | .bot follow | .bot stay | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list | .bot talents [name] - party bots"""
         from .bots import Bots, CLASSES
         bots = Bots.of(self.s.server)
         sub = args[0].lower() if args else 'list'
@@ -503,6 +503,18 @@ class GMCommands:
             for b in gone:
                 bots.remove(self.s, b)
             self.reply(f"Removed {', '.join(b.name for b in gone)}.", t)
+        elif sub == 'talents':
+            from . import bot_talents
+            book = self.s.gameplay.book if self.s.gameplay is not None else None
+            who = args[1].lower() if len(args) > 1 else None
+            shown = [b for b in bots.mine(self.s) if who is None or b.name.lower() == who]
+            if not shown or not book:
+                raise ValueError('no bots with talents: .bot party first')
+            for b in shown:
+                kit = sorted({s.name for spells in b.book.values() for s in spells})
+                self.reply(f"{b.name} ({b.role}, level {b.level}, {sum(b.talents.values())} points): "
+                           + ', '.join(bot_talents.describe(book, b.talents)), t)
+                self.reply(f"{b.name} casts: " + ', '.join(kit), t)
         elif sub == 'list':
             mine = bots.mine(self.s)
             self.reply(', '.join(f"{b.name} (level {b.level}, class {b.klass})" for b in mine) or

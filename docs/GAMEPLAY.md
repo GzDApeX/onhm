@@ -1223,3 +1223,48 @@ taken. `scripts/build_player_curves.py` turns them into `server/data/catalog/pla
 (levels 61-70 extend each curve's last band [I]); `hero_stats.attack_power` and
 `progression.kill_xp` are exact on every reading. Other races add the class's per-level gains to
 their own level-1 values from playercreateinfo [C data].
+
+### Party bot talents and spells
+
+Modules `bot_talents.py` (specs), `bot_brain.tags` (what each spell is for), `bot_spells.py` (what a
+bot's spell does when it lands), `bot_rotation.py` (the priority brain); tests `test_bot_brain.py`.
+All [I] policy over the client's spell_talent / spell_new / spell_effect rows.
+
+- **Talent specs**: a bot has the hero's points (one per level from 10, 61 at 70) spent by the
+  Talent window's rules (tier `req`, prerequisites at max rank). Its main tree is the one whose
+  talents score best for its role (warrior tank: the Guard tree, monk healer: the Divine tree,
+  mage: Frost for Winter Sleep, ranger: Archer), filled first (47 points), the rest in the other
+  tree. Scores come from the rank spells' effects only: taught spells by how well they fit the
+  role (taunt / group heal / crowd control count most), spell modifiers that touch the role's
+  spells, attribute auras the role wants. `.bot talents [name]` lists a bot's spec and kit.
+- **Talents apply**: talent-taught lines join the kit only when learned; the talents' spell
+  modifiers change the bot's cost, cast time, cooldown, values, durations, radius and crit (as the
+  hero's); passive attribute auras change its stats (aura 4 flat, 14 %, 30 convert, on unit
+  attribute ids read off the talent texts: 0 armour, 1 max HP, 19 hit chance, 25 Str, 26 Agi,
+  28 Wis, 29 attack power, 38 spell power, 83 damage taken, 84 healing taken). The hero's own
+  talents still apply only their spell modifiers.
+- **Every spell has a use** (tags from effects, the spells they trigger and their EtherealAOE /
+  periodic-trigger spells): single / area damage, DoT, heal / group heal, taunt / area taunt
+  (Counter Stance's triggered Threat), control, interrupt, defensive (absorb, invincible, damage
+  taken down, armour / dodge, % heal, short-range thorns), party buff, offensive cooldown,
+  resource restore, escape (stealth, speed, vanish), weapon enchant, cooldown reset, gap closer.
+- **Priority** each step: resurrect the master; save itself when hit and low (tank under 50 %:
+  Guardian Stance, Courage, Counter Stance...; others under 35 %: Stone Armor, Energy Field,
+  Deities Infused, else Smoke Bomb / Sneak drop its threat and it runs to the tank); healer:
+  Prayer of Pure Faith when 3+ are under 45 % or 2+ under 25 %, Ring of Healing on 2+ under 65 %,
+  the fastest heal that lands on anyone under 45 % (a heal-over-time counts one tick, 4 s heals
+  are slow), Restore kept on whoever is being hit, the best heal per mana when low, Divine Breath on
+  itself or a dry caster; tank: area taunt on 2+ loose enemies, Shield Slap on one, Rampart kept
+  up while hit; then long buffs (Energy Field), thorns when something is next to it, resource
+  spells under 35 %, party buffs not on the party (Vitality / Offensive Shout), offensive cooldowns
+  on bosses, elites, 3+ packs or big targets; crowd control on an extra add; Frozen Mind when 2+
+  cooldowns are down; attack: Charge / Shadow Blink to a far target, DoTs kept up (not stacked,
+  not on a target that dies first), area spells on a pack (not when the pack dies to anything),
+  the strongest single, the cheapest killing spell on a nearly dead target, most damage per mana
+  under 30 % mana; out of a fight poisons and long buffs.
+- **Effects** of bot spells: damage (incl. weapon / AP / shield / power), heals on the party
+  (chain heals jump to the 2 most hurt friends near the target), resource restore, taunts,
+  interrupts, dashes, triggered spells, EtherealAOE fields, periodic damage / heal / % heal /
+  resource ticks, stun / sleep / charm / root, aura icons (0x02b6 / 0x02b8) on creatures, bots and
+  the master; bot buffs change its stats, max HP, damage / healing taken, absorb shield,
+  invincibility and spell modifiers. Buffs on the master are shown only (its stats don't change).
