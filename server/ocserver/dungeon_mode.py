@@ -39,7 +39,9 @@ Policy [I]:
     the APK's legend rows ("Level 60/70(legend)", bosses "Boss all Legend" and the killer's
     class "BOSS ... Legend").
   - A dungeon is finished when every boss (creature_proto col 3 in BOSS_RANKS) spawned on its map
-    is dead in the instance. Then every hero inside records it for today (UTC, in memory), legend
+    is dead in the instance, or, for the dungeons with a script (dungeon_scripts.py), when its
+    final boss dies (the spawn table also holds friendly boss-rank story NPCs and both of the
+    Ziggurat's random-door bosses). Then every hero inside records it for today (UTC, in memory), legend
     runs count on the Dungeon leaderboard, and heroes who came from the queue get its reward.
   - Queue rewards: the client's dungeon_reward table (dungeon_rewards.json: XP, copper and a
     reward box per dungeon and mode), the numbers the finder panel shows [C data].
@@ -364,15 +366,27 @@ def on_kill(session, mob):
     inst = getattr(session, 'instance', None)
     if inst is None:
         return
-    modes = DungeonModes.of(session.server)
-    bosses = modes.bosses(inst.dungeon.map_id)
+    from .dungeon_scripts import final_bosses
+    final = final_bosses(inst.dungeon.map_id)          # scripted dungeons: their last boss
+    if final is not None:
+        if mob.get('entry') in final:
+            finish_instance(inst)
+        return
+    bosses = DungeonModes.of(session.server).bosses(inst.dungeon.map_id)
     if mob.get('entry') not in bosses:
         return
     killed = getattr(inst, 'bosses_killed', None)
     if killed is None:
         killed = inst.bosses_killed = set()
     killed.add(mob['entry'])
-    if killed < bosses or getattr(inst, 'finished', False):
+    if killed < bosses:
+        return
+    finish_instance(inst)
+
+
+def finish_instance(inst):
+    """Every hero inside gets the clear (a scripted dungeon: its final boss died)."""
+    if getattr(inst, 'finished', False):
         return
     inst.finished = True
     legend = getattr(inst, 'legend', False)

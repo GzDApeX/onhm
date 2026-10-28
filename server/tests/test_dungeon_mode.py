@@ -9,7 +9,6 @@ from ocserver.protocol import character as ch
 
 import test_groups
 
-JAILER = 999001
 
 
 class LayoutTests(unittest.TestCase):
@@ -98,12 +97,11 @@ class ModeFlowTests(test_groups.World):
         self.assertEqual(await self.a.until(dm.TODAY), b'')
         self.a.chat('.dungeon 14')
         await self.enter_map(self.a, 14)
-        dm.DungeonModes.of(self.server)._bosses[14] = {JAILER, JAILER + 1}
         s.queued_spec = 0
         money = s.hero_fields.get(ch.F_MONEY, 0)
-        dm.on_kill(s, {'entry': JAILER})
-        self.assertEqual(s.hero_fields.get(ch.F_MONEY, 0), money)   # one boss left
-        dm.on_kill(s, {'entry': JAILER + 1})
+        dm.on_kill(s, {'entry': 2666})                              # Executioner: Cosmo still to come
+        self.assertEqual(s.hero_fields.get(ch.F_MONEY, 0), money)
+        dm.on_kill(s, {'entry': 2667})                              # Cosmo, the scripted final boss
         self.assertEqual(s.hero_fields[ch.F_MONEY], money + copper)
         self.assertIsNone(s.queued_spec)
         self.a.send(dm.C_TODAY, struct.pack('<Q', self.a.guid))

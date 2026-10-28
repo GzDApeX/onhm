@@ -57,8 +57,9 @@ INTERNAL_NAME = re.compile(r'^[a-z0-9_#]+$')
 # an instant refill hid every hit that emptied the bar.
 DUMMY = re.compile(r'dummy', re.I)
 # [I policy] Dungeon instances also leave out these script helpers (on top of is_script_template)
-# (invisible judges, energy balls, sleeping survivors) named like these.
-SCRIPTED = re.compile(r'judgment|energy (ball|core)|summon_|deep sleep|crystal$', re.I)
+# (invisible judges, bug pillars, crystals) named like these. Energy balls / cores and the sleeping
+# survivors are real parts of their dungeons now (dungeon_scripts.py).
+SCRIPTED = re.compile(r'judgment|summon_|crystal$', re.I)
 DUMMY_REFILL_SECONDS = 3.0
 # [C data] creature_proto col 7 HP reaches 500000 (dummy 4275); keep a sanity cap above that.
 MAX_CREATURE_HP = 10_000_000
@@ -304,7 +305,8 @@ class Gameplay:
                     instance is not None and SCRIPTED.search(template['name'])) or not self.shown(row['entry']):
                 continue
             guid = (0x40a << 32) | row['id']
-            if instance is not None and guid in instance.dead:
+            # dead in this instance, or held back by a dungeon script until its event (dungeon_scripts.py)
+            if instance is not None and (guid in instance.dead or guid in getattr(instance, 'held', ())):
                 continue
             point = (row['x'], row['y'], row['z'])
             distance = math.dist(pos, point)
