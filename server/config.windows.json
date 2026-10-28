@@ -22,6 +22,9 @@
   "gameplay_enabled": true,
   "gameplay_spawn_radius": 120.0,
   "gameplay_max_creatures": 12,
+  "world_bots_enabled": true,
+  "world_bots_per_zone": 4,
+  "world_bots_density": 0.12,
   "admin_bind_host": "192.168.0.26",
   "admin_port": 8090
 }

@@ -221,7 +221,7 @@ class Bot(gr.Member):
         """Level, gear, stats and spellbook (bot_brain.py) for `level`."""
         self.level = max(1, min(brain.LEVEL_CAP, level))
         catalog = getattr(self.master.server, 'item_catalog', {})
-        self.worn = brain.best_gear(catalog, self.klass, self.level) or self.wear()
+        self.worn = brain.best_gear(catalog, self.klass, self.level, self.name) or self.wear()
         kit = server_tables.player_create(server_tables.load_server_tables(self.master.server), self.race, self.klass)
         # the same formulas as a hero of this class, level and gear (hero_stats.py)
         self.stats = hero_stats.compute(self.klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},

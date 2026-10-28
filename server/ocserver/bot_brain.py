@@ -14,8 +14,19 @@ wear at that level:
   2 leather, 4 plate, 5 shield, 0 jewellery/misc, 6 off-hand books), col 15 item level (ranking,
   then col 5 quality; endgame gear is 130..154), col 16 required level (Deep Night Hood 15 / 15),
   which is 0 on most items: then the item level, capped at 70, stands in for it. Warrior: plate and shields; ranger: leather;
-  mage and monk: cloth. Items over quality 4 and the iOS rebuild's additions (ids >= 400000) are
-  left out so bots look like ordinary players.
+  mage and monk: cloth. Items over quality 5 (Epic) and the iOS rebuild's additions (ids >= 400000)
+  are left out so bots look like ordinary players.
+Sets: from level 60 a bot wears a whole epic set [C data: items col 105 = item_set id, item_set
+  lists the pieces]: the dungeon/raid sets of the highest level it can wear with the most pieces
+  (level 60: the 6-piece tier sets such as Strong Defender or Vanishing Magician; level 70: the
+  5-piece sets from the world raid bosses, Haughty Wrath of Heaven...), the one that scores best
+  for its class and role, or another within SET_SPREAD of it picked by the bot's name, so a party
+  shows different dungeons' sets [I]. PvP "Combatant" sets are left to arena players. The other
+  slots keep the best single items. Set bonuses (item_set col 1..19 spells) are not applied yet.
+Scanner weapons: at 70 each class holds its weapons from the Scanner quests [C data: legend
+  Lendoerl drops the Scanner, which summons Qiu Yuelan; quests 1279/1283/1290/1295/1300/1305/1310
+  pay a "Covenant: <weapon>"]: warrior Axe of Phoenix-Killing + Shield of the Ghost-King, mage Fan
+  of Prophecy, ranger Dual Swords + Eagle Head Bow, monk (healer) Oriental Zither of Kite's Plume.
 
 Spells (spells.SpellBook, the hero's own book): the kit for class and level, each sorted by its
 effects into single-target damage, area damage, single heal and group heal. Strength is the
@@ -23,6 +34,7 @@ average immediate value of the spell's damage/heal effects per second of cast (+
 numbers the hero's spells use.
 """
 import statistics
+import zlib
 
 from . import spells as sp
 from .protocol import item as it
@@ -31,6 +43,11 @@ ARMOUR = {1: {4, 5, 0}, 2: {1, 6, 0}, 3: {2, 0}, 4: {1, 6, 0}}
 SHIELD = 5                         # armour subclass of shields (items col 2) [C data]
 MAX_QUALITY = 5                    # up to Epic (catalog.RARITIES); Legendary stays for players
 REBUILD_IDS = 400000
+SET_COL = '105'                    # items col 105: item_set id [C data]
+SET_LEVEL = 60                     # [I] bots wear whole sets from this level
+SET_SPREAD = 0.95                  # [I] sets scoring this close to the best are all candidates
+# [C data] the Covenant rewards of the Scanner quests, per class (warrior, mage, ranger, monk)
+SCANNER_WEAPONS = {1: (9932, 9939), 2: (9938,), 3: (9935, 10035), 4: (9936,)}
 LEVEL_CAP = 70
 # Ring of Healing: affect 11 party, 20 m. Rapid Healing's 9 (chain friend) heals one target.
 GROUP_HEAL_AFFECTS = {sp.AFFECT_AREA_FRIEND, sp.AFFECT_PARTY, sp.AFFECT_POS_FRIEND, sp.AFFECT_POS_PARTY}
@@ -137,9 +154,10 @@ def gear_score(raw, klass):
     return score + 0.1 * int(raw.get('15', 0) or 0)
 
 
-def best_gear(catalog, klass, level):
+def best_gear(catalog, klass, level, seed=''):
     """slot -> (entry, raw): for every slot the wearable item (up to epic, the bot's level) that
-    scores best for the class (gear_score)."""
+    scores best for the class (gear_score); from SET_LEVEL a whole epic set (pick_set, `seed`
+    picks among near-equal ones) and at 70 the class's SCANNER_WEAPONS."""
     pool = sorted(((gear_score(r, klass), int(r.get('5', 0) or 0), e, r)
                    for e, rec in catalog.items() if e < REBUILD_IDS and (rec or {}).get('name')
                    and 'test' not in rec['name'].lower()
@@ -165,7 +183,58 @@ def best_gear(catalog, klass, level):
         slot = it.equip_slot_for(raw, set(worn))
         if slot is not None and slot not in worn:
             worn[slot] = (entry, raw)
+    if level >= SET_LEVEL:
+        for entry, raw in pick_set(catalog, klass, level, seed):
+            slot = it.equip_slot_for(raw, set())
+            if slot is not None:
+                worn[slot] = (entry, raw)
+    weapons = [(e, catalog[e]['raw']) for e in SCANNER_WEAPONS.get(klass, ())
+               if e in catalog and wearable(catalog[e].get('raw') or {}, klass, level)]
+    if weapons and len(weapons) == len(SCANNER_WEAPONS[klass]):
+        for entry, raw in weapons:
+            slot = it.equip_slot_for(raw, set())
+            worn[slot] = (entry, raw)
+            if it.is_two_handed(raw):
+                worn.pop(it.OFF_HAND_SLOT, None)
     return worn
+
+
+def pick_set(catalog, klass, level, seed=''):
+    """[(entry, raw)] the pieces of the epic set a bot of `klass` wears at `level`: among the sets
+    with at least two wearable pieces, those of the highest required level, then the most pieces;
+    of those the best total gear_score, or any within SET_SPREAD of it, chosen by `seed`."""
+    sets = {}
+    for e, rec in catalog.items():
+        raw = (rec or {}).get('raw') or {}
+        sid = int(raw.get(SET_COL, 0) or 0)
+        name = (rec or {}).get('name') or ''
+        if (sid and e < REBUILD_IDS and int(raw.get('5', 0) or 0) == MAX_QUALITY and name
+                and 'combatant' not in name.lower() and 'test' not in name.lower().split()
+                and wearable(raw, klass, level)):
+            sets.setdefault(sid, []).append((e, raw))
+    sets = {sid: one_per_slot(pieces, klass) for sid, pieces in sets.items()}
+    sets = {sid: pieces for sid, pieces in sets.items() if len(pieces) >= 2}
+    if not sets:
+        return []
+    def required(pieces):
+        return max(int(r.get('16', 0) or 0) or min(LEVEL_CAP, int(r.get('15', 0) or 0)) for _, r in pieces)
+    top = max((required(p), len(p)) for p in sets.values())
+    scored = sorted((sum(gear_score(r, klass) for _, r in p), sid) for sid, p in sets.items()
+                    if (required(p), len(p)) == top)
+    best = scored[-1][0]
+    near = [sid for score, sid in scored if score >= SET_SPREAD * best]
+    return sets[near[zlib.crc32(str(seed).encode()) % len(near)]]
+
+
+def one_per_slot(pieces, klass):
+    """A set's pieces with one per equipment slot (some sets list a slot's piece more than once,
+    e.g. three God's Favor Robes): the best gear_score of each."""
+    best = {}
+    for entry, raw in pieces:
+        slot = it.equip_slot_for(raw, set())
+        if slot is not None and (slot not in best or gear_score(raw, klass) > gear_score(best[slot][1], klass)):
+            best[slot] = (entry, raw)
+    return sorted(best.values())
 
 
 def is_heal(e):
