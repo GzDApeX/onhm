@@ -6,7 +6,7 @@ import unittest
 import unittest.mock
 
 from ocserver import bot_brain as brain, bots
-from ocserver.protocol import character as ch, team as tp, world
+from ocserver.protocol import character as ch, item as it, team as tp, world
 from ocserver.protocol.packet import PacketWriter
 import test_quests as tq
 
@@ -71,6 +71,28 @@ class BrainDataTests(unittest.TestCase):
                 self.assertTrue(brain.wearable(raw, klass, 20), entry)
                 if int(raw['1']) == 4:
                     self.assertIn(int(raw.get('2', 0)), armour)
+
+    def test_sets_from_60_and_scanner_weapons_at_70(self):
+        name = lambda e: self.catalog[e]['name']
+        for klass in (1, 2, 3, 4):
+            for level in (60, 70):
+                pieces = brain.pick_set(self.catalog, klass, level, 'Aldric')
+                self.assertGreaterEqual(len(pieces), 5, (klass, level))
+                slots = [it.equip_slot_for(raw, set()) for _, raw in pieces]
+                self.assertEqual(len(slots), len(set(slots)))           # one piece per slot
+                for entry, raw in pieces:
+                    self.assertNotIn('combatant', name(entry).lower())  # PvP sets stay for arena
+                    self.assertNotIn('test', name(entry).lower().split())
+                    self.assertTrue(brain.wearable(raw, klass, level))
+                worn = {e for e, _ in brain.best_gear(self.catalog, klass, level, 'Aldric').values()}
+                self.assertTrue({e for e, _ in pieces} <= worn)
+        self.assertEqual(brain.pick_set(self.catalog, 1, 50), brain.pick_set(self.catalog, 1, 50, 'x'))
+        warrior = brain.best_gear(self.catalog, 1, 70)
+        self.assertEqual({warrior[it.MAIN_HAND_SLOT][0], warrior[it.OFF_HAND_SLOT][0]}, {9932, 9939})
+        mage = brain.best_gear(self.catalog, 2, 70)
+        self.assertEqual(mage[it.MAIN_HAND_SLOT][0], 9938)
+        self.assertNotIn(it.OFF_HAND_SLOT, mage)                      # Fan of Prophecy: two hands
+        self.assertNotIn(9932, {e for e, _ in brain.best_gear(self.catalog, 1, 69).values()})
 
 
 class BotFlowTests(tq.QuestFlowTests):
