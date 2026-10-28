@@ -34,7 +34,7 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse(storage_slot(20) or storage_slot(141) or storage_slot(465))
         self.assertEqual(socket_fields(None), [0] * 7)
         self.assertEqual(socket_fields([(1, 2), (0, 3), (ZIRCON, 1)]), [0, 1, 2, 0, 3, ZIRCON, 1])
-        self.assertEqual(default_sockets(SWORD, CATALOG[SWORD]), [(1, (SWORD + i) % 3 + 1) for i in range(3)])
+        self.assertEqual(default_sockets(SWORD, CATALOG[SWORD]), [(0, (SWORD + i) % 3 + 1) for i in range(3)])   # all open
         self.assertIsNone(default_sockets(BREAD, CATALOG[BREAD]))
         body = build_item_object_create((4 << 32) | 1, SWORD, 1, BAG_START, raw=CATALOG[SWORD])
         self.assertEqual(struct.unpack_from('<7I', body, len(body) - 28), tuple(socket_fields(default_sockets(SWORD, CATALOG[SWORD]))))
@@ -154,27 +154,47 @@ class EconomyFlowTests(tq.QuestFlowTests):
         self.assertNotIn(0x0314, dict(await self.frames()))
 
     async def test_gem_sockets_unlock_embed_remove(self):
+        """Owner's rule: every socket open, inlay and removal free."""
         sword = self.db.add_item(self.hero, SWORD, 1)
         colour = default_sockets(SWORD, CATALOG[SWORD])
         socket = next(i for i, (_s, c) in enumerate(colour) if c == 1) + 1
-        self.game.npcs.set_money(2_000_000)
+        gems.save(self.db, sword['guid'], [(1, c) for _s, c in colour])           # saved locked earlier
+        self.game.npcs.set_money(1000)
         economy.give(self.session, ZIRCON, 1)
-        economy.give(self.session, PLIERS, 1)
         await self.frames()
+        self.assertEqual(gems.sockets_for(self.session, sword)[socket - 1], (0, 1))  # reads as open
         self.send(0x0A79, struct.pack('<II', sword['slot'], socket))
         self.assertEqual(dict(await self.frames())[0x0A7D], struct.pack('<III', 1, sword['slot'], socket))
-        self.assertEqual(self.game.npcs.money(), 500_000)                          # first unlock: 150 gold
+        self.assertEqual(self.game.npcs.money(), 1000)                             # free
         gem = self.bag(ZIRCON)[0]
         self.send(0x0A7A, struct.pack('<III', sword['slot'], socket, gem['slot']))
         self.assertEqual(dict(await self.frames())[0x0A7E], struct.pack('<4I', 4, sword['slot'], socket, ZIRCON))
         self.assertEqual(self.bag(ZIRCON), [])
         self.assertEqual(gems.stored(self.db, sword['guid'])[socket - 1], (ZIRCON, 1))
-        self.send(0x0A7B, struct.pack('<II', sword['slot'], socket))
+        self.send(0x0A7B, struct.pack('<II', sword['slot'], socket))               # no pliers needed
         self.assertEqual(dict(await self.frames())[0x0A7F], struct.pack('<III', 10, sword['slot'], socket))
         self.assertEqual(len(self.bag(ZIRCON)), 1)
-        self.assertEqual(self.bag(PLIERS), [])
-        self.send(0x0A79, struct.pack('<II', sword['slot'], socket))               # already open
-        self.assertEqual(dict(await self.frames())[0x0A7D], struct.pack('<I', 0))
+        self.assertEqual(self.game.npcs.money(), 1000)
+
+    async def test_embedded_gems_count_and_one_legendary(self):
+        sword = self.db.add_item(self.hero, SWORD, 1)
+        colour = default_sockets(SWORD, CATALOG[SWORD])
+        socket = next(i for i, (_s, c) in enumerate(colour) if c == 1) + 1
+        raw = self.server.item_catalog[ZIRCON]['raw']
+        self.server.item_catalog[ZIRCON]['raw'] = dict(raw, **{'28': 13, '29': 50})   # +50 Stamina
+        stats = [s for s in gems.gem_stats(self.session, sword)]
+        self.assertEqual(stats, [])
+        sockets = list(colour)
+        sockets[socket - 1] = (ZIRCON, 1)
+        gems.save(self.db, sword['guid'], sockets)
+        self.assertEqual(gems.gem_stats(self.session, sword), [(13, 50)])
+        self.assertFalse(gems.is_legendary(raw))
+        self.assertTrue(gems.is_legendary({'5': 6}))
+        legend = dict(raw, **{'5': 6})
+        self.server.item_catalog[ZIRCON]['raw'] = legend
+        self.assertTrue(gems.of(self.session).legendary_worn(sword))                # in this item already
+        other = self.db.add_item(self.hero, SWORD, 1)
+        self.assertFalse(gems.of(self.session).legendary_worn(other))               # the sword is not worn
 
     async def test_gem_combine_takes_three(self):
         economy.give(self.session, ZIRCON, 4)

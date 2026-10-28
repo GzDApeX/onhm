@@ -49,11 +49,12 @@ def prefix_fields(prefix):
 
 
 def default_sockets(entry, raw):
-    """[I policy] gear (col 1 = 2/4) of quality 2 or better: 3 locked sockets coloured by entry."""
+    """[I policy] gear (col 1 = 2/4) of quality 2 or better: 3 sockets coloured by entry, all open
+    (owner's rule 2026-10-28: every socket unlocked, inlay and removal free)."""
     raw = raw or {}
     if int(raw.get('1') or 0) not in (2, 4) or int(raw.get('5') or 0) < 2:
         return None
-    return [(1, (entry + i) % 3 + 1) for i in range(SOCKETS)]
+    return [(0, (entry + i) % 3 + 1) for i in range(SOCKETS)]
 
 
 def socket_fields(sockets):
