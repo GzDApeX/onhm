@@ -100,7 +100,12 @@ def festival(template):
     """[I data] creature_proto col 64: the festival (tables/festival id) a creature belongs to, 0 for
     none. The client never reads the festival table ([C] DatabaseMgr::GetTable<Festival> @0x100b2eba0
     has no callers in code), so which events run is server policy (cfg.active_festivals)."""
-    return int((template.get('raw') or {}).get('64') or 0)
+    return FESTIVAL_OF.get(template.get('id'), int((template.get('raw') or {}).get('64') or 0))
+
+
+# [I data] creatures whose festival column is a test row: Smart Amy (514 "Test - No Use") carries the
+# Mid-Autumn quiz menu (chat menu 500037), so she stands for Mid Autumn (festival_games.py).
+FESTIVAL_OF = {512896: 507}
 
 
 def reaction(template):
