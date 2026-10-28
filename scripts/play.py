@@ -14,6 +14,7 @@ Actions (run in order; after each, frames are printed until the server goes quie
                     creature of that entry shown), here and in cast/attack/loot/talk/q*
   attack[:GUID]     target and start the auto attack (0x0138 + 0x0137)
   loot[:GUID]       open a corpse (0x0300), take its money and items (0x0301), close it
+  ploot[:GUID]      personal loot (world bosses): hello, roll, view, claim (0x0B10 types 0/3/4/5)
   talk:GUID[:QUEST] a quest giver's list or one quest (0x0442); qaccept:GUID:QUEST (0x0446),
                     qfinish:GUID:QUEST[:CHOICE] (0x0447)
   release           release the soul after dying (0x0501)
@@ -72,6 +73,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
 from ocserver.protocol import auction as ap, mail as mp, messages as msg, world  # noqa: E402
+from ocserver.protocol import personal_loot as plp  # noqa: E402
 from ocserver.protocol.framing import HEADER, HEADER_SIZE, C2SEncoder  # noqa: E402
 from ocserver.protocol.opcodes import s2c_name  # noqa: E402
 from ocserver.protocol.packet import PacketReader, PacketWriter  # noqa: E402
@@ -97,6 +99,7 @@ class Client:
         self.last_unit = 0
         self.units = {}          # creature entry -> guid of the last one shown (@ENTRY in actions)
         self.prizes = {}         # corpse guid -> item slots of the last 0x0304 loot window
+        self.ploot = {}          # corpse guid -> (loot id, revision) of the last 0x0B11 record
         self.create = 0
         self.verbose = False
 
@@ -174,6 +177,9 @@ class Client:
                 self.units[struct.unpack_from('<I', body, 271)[0]] = self.last_unit
         elif op == 0x304 and len(body) >= 13:                       # loot window: u64 corpse, u32 money, u8 n
             self.prizes[struct.unpack_from('<Q', body)[0]] = list(range(body[12]))
+        elif op == plp.PERSONAL_LOOT_REPLY and len(body) >= plp.HEADER.size:   # u64 corpse, loot id, revision
+            self.ploot[struct.unpack_from('<Q', body, 5)[0]] = (struct.unpack_from('<Q', body, 13)[0],
+                                                                 struct.unpack_from('<I', body, 27)[0])
         elif op == 0x9c and len(body) == 8:
             self.bag.pop(struct.unpack('<Q', body)[0], None)
         elif op == 0x31c and len(body) == 16:
@@ -195,6 +201,11 @@ class Client:
                 if ((target >> 32) & 0x20A) == 0x20A:
                     to = ' -> ' + r.str16()
                 note = f'type {r.u32()} {frm}{to}: {r.str16()!r}'
+            elif op == plp.PERSONAL_LOOT_REPLY and len(body) >= plp.HEADER.size:
+                f = plp.HEADER.unpack_from(body)
+                rows = [plp.ROW.unpack_from(body, plp.HEADER.size + i * plp.ROW.size)[1:3] for i in range(f[-1])]
+                note = (f'type {f[1]} status {f[2]} eligible {f[3]} state {f[4]} corpse {f[5]:#x} loot {f[6]} '
+                        f'view {f[7]} rev {f[10]} money {f[16]} items {rows}')
             elif op == 0x524:                   # protocol/social.py layouts
                 note = f'friend={r.u8()} {r.u64():#x}'
             elif op == 0x51a:
@@ -483,6 +494,14 @@ class Client:
                 self.send(0x301, struct.pack('<Qi', guid, slot))
             self.settle()
             self.send(0x300, struct.pack('<QB', guid, 0))
+        elif kind == 'ploot':                   # what DlgPersonalLoot's flow sends, then its claim
+            guid = self.unit(arg or 'last')
+            for step, ptype in enumerate((plp.HELLO, plp.ROLL, plp.VIEW, plp.CLAIM), 1):
+                target = 0 if ptype == plp.HELLO else guid
+                loot_id, revision = self.ploot.get(target, (0, 0))
+                self.send(plp.PERSONAL_LOOT, struct.pack('<BBQQIIQHBB', 5, ptype, target, loot_id,
+                                                         step, revision, 0, 0, 1, 0))
+                self.settle()
         elif kind == 'talk':                    # a quest giver's quests (0x0442), ENTRY to open one
             who, _, quest = arg.partition(':')
             self.send(0x442, struct.pack('<QI', self.unit(who), int(quest or 0)))
