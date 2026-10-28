@@ -202,16 +202,18 @@ class Tactics(tq.QuestFlowTests):
         self.assertTrue(elo.alive)
 
     # -- 3. control from the client's UI ----------------------------------------------------
-    async def test_trade_on_a_bot_opens_its_orders(self):
+    async def test_trade_on_a_bot_then_close_opens_its_orders(self):
         elo = await self.add('mage', 'Elowen')
         self.send(0x0687, PacketWriter().u64(elo.guid).u32(1).bytes())
+        self.send(0x0687, PacketWriter().u64(elo.guid).u32(5).bytes())        # the trade window closed empty
         frames = await self.frames()
         self.assertIn((0x0517, proto.build_gossip(elo.guid, bot_menu.ORDERS)), frames)
-        self.assertNotIn(0x0685, [op for op, _ in frames])       # no "trade refused"
+        self.assertNotIn(struct.pack('<QI', elo.guid, 3), [b for op, b in frames if op == 0x0685])  # not refused
         for script, check in ((4, lambda: elo.hold is not None), (3, lambda: elo.hold is None),
                               (1, lambda: bots.Bots.of(self.server).clearing(self.session)),
                               (2, lambda: not bots.Bots.of(self.server).clearing(self.session))):
             self.send(0x0687, PacketWriter().u64(elo.guid).u32(1).bytes())
+            self.send(0x0687, PacketWriter().u64(elo.guid).u32(5).bytes())
             await self.frames()
             self.send(0x0518, PacketWriter().u64(elo.guid).u32(script).u32(2).u32(0).bytes())
             frames = await self.frames()

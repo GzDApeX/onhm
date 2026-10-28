@@ -4,8 +4,9 @@ The client has no party-bot UI, and gossip text is the client's own (0x0517 send
 DlgNPCChat::SetChat(uint) @0x100281960 reads the text from the table), so the bot menus reuse
 String_Menu entries whose options fit. Entry points [C]:
   * Target a bot, portrait menu -> Trade: DlgTopBar::_DoInteractive @0x100313188 case 0xb sends
-    0x0687 kind 1 (trade request) with the bot's guid. The server answers with the ORDERS chat
-    window on the bot's guid instead of a trade (0x0517 HandleGossip @0x10005ec30 takes any guid).
+    0x0687 kind 1 (trade request) with the bot's guid. The server opens the trade window with the
+    bot to give it gear (bot_gear.py); closing it without putting anything in answers with the
+    ORDERS chat window on the bot's guid (0x0517 HandleGossip @0x10005ec30 takes any guid).
   * Portrait / team window -> Invite on one of your bots (0x0406 by guid): the CLASS chat window;
     the pick replaces that bot with a bot of the picked class (same level).
   * Team window -> Invite by name (0x0406 kind 2, DlgTeamSetting's "Invite :" box) with a class
@@ -24,7 +25,8 @@ Policy [I], the menus (String_Menu_en):
   CLASS 8488 (its line about Star Tokens is the client's; nothing is charged): 1 "None stand
     before my might!" warrior, 2 "Shadows and a good knife..." ranger, 3 "The secrets of the
     arcane..." mage, 4 "With weapon and shield..." warrior (tank), 5 "To heal and cure..." monk;
-    "Hmmm... Can you hold on" closes.
+    "Hmmm... Can you hold on" closes. Picking the bot's own class takes back the gear you gave it
+    (bot_gear.reset).
 Every choice answers with a system line saying what the bots do now.
 """
 import logging
@@ -58,12 +60,9 @@ def open_menu(session, bot, menu):
 
 
 def on_trade(session, guid):
-    """0x0687 trade request with a bot: True when it was one of the master's bots (handled)."""
-    bot = my_bot(session, guid)
-    if bot is None:
-        return bt.is_bot_guid(guid)          # someone else's bot: nothing to trade either
-    open_menu(session, bot, ORDERS)
-    return True
+    """0x0687 trade request with a bot that is not the master's (bot_gear.py handles those):
+    True when it was a bot (nothing to trade)."""
+    return bt.is_bot_guid(guid)
 
 
 def on_invite(session, guid=0, name=''):
@@ -128,6 +127,9 @@ def replace(session, bot, klass):
     """Swap `bot` for a bot of `klass` at the same level and formation slot."""
     manager = bt.Bots.of(session.server)
     if bot.klass == klass:
+        from . import bot_gear
+        if bot_gear.given(session.db, session.selected_guid, bot.name):
+            return system(session, bot_gear.reset(session, bot.name))
         return system(session, f'{bot.name} already is a {class_name(klass)}.')
     level, auto, slot = bot.level, bot.auto, bot.slot
     manager.remove(session, bot)

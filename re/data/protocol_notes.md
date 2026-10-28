@@ -1110,7 +1110,7 @@ drives: Player info popup from a chat name (answer to C2S 0x0425).
 
 ## S 0x0685
 layout: u64 player guid, i32 status, then for status 4: u8 locked
-drives: DlgTrade state. 1 = trade request from that player (DlgTrade::TradeRequest; ignored players are refused with C2S 0x0687/3). 2 = trade opened with that player (resets both offers, shows DlgTrade). 3 = refused (error 0x40f). 4 = the other side locked (u8 1) / unlocked (u8 0; also clears our lock); DlgTrade::UpdateItem. 5 = cancelled (closes, error 0x410). 6 = u32 (skipped), closed (error 0x411, trade done [I]). 7 = closed with error 0x412.
+drives: DlgTrade state. 1 = trade request from that player (DlgTrade::TradeRequest; ignored players are refused with C2S 0x0687/3). 2 = trade opened with that player (resets both offers, shows DlgTrade). 3 = refused (error 0x40f). 4 = the other side locked (u8 1) / unlocked (u8 0; also clears our lock); DlgTrade::UpdateItem. 5 = cancelled (closes, error 0x410). 6 = u32 (skipped), closed (error 0x411, trade done [I]). 7 = closed with error 0x412. Status 2 needs no request first and works with any unit the client knows: DlgTrade::Show @0x100316ab4 / UpdateItem @0x100316018 read the partner's name with ObjectMgr::GetUnit(hero+0x8998), so a party bot (a Player) can be the other side (bot_gear.py).
 
 ## S 0x0686
 layout: u64 gold [I] (+0x8998), u32 (+0x89a0), i32 n, n x { u32 trade slot (0..5), u64 (skipped item guid), item body (Item vfunc +0x18 = LoadFromCreatePacket) }

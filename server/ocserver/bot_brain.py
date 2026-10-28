@@ -199,6 +199,15 @@ def best_gear(catalog, klass, level, seed=''):
     return worn
 
 
+def best_one_hand(catalog, klass, level):
+    """(entry, raw) of the best-scoring wearable one-hand main-hand weapon, or None (a bot given an
+    off-hand item while its own pick is a two-hander, bot_gear.dress)."""
+    pool = [(gear_score(r, klass), e, r) for e, rec in catalog.items() if e < REBUILD_IDS and (rec or {}).get('name')
+            for r in [rec.get('raw') or {}] if wearable(r, klass, level) and not it.is_two_handed(r)
+            and it.INV_TYPE_TO_SLOT.get(int(r.get('11', 0) or 0)) == it.MAIN_HAND_SLOT]
+    return max(pool, key=lambda x: (x[0], x[1]))[1:] if pool else None
+
+
 def pick_set(catalog, klass, level, seed=''):
     """[(entry, raw)] the pieces of the epic set a bot of `klass` wears at `level`: among the sets
     with at least two wearable pieces, those of the highest required level, then the most pieces;
