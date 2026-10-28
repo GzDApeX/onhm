@@ -528,14 +528,17 @@ class Quests:
         return code
 
     def on_kill(self, mob):
-        """Gameplay kill hook: count the creature for every active quest that wants it."""
+        """Gameplay kill hook: count the creature for every active quest that wants it. In a legend
+        run the creature's legend twin counts too (mob['twin'], gameplay.add_creature): the legend
+        bounties name the twin ("Wanted by Aryurumoka: Khaphichelur" 739 -> 2761)."""
         self.load()
         entry = mob.get('entry')
+        kinds = {entry, mob.get('twin')} - {None}
         counted = False
         for qid, state in list(self.active.items()):
             changed = False
             for i, goal in self.kill_goals(qid):
-                if entry in creatures(self.quests[qid], i) and state['kills'][i] < goal[2]:
+                if kinds & set(creatures(self.quests[qid], i)) and state['kills'][i] < goal[2]:
                     state['kills'][i] += 1
                     changed = True
                     self.s.send(0x044c, proto.build_quest_update_kill(qid, i, state['kills'][i]))
@@ -547,8 +550,9 @@ class Quests:
                 self.s.send(0x044f, proto.build_quest_can_finish(qid))
                 self.refresh_givers()
                 log.info('%s quest %d objectives complete', self.s.peer, qid)
-        if counted and not self.wanted(entry):
-            self.s.send(0x0451, proto.build_objective(entry))
+        for kind in sorted(kinds):
+            if counted and not self.wanted(kind):
+                self.s.send(0x0451, proto.build_objective(kind))
 
     def _drop_objectives(self, qid):
         """0x0451 for the quest's unfinished kill goals no other quest still wants (finished

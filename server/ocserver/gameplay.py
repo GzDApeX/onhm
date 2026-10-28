@@ -419,6 +419,8 @@ class Gameplay:
         tier = dungeon_mode.legend_tier(self.s)
         if tier:                                  # a legend creature: loot by its own level too
             self.creatures[guid].update(loot_level=own_level, legend=tier)
+        if stats is not template:                 # legend quests name the twin (quests.on_kill)
+            mob['twin'] = stats['id']
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)

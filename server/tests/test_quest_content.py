@@ -232,6 +232,27 @@ class QuestObjectTests(QuestFlowTests):
         self.send(0x447, struct.pack('<QIi', board, 23, -1))
         self.assertEqual((await self.frames())[0], (0x458, quest.build_quest_complete(23, board)))
 
+    async def test_legend_twin_kill_counts(self):
+        await self.spawn_giver()
+        await self.accept(24)                          # kill EDGAR; a legend run's CHAMELEON is his twin
+        self.game.quests.on_kill(dict(entry=CHAMELEON))
+        self.assertEqual(self.game.quests.active[24]['kills'][0], 0)
+        self.game.quests.on_kill(dict(entry=CHAMELEON, twin=EDGAR))
+        frames = await self.frames()
+        self.assertIn((0x44c, quest.build_quest_update_kill(24, 0, 1)), frames)
+        self.assertIn((0x451, quest.build_objective(EDGAR)), frames)
+
+    async def test_legend_twin_drops_its_quest_items(self):
+        await self.spawn_giver()
+        await self.accept(21)                          # wants STONE; EDGAR's rows drop it
+        tables = self.server.server_tables
+        tables['loot']['creature'] = {str(EDGAR): [1]}
+        corpse = self.game.corpses.on_kill(0x40a00000077, dict(entry=CHAMELEON, twin=EDGAR, level=1,
+                                                                pos=self.session.hero_pos))
+        self.assertIn(STONE, corpse['loot']['items'])
+        corpse = self.game.corpses.on_kill(0x40a00000078, dict(entry=CHAMELEON, level=1, pos=self.session.hero_pos))
+        self.assertNotIn(STONE, corpse['loot']['items'])
+
     async def test_festival_refilter_keeps_quest_spawns(self):
         from ocserver import festivals
         self.game.festivals = None                    # force the re-filter login runs

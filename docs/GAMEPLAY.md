@@ -1085,6 +1085,22 @@ Full layouts with addresses are in `server/ocserver/protocol/quest.py`. Summary 
   so quests.tbl column meanings are [I data], checked against the starter chain texts
   (quest 5 Alex -> Edgar, 6 "Wolves!" kill 5 Prairie Wolves, 7 loot 6 Bone Necklaces, 8 Tyler's
   stones).
+- Content check (`python3 scripts/check_content.py`, report in docs/CONTENT_CHECK.md; rerun after
+  data or spawn changes): every quest's giver, turn-in NPC, kill targets, collect sources, gates,
+  chain and rewards, plus vendors, travel, dungeon entrances and creature loot levels, from the
+  server's own data and spawn code. 2026-10-28: 1147 quests in the game, 1080 ok, 12 broken (each
+  with its reason: festival boxes, arena counts, dungeon-script bosses). Rules that came out of it
+  ([I] unless marked; game_data.build_quest_data / quest_spawns): quests.tbl col 127/131 is a
+  second item handed over on accept and kept (`provided`); a quest item whose use spell has a
+  Create Item effect (spell_effect col 7 = 20 [I data]) or only "Do Nothing" effects (type 18,
+  a script) makes the quest's missing collect item (`creates`); kill targets with no objective
+  zone stand 12 m off the turn-in point (escort ambushes); a giver-only NPC with no spawn stands
+  4 m off the turn-in point of its quest (Sayiddy); quests whose NPCs stand nowhere are cut
+  (`cut`: the Eternal Iceland chain 244..290); daily bounties with no giver/turn-in rows go to
+  the NPC taking the other dailies at their turn-in point (Arzarany, Kristna); legend twins
+  (same name, higher level than a creature spawned in a dungeon) are not placed in the world:
+  a legend run's kill counts the twin (mob['twin'], quests.on_kill) and rolls the twin's quest
+  items (loot.py). Quest spawns at the same point serve several quests (`also`).
 
 
 ## Hero curves from live readings (2026-10-28)
