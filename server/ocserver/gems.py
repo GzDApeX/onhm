@@ -19,10 +19,15 @@ Costs [C data from the client]: unlocking the n-th socket of an item takes 150 g
 1..7 takes 1, 3, 5, 10, 20, 0, 30 Removal Pliers 10079 (DAT_100d144b4) and gives the gem back;
 combining takes 3 of the same gem ("Combine 3 of the same Gems") and succeeds with 80, 40, 40, 1 %
 for levels 1..4 (DAT_100d14434, CGemCombined::_SetRateLevel); the 3 gems are used either way [I].
-Policy [I]: gear (items col 1 = 2/4) of quality 2 or better gets 3 locked sockets coloured by its
-entry (protocol/item.py default_sockets, so every item body agrees); other items have none
-(state 0, colour 0: nothing fits). Embedded gems are stored and shown;
-their stats do not count towards the hero's stats yet.
+Policy [owner, 2026-10-28]: every socket is unlocked and inlay / removal are free: gear (items
+col 1 = 2/4) of quality 2 or better has 3 open sockets coloured by its entry (protocol/item.py
+default_sockets, so every item body agrees; sockets saved locked earlier read as open), unlock
+answers OK without a cost, removal takes no Removal Pliers (it needs a free bag slot for the gem).
+The client's prices above are kept for reference only. Other items have no sockets (state 0,
+colour 0: nothing fits). Embedded gems on worn gear add their stats (items col 28..45) to the
+hero's (session._hero_stats); one Legendary gem (quality 6) at a time over the worn gear (0x11).
+The Legendary gems' Gear Mastery procs (items col 58: "ranged attacks have a chance to trigger
+Absolute Flame...") are proc spells like the set bonus procs.
 """
 import json
 import logging
@@ -41,6 +46,8 @@ REMOVE_COST = (1, 3, 5, 10, 20, 0, 30)
 COMBINE_RATE = (80, 40, 40, 1)
 GEM_CLASS = 3
 OK_UNLOCK, OK_EMBED, OK_REMOVE, OK_COMBINE, FAIL_COMBINE = 1, 4, 10, 0, 1
+ERR_LEGENDARY = 0x11
+LEGENDARY_QUALITY = 6
 ERROR = 0                # [I] any other code shows the client's "... error %d"
 
 TABLE = """
@@ -76,8 +83,28 @@ def sockets_for(session, row):
     """The item row's 3 (state, colour) pairs, or None (the body's zeros)."""
     have = stored(session.db, row['guid'])
     if have is not None:
-        return have
+        return [(OPEN if state == LOCKED else state, colour) for state, colour in have]   # all unlocked
     return default_sockets(row['entry_id'], economy.raw_of(session.server, row['entry_id']))
+
+
+def is_legendary(raw):
+    """[C data] the Legendary Lava gems are quality 6 (items col 5); the client allows one
+    "Legendary Unique Gem" (code 0x11, string 0x828)."""
+    return int((raw or {}).get('5') or 0) >= LEGENDARY_QUALITY
+
+
+def gem_stats(session, row):
+    """(stat, value) pairs of the gems embedded in an item row (items col 28..45 like gear)."""
+    from .hero_stats import ITEM_STAT_COLUMNS
+    out = []
+    for state, _ in sockets_for(session, row) or ():
+        if state > LOCKED:
+            raw = economy.raw_of(session.server, state) or {}
+            for type_col, value_col in ITEM_STAT_COLUMNS:
+                stat, value = int(raw.get(str(type_col)) or 0), int(raw.get(str(value_col)) or 0)
+                if stat and value:
+                    out.append((stat, value))
+    return out
 
 
 def gem_level(raw):
@@ -111,21 +138,14 @@ class Gems:
         r = PacketReader(payload)
         slot, socket = r.u32(), r.u32()
         row, sockets = self.item_sockets(slot, socket)
-        if sockets is None or sockets[socket - 1][0] != LOCKED:
+        if sockets is None:
             return self.reply(0x0A7D, ERROR)
-        amount, tool = UNLOCK_COST[min(len(UNLOCK_COST) - 1, sum(1 for s, _ in sockets if s != LOCKED))]
-        if tool is None:
-            npcs = self.s.gameplay.npcs if self.s.gameplay is not None else None
-            if npcs is None or npcs.money() < amount:
-                return self.reply(0x0A7D, ERROR)
-            npcs.set_money(npcs.money() - amount)
-        elif not economy.take_from_bag(self.s.db, self.s.selected_guid, tool, amount, self.s):
-            return self.reply(0x0A7D, ERROR)
-        sockets[socket - 1] = (OPEN, sockets[socket - 1][1])
+        if sockets[socket - 1][0] != LOCKED:                          # already open: say so, harmless
+            return self.reply(0x0A7D, OK_UNLOCK, slot, socket)
+        sockets[socket - 1] = (OPEN, sockets[socket - 1][1])        # free (FREE policy above)
         save(self.s.db, row['guid'], sockets)
         self.reply(0x0A7D, OK_UNLOCK, slot, socket)
-        log.info('%s unlocked socket %d of item %#x for %d %s', self.s.peer, socket, row['guid'], amount,
-                 'money' if tool is None else f'x{tool}')
+        log.info('%s unlocked socket %d of item %#x', self.s.peer, socket, row['guid'])
 
     def on_embed(self, payload):
         if not self.ready():
@@ -138,6 +158,8 @@ class Gems:
         if (sockets is None or gem is None or sockets[socket - 1][0] != OPEN
                 or int(raw.get('1') or 0) != GEM_CLASS or int(raw.get('115') or 0) != sockets[socket - 1][1]):
             return self.reply(0x0A7E, ERROR)
+        if is_legendary(raw) and self.legendary_worn(row):
+            return self.reply(0x0A7E, ERR_LEGENDARY)                   # "only one Legendary Unique Gem"
         if not economy.take_from_bag(self.s.db, self.s.selected_guid, gem['entry_id'], 1, self.s) \
                 and not self._take_exact(gem):
             return self.reply(0x0A7E, ERROR)
@@ -145,6 +167,23 @@ class Gems:
         save(self.s.db, row['guid'], sockets)
         self.reply(0x0A7E, OK_EMBED, slot, socket, gem['entry_id'])
         log.info('%s embedded gem %d in socket %d of item %#x', self.s.peer, gem['entry_id'], socket, row['guid'])
+        self.restat(row)
+
+    def legendary_worn(self, target):
+        """A Legendary gem already sits in the worn gear (or in `target`, worn or not)."""
+        from .protocol.item import EQUIP_START, EQUIP_END
+        for r in self.s.db.list_items(self.s.selected_guid):
+            if EQUIP_START <= r['slot'] < EQUIP_END or r['guid'] == target['guid']:
+                for state, _ in sockets_for(self.s, r) or ():
+                    if state > LOCKED and is_legendary(economy.raw_of(self.s.server, state)):
+                        return True
+        return False
+
+    def restat(self, row):
+        """Embedded gems count on worn gear (session._hero_stats): refresh after a change."""
+        from .protocol.item import EQUIP_START, EQUIP_END
+        if EQUIP_START <= row['slot'] < EQUIP_END:
+            self.s.refresh_hero_stats()
 
     def _take_exact(self, gem):
         """A gem outside the bag (gem bag slots): take it from its own stack."""
@@ -168,16 +207,14 @@ class Gems:
         if sockets is None or sockets[socket - 1][0] in (LOCKED, OPEN):
             return self.reply(0x0A7F, ERROR)
         gem = sockets[socket - 1][0]
-        level = gem_level(economy.raw_of(self.s.server, gem))
-        cost = REMOVE_COST[level - 1] if 1 <= level <= len(REMOVE_COST) else 1
-        if self.s.db.next_free_slot(self.s.selected_guid) is None or \
-                not economy.take_from_bag(self.s.db, self.s.selected_guid, REMOVAL_PLIERS, cost, self.s):
+        if self.s.db.next_free_slot(self.s.selected_guid) is None:     # free; the gem needs a bag slot
             return self.reply(0x0A7F, ERROR)
         sockets[socket - 1] = (OPEN, sockets[socket - 1][1])
         save(self.s.db, row['guid'], sockets)
         economy.give(self.s, gem, 1)
         self.reply(0x0A7F, OK_REMOVE, slot, socket)
-        log.info('%s removed gem %d from socket %d of item %#x (%d pliers)', self.s.peer, gem, socket, row['guid'], cost)
+        log.info('%s removed gem %d from socket %d of item %#x', self.s.peer, gem, socket, row['guid'])
+        self.restat(row)
 
     def on_combine(self, payload):
         if not self.ready():

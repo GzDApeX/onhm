@@ -537,6 +537,8 @@ class WorldSession:
         worn = [r for r in self.db.list_items(self.selected_guid) if it.EQUIP_START <= r["slot"] < it.EQUIP_END]
         equipped = {r["slot"]: self._raw(r["entry_id"]) for r in worn}
         extra = [pair for r in worn for pair in (self.item_prefix(r) or (0, ()))[1]]
+        from . import gems
+        extra += [pair for r in worn for pair in gems.gem_stats(self, r)]       # embedded gems
         # [I] timed buffs (scrolls, food, buff spells) and passive talents: hero_buffs.py
         from . import hero_buffs
         book = getattr(self.gameplay, 'book', None) if self.gameplay else None
