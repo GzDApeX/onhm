@@ -1374,7 +1374,6 @@ auras the server does not model anywhere yet (movement / attack speed, stealth, 
 school, creature armour break, "damage received" debuffs on creatures, silence on creatures):
 these show their icon only. Stacks are not kept over a relog (the buff comes back at 1).
 
-
 ### Personal loot on the world bosses (2026-10-28, `personal_loot.py`)
 - [C] The client's personal-loot window (DlgPersonalLoot) covers the creature entries its
   PersonalLoot::WorldCandidate lists: Gelinu 3832, Mato 3835, Palu the Slayer 3843 and King of the
