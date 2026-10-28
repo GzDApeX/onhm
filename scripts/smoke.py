@@ -62,6 +62,12 @@ SCENARIOS = [
     ('bot-orders', 4, ['say:.level 20', 'say:.bot add warrior', 'say:.bot add mage', 'say:.bot stay',
                        'say:.bot follow', 'say:.bot list', 'say:.bot talents', 'say:.bot remove all'],
      [r'0x0410 TeamCreate', r'joined your group']),
+    # gear to a bot through the trade window (bot_gear.py): plate refused, the hood worn and kept
+    ('bot-gear', 2, ['say:.level 20', 'say:.bot add mage', 'say:.spawn 3567 1', 'say:.spawn 3543 1', 'wait:1',
+                     'give:3567', 'give:3543', 'say:.bot gear', 'say:.bot remove all', 'say:.bot add mage',
+                     'say:.bot gear', 'say:.bot gear reset', 'give:', 'wait:1'],
+     [r"made for my class|armour", r"wearing Neutral Wisdom Hood", r"GM: '\w+: Neutral Wisdom Hood'",
+      r'gave back 1 item', r'0x0517']),
     ('legend-70', 2, ['say:.level 70', 'say:.bot party', 'raw:0x0690:01', 'say:.dungeon 25', 'wait:20',
                       'say:.dungeon leave'], [r'0x0691', r'map 25']),
     ('dungeon-queue', 1, ['say:.level 20', 'raw:0x0A07:0000000000000000', 'wait:4', 'raw:0x0A0C:01', 'wait:6'],

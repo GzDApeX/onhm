@@ -42,6 +42,8 @@ Actions (run in order; after each, frames are printed until the server goes quie
   duel:GUID         ask a player to duel (0x0196; GUID hex, 'bot' = your first party bot);
                     duelout leaves the duel area (0x019F); duelok:GUID / duelno:GUID answer one
                     ('last' = the last request); 'bot' also picks another player once seen
+  give:ENTRY[,...]  trade bag items to your first party bot (0x0687 Trade, 0x0688 offer, lock,
+                    close); 'give:' alone opens and closes the window (the bot's orders menu)
   arena:TYPE        join the arena queue (0x081C; 0 = 2v2, 1 = 3v3, 2 = 4v4); the enter confirm
                     (0x0824) is answered with 0x0812 like the client; arenaquit:TYPE, giveup
                     (0x0814), arenadata, toplist:TYPE, board:ID (weekly tournament 0x0A70)
@@ -225,6 +227,7 @@ class Client:
                 names = []
                 for _ in range(n):
                     guid, name = r.u64(), r.str16()
+                    self.team = getattr(self, 'team', []) + [guid]       # party bots for give: / duel:bot
                     r.raw(11)
                     m, inst, lvl, hp, pw, on = r.u16(), r.u64(), r.u8(), r.u8(), r.u8(), r.u8()
                     r.raw(16)
@@ -446,6 +449,12 @@ class Client:
         print(f'# in world as {name} ({self.hero:#x}); bag: '
               + ', '.join(f'{e}x{c}@{s}' for e, s, c, *_ in sorted(self.bag.values(), key=lambda v: v[1])))
 
+    def party_bot(self):
+        """The newest party member shown (a party bot), else the first other player seen."""
+        players = [p for p in getattr(self, 'players', []) if p != self.hero]
+        team = [p for p in getattr(self, 'team', []) if p in players]
+        return team[-1] if team else next(iter(players), 0)
+
     def unit(self, arg):
         """A guid argument: 'last' (last creature shown), '@ENTRY' (last creature of that entry) or hex."""
         if arg == 'last':
@@ -596,8 +605,26 @@ class Client:
         elif kind in ('summonok', 'summonno'):
             self.send(0x68C, bytes([kind == 'summonok']))
         elif kind == 'duel':
-            target = next((p for p in getattr(self, 'players', []) if p != self.hero), 0) if arg == 'bot' else int(arg, 16)
+            target = self.party_bot() if arg == 'bot' else int(arg, 16)
             self.send(0x196, struct.pack('<Q', target))
+        elif kind == 'give':                    # give:ENTRY[,ENTRY...] to your first party bot (bot_gear.py)
+            bot = self.party_bot()
+            self.send(0x687, struct.pack('<QI', bot, 1))        # Trade on its portrait: the window opens
+            self.settle()
+            slots = []
+            for entry in filter(None, arg.split(',')):
+                hit = min((s for e, s, *_ in self.bag.values() if e == int(entry) and s >= 21 and s not in slots),
+                          default=None)
+                if hit is None:
+                    print(f'   no item {entry} in the bag')
+                else:
+                    slots.append(hit)
+            if slots:
+                self.send(0x688, struct.pack('<QI6iB', bot, 0, *(slots + [-1] * 6)[:6], 0))
+                self.settle()
+                self.send(0x687, struct.pack('<QIB', bot, 4, 1))   # lock: done if the bot locked too
+                self.settle()
+            self.send(0x687, struct.pack('<QI', bot, 5))        # close (an empty window: the orders menu)
         elif kind in ('duelok', 'duelno'):
             asker = getattr(self, 'duel_from', 0) if arg == 'last' else int(arg, 16)
             self.send(0x198, struct.pack('<QBB', asker, kind == 'duelok', 1))

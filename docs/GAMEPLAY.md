@@ -1330,6 +1330,35 @@ critical spell chance by 5 %" = 4/18, 4/20, 4/90:
 They last as long as the aura (0x02b8 ends them) and are lost on logout [I]; recasting refreshes
 the timer. `.stats` lists the buffed numbers and every running buff.
 
+### Giving gear to party bots (2026-10-28)
+
+Module `bot_gear.py` (hooks in `trade.py`, `bot_menu.py`, `Bot.setup`, `Bots.add`, `.bot gear`); tests
+`test_bot_gear.py`; smoke scenario `bot-gear`; play.py `give:ENTRY[,ENTRY]`.
+
+- **In the client**: target one of your bots -> portrait -> **Trade**. The normal trade window opens
+  with the bot (S2C 0x0685 status 2 straight away: the client shows any unit it knows as the
+  partner). Put up to six items in: the bot checks each change, says in party chat what it can't
+  use ("that isn't made for my class", "I can't wear that kind of armour", "I need level 60 for
+  that", "what I wear there is much better", "one item for each slot", "not with a two-handed
+  weapon"; money: "Keep your money") and otherwise locks, showing on its side the earlier gifts
+  it will hand back. Lock yours: "Trade Successful", the items leave your bag and the bot wears
+  them (stats, set bonuses, random prefix stats; its look via 0x0315 and in every later
+  ObjectCreate). Closing the window without putting anything in opens the bot's orders menu, the
+  menu the Trade button opened before.
+- **Rules**: class mask, required level against the bot's level, armour type per class, one item
+  per slot (rings and trinkets: two), any quality. A two-hander frees the off hand and an off-hand
+  item a two-handed main hand (as `session._hands_free`); a given off-hand next to the bot's own
+  two-hander makes it take its best one-hand weapon. Gifts it replaces come back to your bag with
+  their own guid, prefix and gems (by mail when the bag is full: entry and count only).
+- **Sticks**: gifts are stored per master and bot name (`bot_gear`), with the bot's race, gender
+  and looks (`bot_keep`). Adding a bot of that class again (by hand, `.bot party`, a dungeon's auto
+  fill) brings back the same bot in its gifts. On each rebuild (login, map or level change) a gift is
+  worn unless the bot is below its level there or its own pick has become clearly better (x1.25
+  by gear_score); then it stays stored.
+- **Take back**: Invite on the bot -> class menu -> its own class gives every gift back and the bot
+  wears its own gear again; `.bot gear <name> reset` (also for a bot not in the group), `.bot gear
+  reset` for all. `.bot gear [name]` lists the gifts.
+
 ### Item set bonuses, buffs over logouts, creature armour (2026-10-28)
 - Sets [C data: item_set -> data/catalog/item_sets.json, `game_data.build_item_sets`; items col
   105 = the set]: 65 sets, bonus spells in cols 1, 3 .. 19, the one in col c needs c + 1 pieces

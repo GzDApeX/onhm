@@ -62,7 +62,7 @@ from . import bot_brain as brain
 from . import hero_buffs
 from . import bot_rotation, bot_spells, bot_talents
 from . import groups as gr
-from . import hero_stats, server_tables
+from . import bot_gear, hero_stats, server_tables
 from . import navmesh
 from . import spells as spl
 from .protocol import character as ch, world
@@ -222,11 +222,13 @@ class Bot(gr.Member):
         """Level, gear, stats and spellbook (bot_brain.py) for `level`."""
         self.level = max(1, min(brain.LEVEL_CAP, level))
         catalog = getattr(self.master.server, 'item_catalog', {})
-        self.worn = brain.best_gear(catalog, self.klass, self.level, self.name) or self.wear()
+        self.auto_worn = brain.best_gear(catalog, self.klass, self.level, self.name) or self.wear()
+        # the master's gifts over its own pick (bot_gear.py: given through the trade window)
+        self.worn, prefixes = bot_gear.dress(self, self.auto_worn)
         kit = server_tables.player_create(server_tables.load_server_tables(self.master.server), self.race, self.klass)
         # the same formulas as a hero of this class, level and gear (hero_stats.py)
         self.stats = hero_stats.compute(self.klass, self.level, {slot: raw for slot, (_, raw) in self.worn.items()},
-                                        start=kit['stats'] if kit else None)
+                                        start=kit['stats'] if kit else None, extra_stats=prefixes)
         game = self.master.gameplay
         book = game.book if game is not None else None
         # a full talent spec for its role and level (bot_talents.py): its spell lines join the kit,
@@ -1152,11 +1154,14 @@ class Bots:
             raise ValueError(f'{name} is already in your group')
         self.serial += 1
         bot = Bot(session, self.serial, klass, name or '')
-        if not name:
+        keep = None if name else bot_gear.remembered(session.db, session.selected_guid, klass, taken)
+        if keep is not None:                  # the bot that wears the master's gifts comes back
+            bot_gear.adopt(bot, keep)
+        elif not name:
             pool = [n for n in NAMES.get((bot.race, bot.gender), ()) if n.lower() not in taken]
             bot.name = random.Random(self.serial).choice(pool) if pool else f'Bot{self.serial}'
-        if level is not None:
-            bot.setup(level)
+        if level is not None or keep is not None or bot_gear.given(session.db, session.selected_guid, bot.name):
+            bot.setup(level if level is not None else bot.level)
         bot.slot = len(self.mine(session))
         bot.pos = bot.spot()
         self.by_master.setdefault(me, []).append(bot)
