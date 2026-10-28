@@ -479,7 +479,8 @@ class CreatureAI:
         fields = self.s.hero_fields
         before = fields.get(ch.F_HP, fields.get(ch.F_MAX_HP, 100))
         result, amount = defend(melee_damage(mob['level'], mob, self.rng), self.s._hero_stats()['attributes'], self.rng)
-        amount = min(before, amount)
+        from . import hero_buffs
+        amount = min(before, hero_buffs.scaled(self.s, 'damage_taken', amount))
         self.s.send(wire.MELEE_RESULT, wire.build_melee_result(guid, hero, result, amount))
         if amount == 0:
             return

@@ -108,6 +108,8 @@ class Talents:
         self.s.send(0x0294, wire.build_talent_active_resp(talent_id, rank, spent))
         self.send_points()
         self.g.refresh_kit()
+        if self.s.world_ready:
+            self.s.refresh_hero_stats()          # passive attribute talents (hero_buffs.talent_effects)
         return None
 
     def reset(self):
@@ -116,6 +118,8 @@ class Talents:
         self.s.send(0x0296, self.block())
         self.send_points()
         self.g.refresh_kit()
+        if self.s.world_ready:
+            self.s.refresh_hero_stats()          # passive attribute talents (hero_buffs.talent_effects)
 
     def block(self):
         skillsets = self.g.skillsets.get(str(self.klass()), (0, 0, 0))

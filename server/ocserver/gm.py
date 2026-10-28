@@ -272,9 +272,12 @@ class GMCommands:
         self.reply(f"{row['name']}: level {row['level']}; HP {hp['current']}/{hp['maximum']}, "
                    f"{res['name']} {res['current']}/{res['maximum']}. Original stats UNVERIFIED.", t)
         if attrs['primary_values']:
-            p = attrs['primary_values']
-            self.reply(f"Str {p['strength']}, Agi {p['agility']}, Sta {p['stamina']}, Wis {p['wisdom']}, "
-                       f"armour {attrs['armor']}.", t)
+            from . import hero_buffs, hero_stats as hs
+            a = self.s._hero_stats()['attributes']           # with buffs and passive talents
+            self.reply(f"Str {a[hs.STRENGTH]}, Agi {a[hs.AGILITY]}, Sta {a[hs.STAMINA]}, Wis {a[hs.WISDOM]}, "
+                       f"armour {a[hs.ARMOR]}, AP {a[hs.ATTACK_POWER]}, crit {a[hs.CRIT_CHANCE]:.1%}.", t)
+            for line in hero_buffs.describe(self.s):
+                self.reply('Buff: ' + line, t)
         self.reply('Level-1 base stats are playercreateinfo data (APK) where present, growth per level is [I]; gear stat bonuses are read from item data. '
                    'Combat uses prototype damage, not original formulas.', t)
 

@@ -23,7 +23,7 @@ import math
 import random
 import struct
 
-from . import hero_stats as hs
+from . import hero_buffs as hs_buffs, hero_stats as hs
 from .protocol import character as ch, combat as wire, spell as sp
 
 log = logging.getLogger(__name__)
@@ -132,7 +132,7 @@ class AutoAttack:
             amount = self.rng.randint(int(min(lo, hi)), int(max(lo, hi))) + ap_dps * speed / 1000
             crit = self.rng.random() < crit_chance
             result = sp.DAMAGE_CRIT if crit else sp.DAMAGE_HIT
-            amount = max(1, round(amount * (CRIT_MULTIPLIER if crit else 1)))
+            amount = max(1, round(hs_buffs.scaled(self.s, 'damage_done', amount * (CRIT_MULTIPLIER if crit else 1))))
             amount = min(amount, mob['hp'])
         self.send_both(wire.MELEE_RESULT, wire.build_melee_result(hero, target, result, amount))
         if amount:

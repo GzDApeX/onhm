@@ -453,6 +453,8 @@ class Gameplay:
         shared = party.kill_xp(mob) if party is not None else None   # group split (groups.py)
         amount = shared if shared is not None else progression.kill_xp(mob['level'], level, mob.get('rank', 0))
         amount = amount if level < self.s.level_cap else 0
+        from . import hero_buffs
+        amount = hero_buffs.scaled(self.s, 'xp', amount)              # Saintly Blessing +50 %...
         return self.grant_xp(amount, f"killed {mob['name']} (level {mob['level']})")
 
     def grant_xp(self, amount, reason):
@@ -566,6 +568,8 @@ class Gameplay:
         if self.closed or not self.s.world_ready or self.combat.hero_dead:
             return
         hero = ch.wire_guid(self.s.selected_guid)
+        from . import hero_buffs
+        amount = hero_buffs.scaled(self.s, 'healing_taken', amount)
         before = self.s.hero_fields.get(ch.F_HP, 100)
         value = min(self.s.hero_fields.get(ch.F_MAX_HP, 100), before + amount)
         self.s.gm.set_fields({ch.F_HP: value})

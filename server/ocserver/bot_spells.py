@@ -227,6 +227,8 @@ def apply_auras(bot, game, spell, auras, target, point, depth, rng):
             game.creatures[unit].setdefault('bot_auras', {})[(spell.id, bot.guid)] = until
         elif unit == hero:
             bot.hero_auras()[spell.id] = until
+            from . import hero_buffs
+            hero_buffs.add(bot.master, spell, auras, duration)    # a bot's buff on the hero: real stats
         elif unit in mine:
             mine[unit].add_buff(spell, auras, until)
     period = spell.period or duration

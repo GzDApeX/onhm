@@ -1310,3 +1310,23 @@ All [I] policy over the client's spell_talent / spell_new / spell_effect rows.
   resource ticks, stun / sleep / charm / root, aura icons (0x02b6 / 0x02b8) on creatures, bots and
   the master; bot buffs change its stats, max HP, damage / healing taken, absorb shield,
   invincibility and spell modifiers. Buffs on the master are shown only (its stats don't change).
+
+## Stat buffs on the hero (2026-10-28, `hero_buffs.py`)
+Scrolls, cakes, elixirs, Dan pills and blessings used from the bag, the hero's own buff spells,
+party bots' buffs on the hero and the hero's learned talents' passive auras now change the
+hero's real numbers; before, they only showed their aura icon. Aura 4 (flat) and 14 (percent)
+effects, misc = the attribute, with each code's meaning taken from the client's own spell text
+(String_Spell_en, the spell's col 7), e.g. Small Cake "critical chance, block chance, and
+critical spell chance by 5 %" = 4/18, 4/20, 4/90:
+- flat stats go in as item stats (Stamina also raises max HP, Strength attack power...): 0
+  armour, 1 HP, 2 mana, 3..9 resistances, 25..28 Str/Agi/Sta/Wis, 29 AP, 30/38 spell power,
+  31/32/34/36/37/39/40/92/94 hit/crit/block/dodge/parry/spell hit/spell crit/haste/spell haste
+  levels, 35 block value, 41 healing, 42/43 regen, 89 resilience;
+- chances in percentage points: 4/18 crit, 4/19 hit, 4/20 block, 4/22 parry, 4/90 spell crit,
+  4/93 haste, 4/95 spell haste; 14/32, 14/34, 14/40 crit / block / spell crit (Birthday Cake);
+- percent: 14/1 max HP, 14/25..28 the primaries (Horn of Honor), 14/89 resilience; 14/77-78
+  damage done (Power Bread), 14/82 kill XP (Saintly Blessing +50 %), 14/83 damage taken
+  (Merciless Potion), 14/84 healing taken.
+They last as long as the aura (0x02b8 ends them) and are lost on logout [I]; recasting refreshes
+the timer. `.stats` lists the buffed numbers and every running buff.
+

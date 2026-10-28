@@ -29,6 +29,7 @@ import random
 import time
 
 from . import spells as sp
+from . import hero_buffs
 from .protocol import character as ch, spell as wire, world
 
 log = logging.getLogger(__name__)
@@ -306,6 +307,7 @@ class SpellCaster:
                         continue
                     crit = self.crit(spell, e, mods, attributes)
                     value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
+                    value = hero_buffs.scaled(self.s, 'damage_done', value)
                     self.g.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if crit else wire.DAMAGE_HIT)
             elif e.type == sp.E_HEAL:
                 crit = self.crit(spell, e, mods, attributes)
@@ -338,6 +340,9 @@ class SpellCaster:
         for unit in units:
             self.s.send(0x02b6, wire.build_aura_add(unit, hero, spell.id, spell.visual, duration, duration, debuff))
             self.later(duration / 1000, self.aura_expired, unit, spell)
+        if on_hero:
+            from . import hero_buffs
+            hero_buffs.add(self.s, spell, auras, duration)        # scrolls, food, self-buffs: real stats
         for e in auras:
             if e.type in (sp.A_PERIODIC_DAMAGE, sp.A_PERIODIC_HEAL, sp.A_EAT, sp.A_DRINK):
                 period = spell.period or duration

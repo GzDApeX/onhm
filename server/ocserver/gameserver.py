@@ -47,7 +47,8 @@ class WorldServer:
             while data := await reader.read(65536):
                 session.feed(data)
                 await writer.drain()
-        except (ConnectionResetError, ValueError) as exc:
+        except (ConnectionError, TimeoutError, OSError, ValueError) as exc:
+            # a client that drops (reset, broken pipe, Windows' WinError 64/121 semaphore timeout)
             log.warning("%s connection error: %s", peer, exc)
         finally:
             self.sessions.discard(session)

@@ -5,7 +5,8 @@ spell_data.py). The spell runs through spellcast.py as the hero's own cast witho
 spellbook check or a cost: its cast time, cooldown (0x024f, col 17: potions 30 s) and effects
 apply as for any spell. Effects simulated for items: Health (immediate heal), Power Recover
 (mana potions), Eat / Drink auras (HP / resource every period), Teleport Spot (scrolls: col 11
-is the teleport_spot), timed attribute auras are shown only [U effect].
+is the teleport_spot), timed attribute auras (scrolls, cakes, elixirs, blessings) change the
+hero's stats, XP, damage and healing while they last (hero_buffs.py).
 
 Policy [I]: one item is used up when the cast starts; food and drink (Eat / Drink auras) only out
 of combat, as in other games of the kind; handbooks stay with crafting.py.

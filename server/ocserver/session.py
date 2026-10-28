@@ -52,6 +52,7 @@ class WorldSession:
         self.peer = peer
         self.decoder = FrameDecoder()
         self.capture = Capture(self.cfg.capture_dir, peer)
+        self.closed = False         # set by close(): late timers (dungeon_mode.after_entry...) send nothing
         self.account = None
         self.selected_guid = None
         self.selected_row = None
@@ -154,6 +155,8 @@ class WorldSession:
 
     # -- transport --------------------------------------------------------
     def send(self, opcode: int, payload: bytes = b""):
+        if self.closed:
+            return
         self.capture.record("S2C", opcode, payload)
         log.debug("%s <- %s (0x%04X) %d bytes", self.peer, s2c_name(opcode), opcode, len(payload))
         self.writer.write(encode_s2c(opcode, payload))
@@ -180,6 +183,7 @@ class WorldSession:
         instances.Instances.of(self.server).logout(self)
         if self.gameplay:
             self.gameplay.close()
+        self.closed = True
         self.capture.close()
 
     # -- character persistence ----------------------------------------------
@@ -512,8 +516,12 @@ class WorldSession:
         worn = [r for r in self.db.list_items(self.selected_guid) if it.EQUIP_START <= r["slot"] < it.EQUIP_END]
         equipped = {r["slot"]: self._raw(r["entry_id"]) for r in worn}
         extra = [pair for r in worn for pair in (self.item_prefix(r) or (0, ()))[1]]
-        return hero_stats.compute(self.selected_row["class"], level, equipped, start=server_tables.start_stats(
-            self.server, self.selected_row["race"], self.selected_row["class"]), extra_stats=extra)
+        # [I] timed buffs (scrolls, food, buff spells) and passive talents: hero_buffs.py
+        from . import hero_buffs
+        stats, self.hero_extras = hero_buffs.compute(
+            self.selected_row["class"], level, equipped, server_tables.start_stats(
+                self.server, self.selected_row["race"], self.selected_row["class"]), extra, hero_buffs.active(self))
+        return stats
 
     def item_prefix(self, row):
         """(name id, stat pairs) of a db item row's random prefix, or None."""

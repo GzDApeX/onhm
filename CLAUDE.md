@@ -16,3 +16,7 @@
   logs in headless and prints decoded replies (against `sh scripts/local_server.sh &`:
   `--host 127.0.0.1 --port 7111 --create 1 Name`). Use the PlayCover client only for a final check that the UI accepts the packets,
   with small screenshots, and read the server log over ssh instead of screenshots where possible.
+- Whole-game check: `python3 scripts/smoke.py` (own local server on 7121, ~28 scenarios through
+  the wire: quests, loot, vendors, buffs, bots, dungeons, legend, arena, guild, auction...; fails on
+  any server Traceback). `--load 40` adds 40 players at once; a name filter runs a few
+  (`smoke.py quest bots`). Run it before deploying anything gameplay-wide.

@@ -78,8 +78,14 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    creature_proto, the XP curve is fitted to quest and finder XP, loot checked per rank (no change).
    No per-level hero or XP table exists in either client, so those bases stay [I]. Still [I]:
    prices of rune items in emblems, creature armour (col 22) unused, potion/food sizes [U].
+   Stat buffs (scrolls, food, elixirs, blessings, passive talents) now change stats, done
+   2026-10-28 (`hero_buffs.py`).
 6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds
    to other players (iPhone), Android dropped.
+
+## Automated whole-game check
+`python3 scripts/smoke.py` (28 wire-level scenarios on a throwaway server, `--load N` players at
+once; all pass, 100 players at once too, 2026-10-28). Run it before each gameplay deploy.
 
 ## Suggested order
 1. A full in-client test pass of everything in "headless only" (fastest way to find what's broken).

@@ -10,7 +10,15 @@ Actions (run in order; after each, frames are printed until the server goes quie
   say:TEXT          chat line (GM commands start with ".")
   use:ENTRY         use the first bag item with this entry (C2S 0x031B)
   cast:SPELL[:GUID] cast a spell at GUID (hex), 'last' (last creature shown) or no target (0x0247)
-  target:GUID       select a target (C2S 0x0138)
+  target:GUID       select a target (C2S 0x0138); GUID may be 'last' or '@ENTRY' (the last
+                    creature of that entry shown), here and in cast/attack/loot/talk/q*
+  attack[:GUID]     target and start the auto attack (0x0138 + 0x0137)
+  loot[:GUID]       open a corpse (0x0300), take its money and items (0x0301), close it
+  talk:GUID[:QUEST] a quest giver's list or one quest (0x0442); qaccept:GUID:QUEST (0x0446),
+                    qfinish:GUID:QUEST[:CHOICE] (0x0447)
+  release           release the soul after dying (0x0501)
+  vendor:GUID       open a vendor (0x0324); buy:GUID:TAB:SLOT:ENTRY (0x0325); sell:GUID:ENTRY
+                    sells the first bag stack of ENTRY (0x0327); equip:ENTRY wears it (0x0319)
   raw:OPCODE:HEX    any C2S packet, e.g. raw:0x0443:6300000000a00400
   wait:SECONDS      just listen (cast times, timers)
   chat:TYPE:TEXT    chat on a channel (0 Speak, 1 Yell, 5 Local, 6 Global, 7 Trade, ...)
@@ -87,6 +95,8 @@ class Client:
         self.auctions = []       # rows of the last auction list
         self.hero = 0
         self.last_unit = 0
+        self.units = {}          # creature entry -> guid of the last one shown (@ENTRY in actions)
+        self.prizes = {}         # corpse guid -> item slots of the last 0x0304 loot window
         self.create = 0
         self.verbose = False
 
@@ -160,6 +170,10 @@ class Client:
             self.bag[guid] = (entry, slot, count, prefix, pairs)
         elif op == 0x94 and len(body) >= 8 and body[4:8] == b'\x0a\x04\x00\x00':
             self.last_unit = struct.unpack_from('<Q', body)[0]      # creature guid high word 0x40a
+            if len(body) >= 275:                                    # protocol/creature.py: entry at 271
+                self.units[struct.unpack_from('<I', body, 271)[0]] = self.last_unit
+        elif op == 0x304 and len(body) >= 13:                       # loot window: u64 corpse, u32 money, u8 n
+            self.prizes[struct.unpack_from('<Q', body)[0]] = list(range(body[12]))
         elif op == 0x9c and len(body) == 8:
             self.bag.pop(struct.unpack('<Q', body)[0], None)
         elif op == 0x31c and len(body) == 16:
@@ -432,6 +446,14 @@ class Client:
         print(f'# in world as {name} ({self.hero:#x}); bag: '
               + ', '.join(f'{e}x{c}@{s}' for e, s, c, *_ in sorted(self.bag.values(), key=lambda v: v[1])))
 
+    def unit(self, arg):
+        """A guid argument: 'last' (last creature shown), '@ENTRY' (last creature of that entry) or hex."""
+        if arg == 'last':
+            return self.last_unit
+        if arg.startswith('@'):
+            return self.units.get(int(arg[1:]), 0)
+        return int(arg, 16) if arg else 0
+
     def act(self, action):
         kind, _, arg = action.partition(':')
         print(f'-> {action}')
@@ -446,10 +468,48 @@ class Client:
             self.send(0x31B, struct.pack('<iQIQfff', slot, guid, 1, self.hero, 0, 0, 0))
         elif kind == 'cast':
             spell, _, target = arg.partition(':')
-            guid = self.last_unit if target == 'last' else int(target, 16) if target else 0
+            guid = self.unit(target)
             self.send(0x247, struct.pack('<IQ', int(spell), guid))
         elif kind == 'target':
-            self.send(0x138, struct.pack('<Q', int(arg, 16)))
+            self.send(0x138, struct.pack('<Q', self.unit(arg)))
+        elif kind == 'attack':
+            self.send(0x138, struct.pack('<Q', self.unit(arg or 'last')))
+            self.send(0x137)
+        elif kind == 'loot':                    # open the corpse, take the money and every item, close
+            guid = self.unit(arg or 'last')
+            self.send(0x300, struct.pack('<QB', guid, 1))
+            self.settle()
+            for slot in [-1] + self.prizes.get(guid, []):
+                self.send(0x301, struct.pack('<Qi', guid, slot))
+            self.settle()
+            self.send(0x300, struct.pack('<QB', guid, 0))
+        elif kind == 'talk':                    # a quest giver's quests (0x0442), ENTRY to open one
+            who, _, quest = arg.partition(':')
+            self.send(0x442, struct.pack('<QI', self.unit(who), int(quest or 0)))
+        elif kind == 'qaccept':
+            who, _, quest = arg.partition(':')
+            self.send(0x446, struct.pack('<QI', self.unit(who), int(quest)))
+        elif kind == 'qfinish':
+            who, quest, choice = (arg.split(':') + ['0'])[:3]
+            self.send(0x447, struct.pack('<QIi', self.unit(who), int(quest), int(choice)))
+        elif kind == 'release':                 # DlgRevival's release (0x0501)
+            self.send(0x501)
+        elif kind == 'vendor':                  # open a vendor (0x0324 -> 0x0329 goods)
+            self.send(0x324, struct.pack('<Q', self.unit(arg)))
+        elif kind == 'buy':                     # buy:GUID:TAB:SLOT:ENTRY (0x0325, count 1)
+            who, tab, slot, entry = arg.split(':')
+            self.send(0x325, struct.pack('<QIIII', self.unit(who), int(tab), int(slot), int(entry), 1))
+        elif kind in ('sell', 'equip'):         # sell:GUID:ENTRY (0x0327) / equip:ENTRY (0x0319, auto slot)
+            who, _, entry = arg.rpartition(':')
+            hits = sorted((s, g) for g, (e, s, *_) in self.bag.items() if e == int(entry) and s >= 21)
+            if not hits:
+                print(f'   no item {entry} in the bag')
+                return
+            slot, guid = hits[0]
+            if kind == 'sell':
+                self.send(0x327, struct.pack('<QiQ', self.unit(who), slot, guid))
+            else:
+                self.send(0x319, struct.pack('<iQBi', slot, guid, 0, -1))
         elif kind in ('chat', 'whisper'):
             head, _, text = arg.partition(':')
             t, name = (int(head), '') if kind == 'chat' else (2, head)
