@@ -9,7 +9,7 @@ import unittest
 from ocserver.assets import build_character_options
 from ocserver.catalog import item_facets
 from ocserver.db import Database, SCHEMA
-from ocserver import hero_stats
+from ocserver import hero_stats, progression
 from ocserver.gm import MAX_LEVEL
 from ocserver.protocol import character as ch
 from ocserver.stats_audit import equipment_stats_audit
@@ -94,7 +94,7 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertEqual([op for op, _, _ in self.sent], [0x9e, 0xa1])
         # A level change restarts the XP bar: field 3 + fields 57/58 (0 / [I] requirement).
         self.assertEqual(self.sent[0][1], struct.pack('<QIIIIII', ch.wire_guid(self.hero['guid']), 59,
-                                                      1 << 3, (1 << 25) | (1 << 26), 12, 0, 19680))
+                                                      1 << 3, (1 << 25) | (1 << 26), 12, 0, progression.required_xp(12)))
         self.assertEqual(self.sent[1][1], b'\0\0\0\0\1')
         self.assertEqual(self.db.get_character(self.hero['guid'])['level'], 12)
         self.sent.clear()

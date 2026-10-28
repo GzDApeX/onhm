@@ -1085,3 +1085,14 @@ Full layouts with addresses are in `server/ocserver/protocol/quest.py`. Summary 
   so quests.tbl column meanings are [I data], checked against the starter chain texts
   (quest 5 Alex -> Edgar, 6 "Wolves!" kill 5 Prairie Wolves, 7 loot 6 Bone Necklaces, 8 Tyler's
   stones).
+
+
+## Hero curves from live readings (2026-10-28)
+Primary stats per class and level, base HP and mana, XP to the next level, HP regained out of
+combat, attack power and kill XP come from values read off the live game's character sheet and
+XP bar, published in the ubiquitous-server project (github.com/UbiquitousCore/ubiquitous-server,
+docs/GAMEPLAY_READINGS.md, for the 1.1.4 client, levels 1-60). They are game facts; no code was
+taken. `scripts/build_player_curves.py` turns them into `server/data/catalog/player_curves.json`
+(levels 61-70 extend each curve's last band [I]); `hero_stats.attack_power` and
+`progression.kill_xp` are exact on every reading. Other races add the class's per-level gains to
+their own level-1 values from playercreateinfo [C data].
