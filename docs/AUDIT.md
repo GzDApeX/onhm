@@ -39,9 +39,18 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    Consumables from the bag (potions, food, teleport scrolls) were missing too: `consumables.py`.
    Deliberately left out: rune gold (0x0027/0x0031, no pay-to-win), server migration
    (0x0051/0x0053), the asset checksum (0x0A59).
-3. Bots: mana, resting, potions and ranged spread done 2026-10-21 (headless). Still missing: a
-   crowd-control rotation, melee standing behind / out of cleaves, they only exist while their
-   master is online, no `.bot` UI (chat commands only).
+3. ~~Bots~~ done 2026-10-24 (headless; `bots.py`, `bot_menu.py`, tests `test_bot_tactics.py`):
+   mana, resting, potions and ranged spread (2026-10-21); interrupts (stuns, sleeps, silences and
+   "Spell Interrupt" spells), the tank taunts adds off the healer (Shield Slap, morale kept for
+   it), damage bots sleep/stun one extra add of a 3+ pack and leave it alone, melee damage stands
+   behind its target, no walk ends inside an area spell; the master's death no longer ends the
+   fight (bots finish it, a monk resurrects the master, else a wipe); orders follow / stay /
+   clear / stop and party composition from the client's own UI (Trade on a bot = orders menu,
+   Invite on a bot = class menu, Invite by name "mage" / "party" = add, Kick = dismiss).
+   Re-checked headless 2026-10-28 after the balance pass (menus, `.dungeon 14` clear run).
+   Still missing: bots only exist while their master is online; the menus reuse client strings
+   (their wording is the client's, not ours); handing a bot gear by trade; an in-client look at
+   the menus, sleep icon, melee positioning and Resurrect (checklist in HANDOVER).
 4. Content that the original server scripted: AI/event scripts (the APK's 2172 `.graphml` names) are
    not shipped, so boss mechanics, scripted quests and world events are approximations [I].
    ~~Festivals, achievements, mounts, flight paths, talent presets~~ done 2026-10-21 (headless;
@@ -52,8 +61,13 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    client has none: "air autorun" (0x0AE0..2) is jump/fall telemetry with no reply, now accepted
    (`airborne.py`). Still approximations: festival mini-games that only ran from scripts (Run
    Quickly, Wisdom Questions, Boss Rush), mounts' own skills, the [U] fields of 0x0900.
-5. Many numbers are local policy [I] (damage and heal formulas, gear stat use, prices of rune items in
-   emblems, drop limits): playable but not the original balance.
+5. ~~Many numbers are local policy [I]~~ balance pass done 2026-10-23 (docs/GAMEPLAY.md "Balance"):
+   creature damage from creature_proto col 14/15 and money from col 53/54 (the 2026-10-22 build had
+   them swapped; the boss cap is gone), legend dungeons use the data's own level-60/70 twins, hero
+   HP/MP/ratings/armour follow WoW 2.x conversions (the item budgets match it) on bases fitted to
+   creature_proto, the XP curve is fitted to quest and finder XP, loot checked per rank (no change).
+   No per-level hero or XP table exists in either client, so those bases stay [I]. Still [I]:
+   prices of rune items in emblems, creature armour (col 22) unused, potion/food sizes [U].
 6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds
    to other players (iPhone), Android dropped.
 
@@ -61,5 +75,5 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
 1. A full in-client test pass of everything in "headless only" (fastest way to find what's broken).
 2. Player-to-player visibility (in progress), then real multiplayer checks with two accounts.
 3. The remaining packets in Missing 2.
-4. Bots: mana/rest, positioning, a simple party UI (gossip or chat menu).
+4. ~~Bots: mana/rest, positioning, a simple party UI~~ done (needs an in-client look, HANDOVER).
 5. Balance pass on the [I] numbers using the APK tables where they exist.

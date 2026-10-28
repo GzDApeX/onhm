@@ -21,11 +21,14 @@ class/level stat table: tables.bin has `character_class`/`character_race` only, 
   14 Wis, 15 AP, 16 ranged AP, 17 hit, 18 crit, 20 block, 21 block value, 22 dodge, 23 parry,
   24 spell power, 25 spell hit, 26 spell crit, 27 healing, 28/29 MP/HP per 8 s, 46..51 school
   spell power, 59 resilience, 60 haste, 61 spell haste).
-- [I] everything else in `server/ocserver/hero_stats.py`: per-class Str/Agi/Sta/Wis base and
-  growth, max HP = 50 + 2*Sta + 8*L + 0.9*L^2 (+ item Health; tuned just above the median
-  creature_proto HP per level), MP = 20 + 3*Wis + 5*L (+ item Mana), Morale/Vigor fixed 100,
-  AP = 2*Str, ranged AP = 2*Agi, 14 AP = 1 DPS, rating -> chance = r / (100 + 20*L) (+5% base
-  crit/dodge), armour +2 per Agi, mitigation = armour / (armour + 400 + 85*L), unarmed 1-2 / 2.0 s.
+- [I] everything else in `server/ocserver/hero_stats.py`, fitted in the 2026-10-23 balance pass
+  (section "Balance" below): per-class Str/Agi/Sta/Wis growth; max HP = 60 + 6*L + 0.75*L^2 +
+  1 per Sta up to 20 + 10 per Sta beyond (+ item Health); MP = 60 + 15*L + 1 per Wis up to 20 +
+  15 per Wis beyond (+ item Mana); Morale/Vigor fixed 100; AP = 2*Str, ranged AP = 2*Agi, 14 AP =
+  1 DPS; ratings by the WoW 2.x table at 70 (crit 22.08 per 1 %, hit 15.77, dodge 18.92, parry
+  23.65, block 7.88, haste 15.77, spell hit 12.62, resilience 39.42) x (20 + L) / 90 below 70
+  (+5 % base crit/dodge); armour +2 per Agi; mitigation = armour / (armour + 400 + 85*L) below
+  60, armour / (armour + 467.5*L - 22167.5) from 60, max 75 %; unarmed 1-2 / 2.0 s.
 - [C] resource label by class (UpdateProperty @0x10019f268, field 33): 1 Morale, 3 Vigor, else MP.
 
 Sent: hero 0x94 (Hero tail, full HP/resource), 0x315/0x31A after equip (plus 0x9E when max
@@ -88,9 +91,62 @@ unless marked; the value column is what the server sends.
 | 71 | 0x124 | f32 PVP damage reduction | [I] chance (cap 50%) |
 
 Equipment slots 13/14/15 as main hand / off hand / ranged are [I] (protocol/item.py).
-Not modelled: set bonuses, enchants/gems, buffs, talents, the bit-31 highlight, and any
-original rating conversions. Crocodile 807 still uses inferred level 6 / HP 183; its raw
+Not modelled: set bonuses, enchants/gems, buffs, talents, the bit-31 highlight; the original
+rating conversions are [U] (WoW 2.x's are used, see "Balance"). Crocodile 807 still uses inferred level 6 / HP 183; its raw
 column 8 (224) is unresolved. Use `.stats` or `.stats mob 807` to inspect.
+
+### Balance (2026-10-23)
+
+Where every combat number now comes from. [C data] = the game's own table values (no client
+code reads them, so applying them is still [I]); [I] = fitted policy with the reason given.
+
+- **No per-level hero table exists.** iOS tables.bin (297 tables), the APK's tables.bin (312) and
+  conf.bin (315) were listed in full: only playercreateinfo carries (level-1) stats; neither the
+  iOS binary nor the APK's libgame.so holds a level -> HP/XP array (scan for long increasing u32
+  runs). ChrBasePage::UpdateProperty @0x10019f268 only displays what 0x0099 sends.
+- **creature_proto columns** [I data, strong]: the table follows ArcEmu's creature_proto order:
+  col 1 type (1 humanoid, 2 beast, 9 critter...), 3 rank, 4/5 level, 6 reaction, 7/8 HP, 9 mana,
+  10 scale, 11 NPC flags, 12 attack ms, 14/15 melee damage, 16 ranged attack ms, 17/18 ranged
+  damage, 19 respawn, 22 armour (unused so far), 53/54 money in copper. Evidence for 14/15 =
+  damage and 53/54 = money: 14/15 is on 3399 of 3879 templates, spreads ~1.1x (a weapon), the
+  level-2 Timber Wolf has 2-3 (WoW's own wolf), and level-70 trash 440-530 against level-70
+  epic weapons of 120-236 DPS; 53/54 is on 77 % of hostile humanoids but 6 % of beasts and no
+  critters (WoW's coin rule), spreads ~1.8x and repeats per level (778-1369 on 51 level-60
+  elites), and the level-20 Knahswahs Executioner would otherwise one-shot any level-20 hero
+  (1628-2042 against ~900 HP; 14/15 says 45-56). The 2026-10-22 build read 53/54 as damage with a
+  stopgap boss cap; the cap is gone.
+- **Creature damage per swing** [C data] col 14/15; medians: level 1 7, 10 20, 20 51, 40 208,
+  60 366, 70 488 (open-world level-70 trash 3990 HP / 450-530); level-70 group elites (rank 2)
+  20,552 HP / 3400-4100; level-70 dungeon bosses 1700-3100 (Leonhart 2877-3095, Lendoerl 67
+  2543-2900 every 1.5 s); world bosses 2-5 M HP / 5000-12,500. Templates without 14/15 use the
+  level median x the rank's data median: rank 1 x1.3, 2 x1.4, 3 x5.0, 4 x6.6, 5 x3.8.
+- **Hero HP / MP** [I]: WoW 2.x conversions (10 HP per Stamina, 15 MP per Wisdom past 20),
+  because the item budgets are WoW 2.x's [C data: a level-3 gem is +15 Str = +22 Sta = +30 AP =
+  +18 spell power = +33 healing = +15 rating]. The per-level base is fitted to creature_proto: an
+  unequipped hero has 0.9-1.5x a same-level normal's HP and takes 10-20 of its swings to die; MP holds
+  ~4 rank-1 Fireballs (27 MP) at level 1 and 10-20 max-rank ones (462 MP) at 70. [U] potions and
+  food are bigger than that (level-70 Arena Healing Potion 5110-6385 HP, food 10,000 HP / 15,000
+  MP); they may have been tuned for PvP.
+- **Ratings and armour** [I]: WoW 2.x rating table at 70 (hero_stats.RATING_70), (20 + L) / 90 of
+  it below; WoW 2.x armour curve (hero_stats.armor_mitigation, attacker = hero level).
+- **XP** [I] fitted to [C data] rewards: required = 120 L^2 + 200 L (320 at 1, 14,000 at 10,
+  585,120 at 69); quests.tbl col 108 grows as ~6 L^2 (20 quests a level, as in WoW; all quests
+  of 60-69 give 6.3 M against 5.0 M needed), the finder's dungeon_reward XP is a third to half a
+  level (7400 for Knahswahs at 10). Kill XP = 45 + 5 L + 0.4 L^2, x2 for ranks 1-5 (WoW's elite
+  rule), with the old level-difference rules.
+- **Legend creatures** [C data]: 114 of the 132 hostile templates spawned in legend dungeons have
+  a same-name twin at the legend level (60, or 70-73) with its own HP and damage (Knahswahs Bone
+  Golem 800 HP / 13-16 -> 6856 / 525-630, the Executioner 2500 / 45-56 -> 100,000 / 2600-2700);
+  `dungeon_mode.DungeonModes.twin`. The rest keep the [I] median-HP and damage-curve scaling.
+- **Loot** [C data rows]: offline rolls over every spawned hostile template (200 kills each):
+  trash 0.7-0.9 items a kill, 4-5 % with a Good+ gear piece, 15-28 % empty; elites (rank 1)
+  1.4-1.6 items, ~50 % Good+; bosses 1.4-3.3 items, ~60 % Superior+, 11 % Epic at 60+; money from
+  col 53/54. No change needed.
+- **Headless check** (local server, play.py, 2026-10-23): a level-70 warrior in bot best gear
+  (11,885 HP, 26,566 armour, 72 %) killed a level-70 Giant Woods Bear (3990 HP) with 13 auto
+  attacks taking ~145 a swing, and took ~830 a swing from Leonhart (level-70 boss); a level-70
+  mage in best gear (8135 HP, 10,610 MP) killed the bear with 3 Fireballs (~1890 each) and took
+  ~440 a swing from it; Leonhart hit the mage for ~2600 a swing, which it survived 3 times.
 
 ### Existing prototype features
 
@@ -296,20 +352,22 @@ The skills/world part is an **experimental local prototype**:
   level range; each item rolls its own percent chance and count range (stacks, e.g. Poor Fur x1..3
   from a level-7 bear); the feature's drop limits then top up (chance-weighted) or trim the list.
   Quest items (any quest's collect objective) drop only while an active quest still needs them.
-  Money is creature_proto col 14..15 [I data] (Timber Wolf 2..3 copper). Creatures with no loot rows
-  (198 of 1309 spawned hostile templates: rabbits, dummies, test templates) keep the old [I] roll:
-  level x 3..8 money, 35% chance of one common item within 5 levels. Every kill logs
+  Money is creature_proto col 53..54 in copper [I data] (until 2026-10-23 col 14..15, which is the
+  swing damage: see "Balance"); humanoids carry it, beasts rarely, critters never. Creatures with
+  no loot rows (198 of 1309 spawned hostile templates: rabbits, dummies, test templates) roll that
+  money and an [I] 35% chance of one common item within 5 levels. Every kill logs
   `loot [table]` or `loot [invented]` with the contents. Headless check (2026-10-20, local server):
   a Timber Wolf 757 (level 2) dropped 2 copper + Broken Tooth Fragment 5953 (its "Beast_1" feature:
   5953 23%, 5959 5%, at least one), both picked up; 20,000 offline rolls give 5953 83%, 5959 18%,
   each "1~2" gear item ~0.5%, Young Lobo 0.02%.
 - Hostile creatures fight back (`server/ocserver/combat.py`, `creature_ai_enabled`, default on).
   A wildlife creature aggroes when you damage it or come within 6 units, chases at speed 5
-  (the hero moves at 7, so you can escape), stops at 3 units and swings every 2 s for
-  `4 + 2*creature_level` damage, shown as a swing plus a floating number over the hero.
+  (the hero moves at 7, so you can escape), stops at 3 units and swings every creature_proto
+  col 12 ms for col 14..15 damage [C data] (`combat.creature_damage`; "Balance" below), shown as
+  a swing plus a floating number over the hero.
   [I] Each swing rolls against the hero's defence (`combat.defend`, values from hero_stats, so
   gear counts): 5% miss, then dodge, parry and block chance, then armour mitigation
-  (`armor / (armor + 400 + 85*level)`, max 75%); a block takes off the block value. Avoided
+  (`hero_stats.armor_mitigation`, max 75%); a block takes off the block value. Avoided
   swings show the word (result codes 0 Miss, 1 Dodge, 2 Parry, 4 Block: [C] they map to
   strings 11..14; the words are [I] from the order in string.bin) and do no damage.
   It leashes home (and refills HP) past 40 units from its spawn or from you. Training dummies
@@ -1027,3 +1085,14 @@ Full layouts with addresses are in `server/ocserver/protocol/quest.py`. Summary 
   so quests.tbl column meanings are [I data], checked against the starter chain texts
   (quest 5 Alex -> Edgar, 6 "Wolves!" kill 5 Prairie Wolves, 7 loot 6 Bone Necklaces, 8 Tyler's
   stones).
+
+
+## Hero curves from live readings (2026-10-28)
+Primary stats per class and level, base HP and mana, XP to the next level, HP regained out of
+combat, attack power and kill XP come from values read off the live game's character sheet and
+XP bar, published in the ubiquitous-server project (github.com/UbiquitousCore/ubiquitous-server,
+docs/GAMEPLAY_READINGS.md, for the 1.1.4 client, levels 1-60). They are game facts; no code was
+taken. `scripts/build_player_curves.py` turns them into `server/data/catalog/player_curves.json`
+(levels 61-70 extend each curve's last band [I]); `hero_stats.attack_power` and
+`progression.kill_xp` are exact on every reading. Other races add the class's per-level gains to
+their own level-1 values from playercreateinfo [C data].

@@ -15,7 +15,28 @@ Slot readers: ChrBasePage::UpdateProperty @0x10019f268 (page+8 = struct+0, _Init
 ChrDefensePage @0x1001a1a28. Slots shown with SetSWFAccPropText(.., true) @0x10036265c draw in
 a highlight colour when bit 31 is set; it is never set here. Full table: docs/GAMEPLAY.md.
 """
+import json
 import struct
+from pathlib import Path
+
+# Live-game readings per class and level (scripts/build_player_curves.py: Str/Agi/Sta/Wis, base
+# HP and mana, XP to level, HP regen), levels 1..60 as read, 61..70 extended.
+CURVES_PATH = Path(__file__).resolve().parents[1] / 'data' / 'catalog' / 'player_curves.json'
+_CURVES = None
+
+
+def curves():
+    global _CURVES
+    if _CURVES is None:
+        _CURVES = json.loads(CURVES_PATH.read_text()) if CURVES_PATH.exists() else {}
+    return _CURVES
+
+
+def _at(table, level):
+    if not table:
+        return None
+    level = max(1, min(70, level))
+    return table.get(str(level)) if str(level) in table else table.get(level)
 
 ATTR_U32 = 72
 ATTR_OFFSETS = (list(range(0x00, 0x6c, 4)) + list(range(0x70, 0x88, 4)) + [0x8c, 0x88, 0x90, 0x94]
@@ -89,6 +110,14 @@ def base_primary(klass: int, level: int, start=None) -> list[int]:
     """Str, Agi, Sta, Wis for a class at a level. `start`: the race/class's level-1 values from
     playercreateinfo col 11..14 ([C data], server_tables.py); without it the [I] CLASS_PROFILES
     bases. The per-level gains are [I] either way."""
+    table = curves().get('primary', {}).get(str(klass))
+    if table:
+        # [C data: live readings] a Human of the class; another race adds the same gains to its
+        # own level-1 values (playercreateinfo)
+        now, first = _at(table, level), _at(table, 1)
+        if start and len(start) == 4:
+            return [int(s + n - f) for s, n, f in zip(start, now, first)]
+        return list(now)
     profile = CLASS_PROFILES.get(klass, CLASS_PROFILES[1])
     if start and len(start) == 4:
         profile = [(base, gain) for base, (_, gain) in zip(start, profile)]
@@ -96,22 +125,78 @@ def base_primary(klass: int, level: int, start=None) -> list[int]:
     return [int(base + gain * (level - 1)) for base, gain in profile]
 
 
-def base_max_hp(stamina: int, level: int) -> int:
-    """[I] Tuned so a hero is a little tougher than a median creature_proto row of its level
-    (col 7: ~84 HP at level 1, ~290 at 10, ~5100 at 70)."""
-    return int(50 + 2 * stamina + 8 * level + 0.9 * level * level)
+# Balance notes (2026-10-23 balance pass). No per-level hero stat table exists in either client:
+# iOS tables.bin (297 tables), the APK's tables.bin (312) and conf.bin (315) were listed in full;
+# only playercreateinfo carries level-1 stats, and no level -> HP/XP array is in the iOS binary
+# or the APK's libgame.so (scan for increasing u32 runs). ChrBasePage::UpdateProperty
+# @0x10019f268 only shows what 0x0099 sends. So the per-level bases below stay [I], but they are
+# fitted to the game's own numbers:
+#   * [C data] item budgets are WoW 2.x's: a level-3 gem is +15 Str = +15 Agi = +15 Wis = +22 Sta =
+#     +30 AP = +18 spell power = +33 healing = +15 crit/dodge/haste rating (String_Item 11420..),
+#     so stamina, wisdom and ratings convert the WoW 2.x way (10 HP per Stamina and 15 MP per
+#     Wisdom past the first 20, the 2.x rating tables, the 2.x armour curve).
+#   * [C data] creature_proto: a same-level normal (rank 0) has 0.7-1.1x an unequipped hero's HP
+#     and needs 10-20 of its swings (col 14/15) to kill one, as in WoW: level 1 93 HP /
+#     7 per swing, 20: 738 / 51, 40: 1736 / 208, 60: 3660 / 366, 70 (open world): 3900 / 470.
+#   * [C data] spells: max-rank Fireball costs 462 MP and Rapid Healing 945 at 70, rank 1 27 and 56;
+#     the MP pool holds ~4 rank-1 nukes at level 1 and ~10 (unequipped) to ~20 (raid gear) at 70.
+#   [U] potions and food are bigger than these pools (level-70 Arena Healing Potion 5110-6385 HP,
+#     food 10,000 HP / 15,000 MP): they may have been tuned for PvP or the legend content.
+def base_max_hp(stamina: int, level: int, klass: int = 0) -> int:
+    """[I] 60 + 6 L + 0.75 L^2, plus 1 HP for each of the first 20 Stamina and 10 for each
+    point after (WoW 2.x). Unequipped warriors: 86 at 1, 970 at 20, 4650 at 60, 5945 at 70."""
+    base = _at(curves().get('base_hp', {}).get(str(klass)), level)
+    if base is not None:
+        return int(base + 10 * stamina)     # [C data: live readings] class base + 10 per Stamina
+    return int(60 + 6 * level + 0.75 * level * level + min(stamina, 20) + 10 * max(0, stamina - 20))
 
 
 def base_max_resource(klass: int, wisdom: int, level: int) -> int:
-    """[I] MP pool from Wisdom; Morale and Vigor are fixed 100-point pools."""
+    """[I] MP: 60 + 15 L, plus 1 for each of the first 20 Wisdom and 15 for each point after
+    (WoW 2.x Intellect). Morale and Vigor are fixed 100-point pools."""
     if klass in RESOURCE_NAMES:
         return FIXED_RESOURCE_MAX
-    return 20 + 3 * wisdom + 5 * level
+    base = _at(curves().get('base_mana', {}).get(str(klass)), level)
+    if base is not None:
+        return int(base + 15 * wisdom)      # [C data: live readings] class base + 15 per Wisdom
+    return 60 + 15 * level + min(wisdom, 20) + 15 * max(0, wisdom - 20)
 
 
-def rating_chance(rating: int, level: int, base: float = 0.0, cap: float = 0.75) -> float:
-    """[I] Rating -> chance (0..1)."""
-    return min(cap, base + rating / (100 + 20 * max(1, level)))
+# [I] Rating points for 1 % at level 70: WoW 2.x's combat rating table (the item budgets above
+# match it). Lower levels need (20 + L) / 90 of that (WoW's own low-level scaling is far steeper,
+# and this game's level-10 gear already carries ratings).
+RATING_70 = {'hit': 15.77, 'crit': 22.08, 'haste': 15.77, 'spell_hit': 12.62, 'spell_crit': 22.08,
+             'spell_haste': 15.77, 'dodge': 18.92, 'parry': 23.65, 'block': 7.88, 'resilience': 39.42}
+
+
+def rating_chance(rating: int, level: int, base: float = 0.0, cap: float = 0.75, kind: str = 'crit') -> float:
+    """[I] Rating -> chance (0..1) for a rating kind of RATING_70 at `level`."""
+    per_percent = RATING_70[kind] * (20 + max(1, min(70, level))) / 90
+    return min(cap, base + rating / (100 * per_percent))
+
+
+def armor_mitigation(armor: int, level: int) -> float:
+    """[I] WoW 2.x: armour / (armour + 400 + 85 L) below level 60, armour / (armour + 467.5 L -
+    22167.5) from 60, at most 75 %. A same-level attacker is assumed."""
+    k = 400 + 85 * level if level < 60 else 467.5 * level - 22167.5
+    return min(0.75, armor / (armor + k)) if armor > 0 else 0.0
+
+
+def attack_power(klass: int, level: int, strength: int, agility: int) -> int:
+    """[C data: live readings, exact on every row] warrior 3L + 2 Str - 20, mage 3L + Str - 6,
+    ranger 2L + Str + Agi - 20, monk 2L + 2 Str - 20."""
+    return max(0, {1: 3 * level + 2 * strength - 20, 2: 3 * level + strength - 6,
+                   3: 2 * level + strength + agility - 20, 4: 2 * level + 2 * strength - 20}
+                  .get(klass, 2 * strength))
+
+
+def hp_regen(klass: int, stamina: int) -> int:
+    """HP back per 8 s out of combat: a + b x Stamina fitted per class to the live readings
+    (warrior exactly 9 + 2 Sta)."""
+    fit = curves().get('regen', {}).get(str(klass))
+    if not fit:
+        return 2 + stamina // 10
+    return max(1, round(fit[0] + fit[1] * stamina))
 
 
 def item_bonuses(equipped_raws) -> dict[int, int]:
@@ -148,7 +233,7 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
     b = lambda stat: bonus.get(stat, 0)
     strength, agility, stamina, wisdom = (
         v + b(t) for v, t in zip(base_primary(klass, level, start), (IT_STR, IT_AGI, IT_STA, IT_WIS)))
-    max_hp = base_max_hp(stamina, level) + b(IT_HEALTH)
+    max_hp = base_max_hp(stamina, level, klass) + b(IT_HEALTH)
     max_resource = base_max_resource(klass, wisdom, level)
     if klass not in RESOURCE_NAMES:
         max_resource += b(IT_MANA)
@@ -156,7 +241,7 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
     a = [0] * ATTR_U32
     a[STRENGTH], a[AGILITY], a[STAMINA], a[WISDOM] = strength, agility, stamina, wisdom
     a[ARMOR] = bonus.get('armor', 0) + b(IT_ARMOR) + 2 * agility          # [I] +2 per Agility
-    a[HP_REGEN] = 2 + stamina // 10 + b(IT_HP_REGEN)                         # [I]
+    a[HP_REGEN] = hp_regen(klass, stamina) + b(IT_HP_REGEN)                  # per 8 s
     a[RESOURCE_REGEN] = (0 if klass in RESOURCE_NAMES else 2 + wisdom // 5) + b(IT_MANA_REGEN)  # [I]
 
     main = _weapon(equipped.get(MAIN_HAND)) or UNARMED
@@ -169,34 +254,34 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
         a[RANGED_MIN], a[RANGED_MAX], a[RANGED_SPEED] = ranged
 
     # [I] attack power: 2 per Strength (melee) / Agility (ranged); 14 AP = 1 DPS.
-    a[ATTACK_POWER] = 2 * strength + b(IT_AP)
+    a[ATTACK_POWER] = attack_power(klass, level, strength, agility) + b(IT_AP)
     a[AP_DPS] = a[ATTACK_POWER] / 14
-    a[RANGED_AP] = 2 * agility + b(IT_RANGED_AP)
+    a[RANGED_AP] = (attack_power(3, level, strength, agility) if klass == 3 else 2 * agility) + b(IT_RANGED_AP)
     a[RANGED_AP_DPS] = a[RANGED_AP] / 14
     a[HIT], a[CRIT], a[HASTE] = b(IT_HIT), b(IT_CRIT), b(IT_HASTE)
-    a[HIT_CHANCE] = a[RANGED_HIT_CHANCE] = rating_chance(a[HIT], level)
-    a[CRIT_CHANCE] = rating_chance(a[CRIT], level, base=0.05)
-    a[HASTE_RATIO] = rating_chance(a[HASTE], level)
+    a[HIT_CHANCE] = a[RANGED_HIT_CHANCE] = rating_chance(a[HIT], level, kind='hit')
+    a[CRIT_CHANCE] = rating_chance(a[CRIT], level, base=0.05, kind='crit')
+    a[HASTE_RATIO] = rating_chance(a[HASTE], level, kind='haste')
 
     spell_power = wisdom + b(IT_SPELL_POWER)                                  # [I] +1 per Wisdom
     for slot, school in zip(SPELL_POWER, IT_SCHOOL_SPELL_POWER):
         a[slot] = spell_power + b(school)
     a[HEALING_POWER] = wisdom + b(IT_HEALING)
     a[SPELL_HIT], a[SPELL_CRIT], a[SPELL_HASTE] = b(IT_SPELL_HIT), b(IT_SPELL_CRIT), b(IT_SPELL_HASTE)
-    a[SPELL_HIT_CHANCE] = rating_chance(a[SPELL_HIT], level)
-    a[SPELL_CRIT_CHANCE] = rating_chance(a[SPELL_CRIT], level, base=0.05)
-    a[SPELL_HASTE_RATIO] = rating_chance(a[SPELL_HASTE], level)
+    a[SPELL_HIT_CHANCE] = rating_chance(a[SPELL_HIT], level, kind='spell_hit')
+    a[SPELL_CRIT_CHANCE] = rating_chance(a[SPELL_CRIT], level, base=0.05, kind='spell_crit')
+    a[SPELL_HASTE_RATIO] = rating_chance(a[SPELL_HASTE], level, kind='spell_haste')
 
-    a[MITIGATION] = min(0.75, a[ARMOR] / (a[ARMOR] + 400 + 85 * level))     # [I] WoW-like curve
+    a[MITIGATION] = armor_mitigation(a[ARMOR], level)
     a[DODGE], a[PARRY], a[BLOCK] = b(IT_DODGE), b(IT_PARRY), b(IT_BLOCK)
     a[BLOCK_VALUE] = b(IT_BLOCK_VALUE)
-    a[DODGE_CHANCE] = rating_chance(a[DODGE], level, base=0.05)
-    a[PARRY_CHANCE] = rating_chance(a[PARRY], level)
-    a[BLOCK_CHANCE] = rating_chance(a[BLOCK], level)
+    a[DODGE_CHANCE] = rating_chance(a[DODGE], level, base=0.05, kind='dodge')
+    a[PARRY_CHANCE] = rating_chance(a[PARRY], level, kind='parry')
+    a[BLOCK_CHANCE] = rating_chance(a[BLOCK], level, kind='block')
     for slot, school in zip(RESISTANCE, IT_RESIST):
         a[slot] = b(school) + b(IT_ALL_RESIST)
     a[RESILIENCE] = b(IT_RESILIENCE)
-    a[PVP_REDUCTION] = rating_chance(a[RESILIENCE], level, cap=0.5)
+    a[PVP_REDUCTION] = rating_chance(a[RESILIENCE], level, cap=0.5, kind='resilience')
     return dict(max_hp=max_hp, max_resource=max_resource, resource=resource_name(klass),
                 attributes=a)
 

@@ -1,8 +1,9 @@
 """Hostile creature AI: idle roaming, aggro, chase, melee, leash, hero death and release.
 
 Wire shapes are in protocol/combat.py. Everything numeric here is [I] local policy, not
-reversed server rules: radii, speeds, swing cooldown, damage from creature level, the HP
-refill after a leash, roam pauses and the respawn point. Training dummies never aggro or move.
+reversed server rules: radii, speeds, the HP
+refill after a leash, roam pauses and the respawn point. Swing damage and attack time are the
+template's own creature_proto columns [C data] (creature_damage below). Training dummies never aggro or move.
 
 Roaming: an idle creature with a wander radius (creature_spawns col 27, gameplay.wander_radius)
 walks to a random point within that radius of its spawn point, waits, and picks another. Each
@@ -71,29 +72,28 @@ def average_damage(level, mob=None):
     return 4 + 2 * max(1, level)
 
 
-# Creature melee [C data] creature_proto col 53/54 = damage per swing (min, max), col 12 = attack
-# time in ms; col 3 rank. About a quarter of the templates carry damage; the rest use the median
-# of ranks 0-2 at their level (interpolated) times RANK_FACTOR, the data's own ratios [I].
-RANK_FACTOR = {3: 7.0, 4: 20.0, 5: 20.0}
-DAMAGE_SPREAD = 0.15                   # [I] +- around the median for templates without a range
-BOSS_CAP = 0.5                         # [I] a boss swing is at most half a geared same-level tank's HP
-
-
-def reference_hp(level):
-    """[I] Max HP of a geared hero of `level` (hero_stats with bot_brain.best_gear: 826 at 20,
-    4448 at 60, 6176 at 70), as 1.26 x level^2."""
-    return max(300.0, 1.26 * level * level)
+# Creature melee [C data] creature_proto col 14/15 = damage per swing (min, max), col 12 = attack
+# time in ms, col 3 rank. The table follows ArcEmu's creature_proto order: col 7/8 HP, 9 mana,
+# 10 scale, 11 NPC flags, 12 attack time, 14/15 damage, 16 ranged attack time, 17/18 ranged
+# damage, 19 respawn, 22 armour [I data]; col 53/54 is the money range (copper): humanoids carry
+# it, beasts mostly and critters never do, and its spread (max/min ~1.8) is a coin roll's, not a
+# weapon's (14/15: ~1.1). Col 14/15 is on 3399 of the 3879 templates; the rest use the median of
+# ranks 0-2 at their level (interpolated) times RANK_FACTOR: the medians of each rank's col 14/15
+# over the rank-0..2 median of its level [C data]. No cap: the data's bosses hit 4-7x a normal.
+RANK_FACTOR = {1: 1.3, 2: 1.4, 3: 5.0, 4: 6.6, 5: 3.8}
+DAMAGE_SPREAD = 0.05                   # [I] +- around the median for templates without a range
+DAMAGE_COLS = ('14', '15')
 
 
 def damage_curve(templates):
-    """level -> median per-swing damage of ranks 0-2 templates with col 53/54, every level 1..80."""
+    """level -> median per-swing damage of ranks 0-2 templates with col 14/15, every level 1..80."""
     import statistics
     by = {}
     for c in templates.values():
         raw = c.get('raw') or {}
-        hi = int(raw.get('54', 0) or 0)
+        hi = int(raw.get(DAMAGE_COLS[1], 0) or 0)
         if hi and int(raw.get('3', 0) or 0) in (0, 1, 2):
-            lo = int(raw.get('53', 0) or 0)
+            lo = int(raw.get(DAMAGE_COLS[0], 0) or 0)
             by.setdefault(int(raw.get('4', 1) or 1), []).append((lo + hi) / 2)
     known = sorted((lvl, statistics.median(v)) for lvl, v in by.items())
     curve = {}
@@ -117,17 +117,13 @@ def creature_damage(curve, template, level, native=None):
     raw = (template or {}).get('raw') or {}
     native = native or level
     rank = int(raw.get('3', 0) or 0)
-    lo, hi = int(raw.get('53', 0) or 0), int(raw.get('54', 0) or 0)
+    lo, hi = (int(raw.get(c, 0) or 0) for c in DAMAGE_COLS)
     if not hi:
         mid = curve.get(min(80, max(1, native)), 4 + 2 * native) * RANK_FACTOR.get(rank, 1.0)
         lo, hi = mid * (1 - DAMAGE_SPREAD), mid * (1 + DAMAGE_SPREAD)
     if level != native:
         k = curve.get(min(80, max(1, level)), 1) / max(1.0, curve.get(min(80, max(1, native)), 1))
         lo, hi = lo * k, hi * k
-    if rank in RANK_FACTOR:
-        cap = BOSS_CAP * reference_hp(level)
-        if hi > cap:
-            lo, hi = lo * cap / hi, cap
     return max(1, round(lo)), max(1, round(hi))
 
 
@@ -264,7 +260,13 @@ class CreatureAI:
         hero = self.hero()
         bots = self.bots()
         alive = {g: t for g, t in (mob.get('threat') or {}).items()
-                 if (g == hero) or (g in bots and bots[g].alive and bots[g].map_id == self.s.map_id)}
+                 if (g == hero and not self.hero_dead) or (g in bots and bots[g].alive and bots[g].map_id == self.s.map_id)}
+        if not alive and self.hero_dead:
+            # the hero is down: the creature turns on the nearest bot still standing
+            standing = self.party_alive()
+            if standing:
+                b = min(standing, key=lambda b: math.dist(b.pos, mob['pos']))
+                return b.guid, b.pos, b
         best = max(alive, key=alive.get) if alive else hero
         current = mob.get('victim', hero)
         # [I] stickiness: keep the current target until another has 10 % more threat
@@ -451,7 +453,7 @@ class CreatureAI:
         if victim != mob.get('victim', self.hero()):
             mob['victim'] = victim
             self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, victim))
-        if (self.hero_dead or math.dist(mob['pos'], mob.get('pulled_at') or mob['home']) > LEASH_RADIUS
+        if ((self.hero_dead and bot is None) or math.dist(mob['pos'], mob.get('pulled_at') or mob['home']) > LEASH_RADIUS
                 or math.dist(mob['pos'], target_pos) > LEASH_RADIUS):
             self.evade(guid, mob)
             return
@@ -494,10 +496,23 @@ class CreatureAI:
         self.hero_in_combat = False
         self.death_pos = self.s.hero_pos
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(self.hero(), self.s.hero_pos))
+        self.forget(self.hero())
+        log.info('%s hero died (killer %#x)', self.s.peer, killer)
+        self.party_check()
+
+    def party_alive(self):
+        """Living party bots of the hero on this map (bots.py)."""
+        return [b for b in self.bots().values() if b.alive and b.map_id == self.s.map_id]
+
+    def party_check(self):
+        """[I] The hero's death ends the fight only when no party bot is left standing: the
+        bots finish it (and a monk bot may resurrect the hero, bots.py), or they wipe too and
+        every creature in the fight evades."""
+        if not self.hero_dead or self.party_alive():
+            return
         for guid, mob in self.g.creatures.items():
             if mob.get('ai') == 'chase':
                 self.evade(guid, mob)
-        log.info('%s hero died (killer %#x)', self.s.peer, killer)
 
     def respawn_point(self):
         """Nearest map_graveyard row on this map to where the hero died, else the start point."""
@@ -511,21 +526,23 @@ class CreatureAI:
             return (cfg.spawn_x, cfg.spawn_y, cfg.spawn_z)
         return self.s.spawn_pos
 
-    def release_soul(self, pos=None):
+    def release_soul(self, pos=None, hp_pct=100, mana_pct=100):
         """C2S 0x0501 from DlgRevival: revive at the respawn point with full HP/resource.
-        `pos` revives elsewhere (revive here: the place the hero died)."""
+        `pos` revives elsewhere (revive here: the place the hero died; a monk bot's Resurrect
+        with its Revive effect's HP / resource percentages)."""
         if not self.hero_dead:
             return False
         fields = self.s.hero_fields
         max_hp = max(1, fields.get(ch.F_MAX_HP, 100))
         max_res = fields.get(ch.F_MAX_RESOURCE, 0)
+        hp, res = max(1, max_hp * hp_pct // 100), max_res * mana_pct // 100
         pos = pos or self.respawn_point()
         self.hero_dead = False
         self.grace_until = time.monotonic() + REVIVE_GRACE_SECONDS
         self.s.hero_pos = pos
-        fields.update({ch.F_HP: max_hp, ch.F_RESOURCE: max_res})
+        fields.update({ch.F_HP: hp, ch.F_RESOURCE: res})
         self.s.send(wire.PLAYER_REVIVE, wire.build_player_revive(
-            self.hero(), pos, max_hp, max_hp, max_res, max_res))
+            self.hero(), pos, hp, max_hp, res, max_res))
         log.info('%s hero released at %s', self.s.peer, pos)
         return True
 

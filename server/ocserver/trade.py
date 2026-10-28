@@ -115,6 +115,9 @@ class PlayerTrade:
         other = online(self.s.server, partner)
         me = self.me()
         if action == REQUEST:
+            from .bot_menu import on_trade
+            if on_trade(self.s, partner):            # a party bot: its orders menu (bot_menu.py)
+                return
             if other is None or other is self.s or me in self.trades.by_guid or partner in self.trades.by_guid \
                     or other.map_id != self.s.map_id or math.dist(other.hero_pos, self.s.hero_pos) > TRADE_RANGE:
                 log.info('%s trade request to %#x refused (absent, busy or far)', self.s.peer, partner)

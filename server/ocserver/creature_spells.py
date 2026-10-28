@@ -30,9 +30,10 @@ Policy [I]:
     the area is marked so party bots can step out.
   - danger zones: an area spell being cast (around the caster or a point), and periodic area
     auras while they last; party bots walk out of them (bot_react).
-  - bot interrupts: a bot whose kit has a stun / sleep / silence spell (or a trigger that always
-    fires one) of at most 1 s cast (warrior Charge, mage Winter Sleep, monk Phoenix Storm; a
-    ranger's chance stuns don't count) uses it on a creature casting within its reach, when it
+  - bot interrupts: a bot whose kit has a stun / sleep / silence or "Spell Interrupt" (effect 43)
+    spell (or a trigger that always fires one) of at most 1 s cast (warrior Charge / Ankle Slash,
+    mage Cyclone / Winter Sleep, ranger Shadow Strike / Cutthroat, monk Phoenix Storm / Dragon
+    Tail Kick) uses it on a creature casting within its reach, when it
     lands with at least 0.4 s of the cast left. A warrior (melee) bot waits at the edge of an
     area until it is over; the others step out again whenever they wander in.
 """
@@ -64,6 +65,7 @@ INTERRUPT_MIN_LEFT = 0.4
 INTERRUPT_MAX_CAST = 1000
 TANK = 1                                       # bots.TANK: warrior (melee)
 CONTROL = {sp.A_STUN, sp.A_SLEEP, 44}          # stun, sleep, fear
+SPELL_INTERRUPT = 43                           # [C data] effect label "Spell Interrupt" (Cyclone, Dragon Tail Kick)
 AROUND_CASTER = sp.ENEMY_AREAS | {sp.AFFECT_FRONT_AREA}
 DAMAGE = {sp.E_DAMAGE, sp.E_AP_DAMAGE}
 MELEE_HASTE = 26                               # spell_aura_sub: MeleeAttack Speed Modifier
@@ -137,8 +139,8 @@ def interrupts(game_book, bot):
             # a triggered stun counts only when it always fires (col 9 = chance, 0 = always)
             if e.aura == 0 and e.type == sp.E_TRIGGER and game_book.get(e.misc) and (e.base or 100) >= 100:
                 effects += game_book.get(e.misc).effects
-        if any(e.aura and e.type in (sp.A_STUN, sp.A_SLEEP, sp.A_SILENCE) and e.affect not in sp.FRIEND_AFFECTS
-               for e in effects):
+        if any(((e.aura and e.type in (sp.A_STUN, sp.A_SLEEP, sp.A_SILENCE)) or (not e.aura and e.type == SPELL_INTERRUPT))
+               and e.affect not in sp.FRIEND_AFFECTS for e in effects):
             out.append(spell)
     return out
 

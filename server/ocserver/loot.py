@@ -9,10 +9,12 @@ the creature's loot_feature rows for its level, each item by its own chance and 
 Quest items (a quest's collect objective) only drop while an active quest still needs them.
 Gear with item_prefix rows drops with one random prefix ("<item> of the Earth", server_tables.py),
 kept in items.prefix and sent in the item body (name id + stat pairs, protocol/item.py).
-Money is creature_proto col 14..15 [I data] (2..3 for Timber Wolf 757, 15..20 for Small Brown Bear
-795, median 460..515 at level 70; 0 on 480 of 3879 templates). Creatures without loot rows (198
-of the 1309 spawned non-NPC templates: rabbits, dummies, test templates) keep the old invented
-roll: money = level x 3..8, 35% one common item near their level.
+Money is creature_proto col 53..54 [I data] in copper (combat.py has why: col 14..15, used here
+until 2026-10-23, is the swing damage): humanoids carry it (559 of 730 hostile ones), beasts
+rarely and critters never, as in WoW; level-10 humanoids 18..42, level 60 778..1369, level 70
+1335..2363, the Arcadian Guardians 8000..12000, world bosses 51060..61862. Creatures without loot
+rows (198 of the 1309 spawned non-NPC templates: rabbits, dummies, test templates) roll the same
+money and a 35% chance of one common item near their level [I].
 Group members near the killer share the corpse (groups.py): their copy of the creature dies too
 and every copy points at the same `loot` dict, so whoever takes an item or the money first gets
 it [I, free for all], except for items the group's loot method rules (group_loot.py).
@@ -42,9 +44,9 @@ BEASTS = re.compile(r'wolf|boar|bear|tiger|lion|crocodile', re.I)
 
 
 def roll_money(template, rng=random):
-    """[I data] creature_proto col 14..15 as the money range, or None when both are 0."""
+    """[I data] creature_proto col 53..54 as the money range (copper), or None when both are 0."""
     raw = (template or {}).get('raw') or {}
-    low, high = int(raw.get('14') or 0), int(raw.get('15') or 0)
+    low, high = int(raw.get('53') or 0), int(raw.get('54') or 0)
     return rng.randint(min(low, high), max(low, high)) if high or low else None
 
 
@@ -90,10 +92,11 @@ def roll_table_loot(tables, template, level, catalog, rng=random, allowed=None):
     return (money or 0) + (table_money or 0), items
 
 
-def roll_loot(level, catalog, rng=random):
-    """[I] money = level x 3..8 base units; with ITEM_CHANCE one item whose required level
-    (items col 16) is within 5 levels below the creature and whose rarity is common."""
-    money = max(1, level) * rng.randint(3, 8)
+def roll_loot(level, catalog, rng=random, template=None):
+    """[I] the template's money (roll_money; level x 3..8 for a creature without a template);
+    with ITEM_CHANCE one item whose required level (items col 16) is within 5 levels below the
+    creature and whose rarity is common."""
+    money = (roll_money(template, rng) or 0) if template else max(1, level) * rng.randint(3, 8)
     items = []
     if catalog and rng.random() < ITEM_CHANCE:
         pool = [e for e, row in catalog.items()
@@ -140,7 +143,7 @@ class Corpses:
             prefixes = [server_tables.roll_prefix(tables, e, self.rng) for e in items]
             source = 'table'
         else:
-            money, items = roll_loot(level, catalog, self.rng)
+            money, items = roll_loot(level, catalog, self.rng, template)
             counts = [1] * len(items)
             source = 'invented'
             crafting = getattr(self.g, 'crafting', None)

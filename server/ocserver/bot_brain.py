@@ -36,6 +36,8 @@ LEVEL_CAP = 70
 GROUP_HEAL_AFFECTS = {sp.AFFECT_AREA_FRIEND, sp.AFFECT_PARTY, sp.AFFECT_POS_FRIEND, sp.AFFECT_POS_PARTY}
 AREA_AFFECTS = sp.ENEMY_AREAS | sp.TARGET_AREAS | {sp.AFFECT_CHAIN}
 DAMAGE_TYPES = {sp.E_DAMAGE, sp.E_AP_DAMAGE, sp.E_ETHEREAL_AOE} | sp.WEAPON_EFFECTS
+E_REVIVE, E_THREAT, E_INTERRUPT = 25, 35, 43   # [C data] effect labels Revive / Threat / Spell Interrupt
+CONTROL_MIN_MS = 4000              # [I] a stun / sleep this long is worth spending on an extra add
 
 
 def dungeon_level(server, map_id):
@@ -166,9 +168,40 @@ def strength(spell):
     return total / (spell.cast / 1000 + 1.0)
 
 
+def with_triggers(book, spell):
+    """The spell's effects plus those of spells it always triggers (one deep; col 9 = chance,
+    0 or 100 = always), e.g. Shield Slap -> Threat, Shadow Strike -> Stun."""
+    effects = list(spell.effects)
+    for e in spell.effects:
+        if e.aura == 0 and e.type == sp.E_TRIGGER and (e.base or 100) >= 100 and book.get(e.misc):
+            effects += [(x, book.get(e.misc)) for x in book.get(e.misc).effects]
+    return [x if isinstance(x, tuple) else (x, spell) for x in effects]
+
+
+def is_taunt(book, spell):
+    """A Threat effect (type 35, 'Threat: <base: time ...>' [C data label]) on an enemy."""
+    return spell.needs_enemy and any(e.aura == 0 and e.type == E_THREAT and e.affect not in sp.FRIEND_AFFECTS
+                                     for e, _ in with_triggers(book, spell))
+
+
+def control_ms(book, spell):
+    """How long a single-target stun / sleep on an enemy holds (the aura's own duration), 0
+    when the spell is no such crowd control. Area and self effects don't count."""
+    if any(e.affect in AREA_AFFECTS for e in spell.effects):
+        return 0
+    return max((owner.aura_ms for e, owner in with_triggers(book, spell)
+                if e.aura and e.type in (sp.A_STUN, sp.A_SLEEP) and e.affect == sp.AFFECT_ENEMY), default=0)
+
+
+def is_resurrect(spell):
+    return any(e.aura == 0 and e.type == E_REVIVE for e in spell.effects)
+
+
 def sort_spells(book, klass, level):
-    """{'single': [...], 'area': [...], 'heal': [...], 'group_heal': [...]}, strongest first."""
-    out = {'single': [], 'area': [], 'heal': [], 'group_heal': []}
+    """{'single', 'area', 'heal', 'group_heal'} strongest first, plus 'taunt' (threat spells),
+    'control' (single-target stuns/sleeps of at least CONTROL_MIN_MS, longest first) and
+    'resurrect' (the monk's Resurrect)."""
+    out = {'single': [], 'area': [], 'heal': [], 'group_heal': [], 'taunt': [], 'control': [], 'resurrect': []}
     if not book:
         return out
     # [I] a bot knows every talent-taught line of its class (a full spec), still gated by level
@@ -177,7 +210,13 @@ def sort_spells(book, klass, level):
         spell = book.get(spell_id)
         if spell is None or not spell.effects:
             continue
-        heals = [e for e in spell.effects if is_heal(e)]
+        if is_taunt(book, spell):
+            out['taunt'].append(spell)
+        if control_ms(book, spell) >= CONTROL_MIN_MS:
+            out['control'].append(spell)
+        if is_resurrect(spell):
+            out['resurrect'].append(spell)
+        heals =[e for e in spell.effects if is_heal(e)]
         hits = [e for e in spell.effects if e.aura == 0 and e.type in DAMAGE_TYPES]
         if heals:
             group = any(e.affect in GROUP_HEAL_AFFECTS for e in heals)
@@ -185,8 +224,8 @@ def sort_spells(book, klass, level):
         elif hits and (spell.needs_enemy or any(e.affect in sp.ENEMY_AREAS for e in hits)) and strength(spell) > 0:
             area = any(e.affect in AREA_AFFECTS for e in hits)
             out['area' if area else 'single'].append(spell)
-    for spells in out.values():
-        spells.sort(key=strength, reverse=True)
+    for kind, spells in out.items():
+        spells.sort(key=(lambda s: control_ms(book, s)) if kind == 'control' else strength, reverse=True)
     return out
 
 

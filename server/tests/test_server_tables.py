@@ -63,11 +63,11 @@ class LootRollTests(unittest.TestCase):
     def test_table_loot_money_from_creature_proto_and_fallback(self):
         tables = dict(loot=dict(creature={'757': [1]}),
                       loot_features={'1': feature([[5199, 100.0, 1, 2], [404, 100.0, 1, 1]])})
-        template = dict(id=757, raw={'14': 2, '15': 3})
+        template = dict(id=757, raw={'14': 9, '15': 12, '53': 2, '54': 3})   # 14/15 is damage
         money, items = loot.roll_table_loot(tables, template, 2, {5199: {}}, Rolls(0, 0))
         self.assertEqual((money, items), (2, [(5199, 1)]))       # 404 is not in the client catalog
         self.assertIsNone(loot.roll_table_loot(tables, dict(id=1, raw={}), 2, {}, Rolls()))
-        self.assertIsNone(loot.roll_money(dict(raw={'14': 0, '15': 0})))
+        self.assertIsNone(loot.roll_money(dict(raw={'14': 5, '15': 6})))
 
 
 class RuleTests(unittest.TestCase):
@@ -99,8 +99,11 @@ class RuleTests(unittest.TestCase):
 
     def test_start_stats_replace_the_inferred_level_1_base(self):
         self.assertEqual(hero_stats.base_primary(1, 1, [20, 15, 20, 10]), [20, 15, 20, 10])
-        self.assertEqual(hero_stats.base_primary(1, 2, [20, 15, 20, 10]), [23, 16, 22, 10])  # [I] gains
-        self.assertEqual(hero_stats.base_primary(1, 1), [20, 14, 18, 8])
+        # a race's level-1 values + the class's gains from the live readings (Human warrior 1 -> 2:
+        # +1 Str, +1 Sta)
+        self.assertEqual(hero_stats.base_primary(1, 2, [20, 15, 20, 10]), [21, 15, 21, 10])
+        self.assertEqual(hero_stats.base_primary(1, 1), [21, 12, 18, 9])
+        self.assertEqual(hero_stats.base_primary(1, 60), [121, 72, 107, 35])
 
 
 @unittest.skipUnless((CATALOG / 'server_tables.json').exists(), 'server_tables.json absent')
