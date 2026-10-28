@@ -241,7 +241,9 @@ class SpellFlowTests(unittest.IsolatedAsyncioTestCase):
         self.game.ready_at = 0
         self.send(0x247, struct.pack('<IQ', STRIKE, wolf))
         log = [b for op, b in await self.frames() if op == 0x256]
-        self.assertAlmostEqual(struct.unpack('<QQIiiQ', log[0])[4], first_hit + 5, delta=1)   # the talent's +5 (rounding)
+        # the talent's +5 on top of the spell's 10 and the spell-power share at this point
+        # (capped by what the wolf has left after the first hit)
+        self.assertEqual(struct.unpack('<QQIiiQ', log[0])[4], min(round(10 + 5 + self.power(STRIKE)), 30 - first_hit))
 
         # Relog: the talents come back in SpellInit with their tree's used points.
         self.send(0x45, struct.pack('<Q', self.guid))

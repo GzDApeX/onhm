@@ -79,5 +79,6 @@ class ConsumableFlowTests(tq.QuestFlowTests):
         for _d, fn, args in ticks:
             if fn == self.game.caster.tick:
                 fn(*args)
-        self.assertEqual(self.session.hero_fields[ch.F_HP], min(self.session.hero_fields[ch.F_MAX_HP], 1 + 5 * 36))
+        # five Eat ticks (out-of-combat HP regen may add a little on top)
+        self.assertGreaterEqual(self.session.hero_fields[ch.F_HP], min(self.session.hero_fields[ch.F_MAX_HP], 1 + 5 * 36))
         self.assertEqual(self.session.hero_fields[ch.F_RESOURCE], 5 * 48)

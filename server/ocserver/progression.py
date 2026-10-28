@@ -25,25 +25,32 @@ def required_xp(level: int, cap: int = DEFAULT_LEVEL_CAP) -> int:
     """[I] XP needed to go from `level` to `level + 1`: 320 at level 1, 14,000 at 10, 585,120 at 69."""
     if level >= cap:
         return 0
-    return 120 * level * level + 200 * level
+    from .hero_stats import _at, curves
+    table = curves().get('xp')
+    value = _at(table, level) if table else None
+    return int(value) if value else 120 * level * level + 200 * level
 
 
 ELITE_XP = 2.0      # [I] WoW: elites and bosses (creature_proto col 3 rank 1..5) pay double
 
 
 def kill_xp(creature_level: int, hero_level: int, rank: int = 0) -> int:
-    """[I] Kill reward: 45 + 5 L + 0.4 L^2 for a creature of level L (WoW's 45 + 5 L grown with
-    the steeper curve: ~6 kills for level 1, ~100 at 10, ~250 per level from 40), x ELITE_XP for
-    ranks 1..5, +5% per level the creature is above the hero (up to +20%), scaled down linearly
-    for lower creatures to 0 ("grey") once the gap reaches 5 + hero_level // 10."""
-    base = (45 + 5 * creature_level + 0.4 * creature_level * creature_level) * (ELITE_XP if rank else 1)
+    """[C data: live readings] 50 + 5 x the hero's level (10: 100, 30: 200, 50: 300); +5 % per
+    level the creature is above the hero, up to +50 %; 1 or 2 levels below -10 % each,
+    further below falling linearly to 0 at the grey gap 5 + hero_level // 20 (hero 10: 9 -> 90,
+    8 -> 80, 7 -> 40, 5 -> 0; hero 30: 27 -> 100, 25 -> 33, 24 -> 0). Elites and bosses (ranks
+    1..5) pay ELITE_XP times that [I]."""
+    base = (50 + 5 * hero_level) * (ELITE_XP if rank else 1)
     diff = creature_level - hero_level
     if diff >= 0:
-        return round(base * (1 + 0.05 * min(diff, 4)))
-    zero_gap = 5 + hero_level // 10
-    if -diff >= zero_gap:
+        return round(base * (1 + 0.05 * min(diff, 10)))
+    below = -diff
+    grey = 5 + hero_level // 20
+    if below >= grey:
         return 0
-    return max(1, round(base * (1 + diff / zero_gap)))
+    if below <= 2:
+        return round(base * (1 - 0.1 * below))
+    return max(1, round(base * (1 - below / grey)))
 
 
 def add_xp(level: int, xp: int, amount: int, cap: int = DEFAULT_LEVEL_CAP):

@@ -304,6 +304,9 @@ class Party:
     # -- C2S ---------------------------------------------------------------------------
     def on_invite(self, payload):
         req = tp.parse_invite(payload)
+        from .bot_menu import on_invite
+        if on_invite(self.s, guid=req.guid, name=req.name):     # bots: class menu / add by class name
+            return
         target = self.find_online(guid=req.guid, name=req.name)
         if target is None:
             row = self.s.db.find_character(req.name if req.name else req.guid & 0xFFFFFFFF)
@@ -368,6 +371,9 @@ class Party:
         group = self._leader_group()
         if group is None or guid not in group.members:
             return
+        from .bot_menu import on_kick
+        if on_kick(self.s, guid):                 # a party bot leaves for good (bot_menu.py)
+            return
         if guid == group.leader:
             return self.groups.remove(guid)
         self.groups.remove(guid, kicked=True)
@@ -375,6 +381,9 @@ class Party:
     def on_leader(self, payload):
         guid = tp.parse_guid(payload)
         group = self._leader_group()
+        from .bots import is_bot_guid
+        if group is not None and is_bot_guid(guid):
+            return self.system("Bots can't lead the team.")
         if group is not None and guid in group.members and guid != group.leader:
             self.groups.set_leader(group, guid)
 

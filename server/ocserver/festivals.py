@@ -116,9 +116,11 @@ def apply(session, day=None):
     running = active(session.server, day)
     if getattr(game, 'festivals', None) == running:
         return running
-    spawns = active_spawns(data, running)
+    from .quests import load_quest_data
+    spawns = active_spawns(data, running, load_quest_data(session.server).get('spawns', ()))
     game.spawns = spawns
-    game.npcs.spawns = [r for r in spawns if r['entry'] in game.npcs.templates]
+    # quest spawns marked hostile are wildlife copies of an NPC (as in Npcs.__init__)
+    game.npcs.spawns = [r for r in spawns if r['entry'] in game.npcs.templates and not r.get('hostile')]
     game.festivals = running
     log.info('%s festivals running: %s', session.peer, ', '.join(NAMES.get(f, str(f)) for f in sorted(running)) or 'none')
     return running

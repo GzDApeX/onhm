@@ -99,8 +99,11 @@ class RuleTests(unittest.TestCase):
 
     def test_start_stats_replace_the_inferred_level_1_base(self):
         self.assertEqual(hero_stats.base_primary(1, 1, [20, 15, 20, 10]), [20, 15, 20, 10])
-        self.assertEqual(hero_stats.base_primary(1, 2, [20, 15, 20, 10]), [23, 16, 22, 10])  # [I] gains
-        self.assertEqual(hero_stats.base_primary(1, 1), [20, 14, 18, 8])
+        # a race's level-1 values + the class's gains from the live readings (Human warrior 1 -> 2:
+        # +1 Str, +1 Sta)
+        self.assertEqual(hero_stats.base_primary(1, 2, [20, 15, 20, 10]), [21, 15, 21, 10])
+        self.assertEqual(hero_stats.base_primary(1, 1), [21, 12, 18, 9])
+        self.assertEqual(hero_stats.base_primary(1, 60), [121, 72, 107, 35])
 
 
 @unittest.skipUnless((CATALOG / 'server_tables.json').exists(), 'server_tables.json absent')

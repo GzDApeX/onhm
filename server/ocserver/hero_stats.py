@@ -15,7 +15,28 @@ Slot readers: ChrBasePage::UpdateProperty @0x10019f268 (page+8 = struct+0, _Init
 ChrDefensePage @0x1001a1a28. Slots shown with SetSWFAccPropText(.., true) @0x10036265c draw in
 a highlight colour when bit 31 is set; it is never set here. Full table: docs/GAMEPLAY.md.
 """
+import json
 import struct
+from pathlib import Path
+
+# Live-game readings per class and level (scripts/build_player_curves.py: Str/Agi/Sta/Wis, base
+# HP and mana, XP to level, HP regen), levels 1..60 as read, 61..70 extended.
+CURVES_PATH = Path(__file__).resolve().parents[1] / 'data' / 'catalog' / 'player_curves.json'
+_CURVES = None
+
+
+def curves():
+    global _CURVES
+    if _CURVES is None:
+        _CURVES = json.loads(CURVES_PATH.read_text()) if CURVES_PATH.exists() else {}
+    return _CURVES
+
+
+def _at(table, level):
+    if not table:
+        return None
+    level = max(1, min(70, level))
+    return table.get(str(level)) if str(level) in table else table.get(level)
 
 ATTR_U32 = 72
 ATTR_OFFSETS = (list(range(0x00, 0x6c, 4)) + list(range(0x70, 0x88, 4)) + [0x8c, 0x88, 0x90, 0x94]
@@ -89,6 +110,14 @@ def base_primary(klass: int, level: int, start=None) -> list[int]:
     """Str, Agi, Sta, Wis for a class at a level. `start`: the race/class's level-1 values from
     playercreateinfo col 11..14 ([C data], server_tables.py); without it the [I] CLASS_PROFILES
     bases. The per-level gains are [I] either way."""
+    table = curves().get('primary', {}).get(str(klass))
+    if table:
+        # [C data: live readings] a Human of the class; another race adds the same gains to its
+        # own level-1 values (playercreateinfo)
+        now, first = _at(table, level), _at(table, 1)
+        if start and len(start) == 4:
+            return [int(s + n - f) for s, n, f in zip(start, now, first)]
+        return list(now)
     profile = CLASS_PROFILES.get(klass, CLASS_PROFILES[1])
     if start and len(start) == 4:
         profile = [(base, gain) for base, (_, gain) in zip(start, profile)]
@@ -113,9 +142,12 @@ def base_primary(klass: int, level: int, start=None) -> list[int]:
 #     the MP pool holds ~4 rank-1 nukes at level 1 and ~10 (unequipped) to ~20 (raid gear) at 70.
 #   [U] potions and food are bigger than these pools (level-70 Arena Healing Potion 5110-6385 HP,
 #     food 10,000 HP / 15,000 MP): they may have been tuned for PvP or the legend content.
-def base_max_hp(stamina: int, level: int) -> int:
+def base_max_hp(stamina: int, level: int, klass: int = 0) -> int:
     """[I] 60 + 6 L + 0.75 L^2, plus 1 HP for each of the first 20 Stamina and 10 for each
     point after (WoW 2.x). Unequipped warriors: 86 at 1, 970 at 20, 4650 at 60, 5945 at 70."""
+    base = _at(curves().get('base_hp', {}).get(str(klass)), level)
+    if base is not None:
+        return int(base + 10 * stamina)     # [C data: live readings] class base + 10 per Stamina
     return int(60 + 6 * level + 0.75 * level * level + min(stamina, 20) + 10 * max(0, stamina - 20))
 
 
@@ -124,6 +156,9 @@ def base_max_resource(klass: int, wisdom: int, level: int) -> int:
     (WoW 2.x Intellect). Morale and Vigor are fixed 100-point pools."""
     if klass in RESOURCE_NAMES:
         return FIXED_RESOURCE_MAX
+    base = _at(curves().get('base_mana', {}).get(str(klass)), level)
+    if base is not None:
+        return int(base + 15 * wisdom)      # [C data: live readings] class base + 15 per Wisdom
     return 60 + 15 * level + min(wisdom, 20) + 15 * max(0, wisdom - 20)
 
 
@@ -145,6 +180,23 @@ def armor_mitigation(armor: int, level: int) -> float:
     22167.5) from 60, at most 75 %. A same-level attacker is assumed."""
     k = 400 + 85 * level if level < 60 else 467.5 * level - 22167.5
     return min(0.75, armor / (armor + k)) if armor > 0 else 0.0
+
+
+def attack_power(klass: int, level: int, strength: int, agility: int) -> int:
+    """[C data: live readings, exact on every row] warrior 3L + 2 Str - 20, mage 3L + Str - 6,
+    ranger 2L + Str + Agi - 20, monk 2L + 2 Str - 20."""
+    return max(0, {1: 3 * level + 2 * strength - 20, 2: 3 * level + strength - 6,
+                   3: 2 * level + strength + agility - 20, 4: 2 * level + 2 * strength - 20}
+                  .get(klass, 2 * strength))
+
+
+def hp_regen(klass: int, stamina: int) -> int:
+    """HP back per 8 s out of combat: a + b x Stamina fitted per class to the live readings
+    (warrior exactly 9 + 2 Sta)."""
+    fit = curves().get('regen', {}).get(str(klass))
+    if not fit:
+        return 2 + stamina // 10
+    return max(1, round(fit[0] + fit[1] * stamina))
 
 
 def item_bonuses(equipped_raws) -> dict[int, int]:
@@ -181,7 +233,7 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
     b = lambda stat: bonus.get(stat, 0)
     strength, agility, stamina, wisdom = (
         v + b(t) for v, t in zip(base_primary(klass, level, start), (IT_STR, IT_AGI, IT_STA, IT_WIS)))
-    max_hp = base_max_hp(stamina, level) + b(IT_HEALTH)
+    max_hp = base_max_hp(stamina, level, klass) + b(IT_HEALTH)
     max_resource = base_max_resource(klass, wisdom, level)
     if klass not in RESOURCE_NAMES:
         max_resource += b(IT_MANA)
@@ -189,7 +241,7 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
     a = [0] * ATTR_U32
     a[STRENGTH], a[AGILITY], a[STAMINA], a[WISDOM] = strength, agility, stamina, wisdom
     a[ARMOR] = bonus.get('armor', 0) + b(IT_ARMOR) + 2 * agility          # [I] +2 per Agility
-    a[HP_REGEN] = 2 + stamina // 10 + b(IT_HP_REGEN)                         # [I]
+    a[HP_REGEN] = hp_regen(klass, stamina) + b(IT_HP_REGEN)                  # per 8 s
     a[RESOURCE_REGEN] = (0 if klass in RESOURCE_NAMES else 2 + wisdom // 5) + b(IT_MANA_REGEN)  # [I]
 
     main = _weapon(equipped.get(MAIN_HAND)) or UNARMED
@@ -202,9 +254,9 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
         a[RANGED_MIN], a[RANGED_MAX], a[RANGED_SPEED] = ranged
 
     # [I] attack power: 2 per Strength (melee) / Agility (ranged); 14 AP = 1 DPS.
-    a[ATTACK_POWER] = 2 * strength + b(IT_AP)
+    a[ATTACK_POWER] = attack_power(klass, level, strength, agility) + b(IT_AP)
     a[AP_DPS] = a[ATTACK_POWER] / 14
-    a[RANGED_AP] = 2 * agility + b(IT_RANGED_AP)
+    a[RANGED_AP] = (attack_power(3, level, strength, agility) if klass == 3 else 2 * agility) + b(IT_RANGED_AP)
     a[RANGED_AP_DPS] = a[RANGED_AP] / 14
     a[HIT], a[CRIT], a[HASTE] = b(IT_HIT), b(IT_CRIT), b(IT_HASTE)
     a[HIT_CHANCE] = a[RANGED_HIT_CHANCE] = rating_chance(a[HIT], level, kind='hit')

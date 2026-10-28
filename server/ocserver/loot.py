@@ -131,6 +131,14 @@ class Corpses:
         allowed = quests.wants_item if quests is not None else None
         # a legend creature (dungeon_mode.py) rolls its own rows at its own level
         rolled = roll_table_loot(tables, template, mob.get('loot_level', level), catalog, self.rng, allowed)
+        twin = getattr(self.g, 'templates', {}).get(mob.get('twin'))
+        if twin is not None and quests is not None:   # the twin's quest items (Nacher 3542: Lava Core)
+            wanted = lambda e: e in quests.quest_items and quests.wants_item(e)
+            quest_drop = roll_table_loot(tables, twin, int(twin['raw'].get('4') or level), catalog, self.rng, wanted)
+            quest_items = [st for st in (quest_drop or (0, []))[1] if wanted(st[0])]
+            if quest_items:
+                money, stacks = rolled or (0, [])
+                rolled = money, (stacks + quest_items)[:proto.MAX_ITEMS]
         if mob.get('legend'):
             extra = legend_loot(tables, mob, self.s, catalog, self.rng, allowed, template)
             if extra:
@@ -276,6 +284,8 @@ def handlers(session) -> dict:
     def route(guid):
         """Static-object guids (high word 0x12) are gather nodes (gathering.py)."""
         target = corpses()
+        if target is not None and session.gameplay.quests.objects.owns(guid):
+            return session.gameplay.quests.objects
         if target is not None and guid >> 32 == 0x12:
             return session.gameplay.gathering
         return target

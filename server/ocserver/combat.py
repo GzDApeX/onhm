@@ -260,7 +260,13 @@ class CreatureAI:
         hero = self.hero()
         bots = self.bots()
         alive = {g: t for g, t in (mob.get('threat') or {}).items()
-                 if (g == hero) or (g in bots and bots[g].alive and bots[g].map_id == self.s.map_id)}
+                 if (g == hero and not self.hero_dead) or (g in bots and bots[g].alive and bots[g].map_id == self.s.map_id)}
+        if not alive and self.hero_dead:
+            # the hero is down: the creature turns on the nearest bot still standing
+            standing = self.party_alive()
+            if standing:
+                b = min(standing, key=lambda b: math.dist(b.pos, mob['pos']))
+                return b.guid, b.pos, b
         best = max(alive, key=alive.get) if alive else hero
         current = mob.get('victim', hero)
         # [I] stickiness: keep the current target until another has 10 % more threat
@@ -447,7 +453,7 @@ class CreatureAI:
         if victim != mob.get('victim', self.hero()):
             mob['victim'] = victim
             self.s.send(wire.CHANGE_TARGET, wire.build_change_target(guid, victim))
-        if (self.hero_dead or math.dist(mob['pos'], mob.get('pulled_at') or mob['home']) > LEASH_RADIUS
+        if ((self.hero_dead and bot is None) or math.dist(mob['pos'], mob.get('pulled_at') or mob['home']) > LEASH_RADIUS
                 or math.dist(mob['pos'], target_pos) > LEASH_RADIUS):
             self.evade(guid, mob)
             return
@@ -490,10 +496,23 @@ class CreatureAI:
         self.hero_in_combat = False
         self.death_pos = self.s.hero_pos
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(self.hero(), self.s.hero_pos))
+        self.forget(self.hero())
+        log.info('%s hero died (killer %#x)', self.s.peer, killer)
+        self.party_check()
+
+    def party_alive(self):
+        """Living party bots of the hero on this map (bots.py)."""
+        return [b for b in self.bots().values() if b.alive and b.map_id == self.s.map_id]
+
+    def party_check(self):
+        """[I] The hero's death ends the fight only when no party bot is left standing: the
+        bots finish it (and a monk bot may resurrect the hero, bots.py), or they wipe too and
+        every creature in the fight evades."""
+        if not self.hero_dead or self.party_alive():
+            return
         for guid, mob in self.g.creatures.items():
             if mob.get('ai') == 'chase':
                 self.evade(guid, mob)
-        log.info('%s hero died (killer %#x)', self.s.peer, killer)
 
     def respawn_point(self):
         """Nearest map_graveyard row on this map to where the hero died, else the start point."""
@@ -507,21 +526,23 @@ class CreatureAI:
             return (cfg.spawn_x, cfg.spawn_y, cfg.spawn_z)
         return self.s.spawn_pos
 
-    def release_soul(self, pos=None):
+    def release_soul(self, pos=None, hp_pct=100, mana_pct=100):
         """C2S 0x0501 from DlgRevival: revive at the respawn point with full HP/resource.
-        `pos` revives elsewhere (revive here: the place the hero died)."""
+        `pos` revives elsewhere (revive here: the place the hero died; a monk bot's Resurrect
+        with its Revive effect's HP / resource percentages)."""
         if not self.hero_dead:
             return False
         fields = self.s.hero_fields
         max_hp = max(1, fields.get(ch.F_MAX_HP, 100))
         max_res = fields.get(ch.F_MAX_RESOURCE, 0)
+        hp, res = max(1, max_hp * hp_pct // 100), max_res * mana_pct // 100
         pos = pos or self.respawn_point()
         self.hero_dead = False
         self.grace_until = time.monotonic() + REVIVE_GRACE_SECONDS
         self.s.hero_pos = pos
-        fields.update({ch.F_HP: max_hp, ch.F_RESOURCE: max_res})
+        fields.update({ch.F_HP: hp, ch.F_RESOURCE: res})
         self.s.send(wire.PLAYER_REVIVE, wire.build_player_revive(
-            self.hero(), pos, max_hp, max_hp, max_res, max_res))
+            self.hero(), pos, hp, max_hp, res, max_res))
         log.info('%s hero released at %s', self.s.peer, pos)
         return True
 

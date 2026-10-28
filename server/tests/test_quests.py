@@ -150,20 +150,25 @@ class QuestDataTests(unittest.TestCase):
     @unittest.skipUnless(spawner.ASSETS.exists(), 'game assets absent')
     def test_extraction_matches_committed_data(self):
         from ocserver.game_data import build_quest_data
-        self.assertEqual(json.loads(json.dumps(build_quest_data(spawner.ASSETS))),
+        tables = json.loads((DATA / 'server_tables.json').read_text())
+        gossip = json.loads((DATA / 'npcs.json').read_text())['gossip_scripts']
+        creatures = json.loads((DATA / 'gameplay.json').read_text())['creatures']
+        self.assertEqual(json.loads(json.dumps(build_quest_data(spawner.ASSETS, tables, gossip, creatures))),
                          json.loads((DATA / 'quests.json').read_text()))
 
 
 class QuestFlowTests(unittest.IsolatedAsyncioTestCase):
     givers = [EDGAR]
     items = [BREAD]
+    npc_extra = {}
     quest_data = staticmethod(quest_data)
     world_data = staticmethod(fixture)
 
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
-        (root / 'npcs.json').write_text(json.dumps(dict(quest_npcs=self.givers, gossip_menus=[], sell_programs={})))
+        (root / 'npcs.json').write_text(json.dumps(dict(quest_npcs=self.givers, gossip_menus=[], sell_programs={},
+                                                        **getattr(self, "npc_extra", {}))))
         (root / 'quests.json').write_text(json.dumps(self.quest_data()))
         self.cfg = Config(gameplay_enabled=True, gameplay_data_path=str(root / 'gameplay.json'),
                           admin_catalog_dir=self.temp.name, capture_dir=str(root / 'captures'))
@@ -336,6 +341,8 @@ class QuestFlowTests(unittest.IsolatedAsyncioTestCase):
         record = struct.pack('<III', 1, 6, 0) + log
         self.assertIn(record, self.hero_create)
         self.assertEqual(self.game.quests.active[6]['kills'][0], 1)
+        # The client keeps quest objectives only from 0x0450: entering again re-sends them.
+        self.assertEqual(await self.expect(0x450), quest.build_objective(WOLF))
 
         # Only the level-gated quest left: low-level icon.
         self.game.quests.quests[9]['prev'] = 6

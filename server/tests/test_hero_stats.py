@@ -93,11 +93,20 @@ class FormulaTests(unittest.TestCase):
         self.assertGreater(mage[hs.WISDOM], warrior[hs.WISDOM])
         self.assertGreater(ranger[hs.AGILITY], warrior[hs.AGILITY])
 
-    def test_hp_curve_tracks_creature_hp(self):
-        # [I] calibration against median creature_proto col 7 HP (84 / 287 / 5092 at 1 / 10 / 70).
-        self.assertTrue(80 <= hs.compute(1, 1)['max_hp'] <= 150)
-        self.assertTrue(250 <= hs.compute(1, 10)['max_hp'] <= 450)
-        self.assertTrue(4500 <= hs.compute(1, 70)['max_hp'] <= 7000)
+    def test_hp_and_mana_match_the_live_readings(self):
+        # player_curves.json: max HP / mana shown with nothing worn (live readings)
+        self.assertEqual(hs.compute(1, 60)['max_hp'], 4461)
+        self.assertEqual(hs.compute(2, 60)['max_hp'], 2525)
+        self.assertEqual(hs.compute(2, 60)['max_resource'], 5818)
+        self.assertEqual(hs.compute(3, 52)['max_hp'], 2785)
+        self.assertEqual(hs.compute(4, 60)['max_resource'], 5262)
+        self.assertGreater(hs.compute(1, 70)['max_hp'], hs.compute(1, 60)['max_hp'])
+
+    def test_attack_power_matches_the_live_readings(self):
+        for klass, level, strength, agility, shown in ((1, 60, 121, 72, 402), (2, 60, 20, 28, 194),
+                                                       (3, 60, 64, 124, 288), (4, 60, 85, 73, 270),
+                                                       (1, 1, 21, 12, 25), (3, 20, 21, 46, 87)):
+            self.assertEqual(hs.attack_power(klass, level, strength, agility), shown)
 
     def test_item_stat_pairs_armour_and_weapon(self):
         bare = hs.compute(2, 16)
