@@ -29,7 +29,7 @@ import random
 import time
 
 from . import spells as sp
-from . import hero_buffs
+from . import hero_buffs, procs
 from .combat import armor_cut, physical
 from .protocol import character as ch, spell as wire, world
 
@@ -63,6 +63,7 @@ def power_bonus(spell, effect, attributes, ticks=1):
 CRIT_MULTIPLIER = 1.5
 CHAIN_EXTRA = 3
 CONTROL_AURAS = {sp.A_STUN, sp.A_SLEEP, 44, 45}      # stun, sleep, fear, charm
+E_REMOVE_AURA, E_RESET_COOLDOWN, E_HEAL_PCT, E_POWER_PCT = 12, 15, 26, 32   # [C data] effect labels
 NO_POWER_ERROR = {sp.POWER_MANA: wire.NO_MANA, sp.POWER_MORALE: wire.NO_MORALE, sp.POWER_VIGOR: wire.NO_VIGOR}
 
 
@@ -73,6 +74,9 @@ class SpellCaster:
         self.rng = random.Random()
         self.cooldowns = {}          # spell id -> monotonic ready time
         self.buffs = {}              # spell id -> (expiry, [Modifier])
+        self.stacks = {}             # spell id -> (expiry, count) of the auras on the hero
+        self.proc_ready = {}         # triggered spell id -> monotonic time its proc can fire again
+        self.proc_auras = {}         # spell id -> (expiry, Spell): running buffs with procs (Counter Stance)
         self.timers = set()
         self.regen_timer = None
 
@@ -101,6 +105,8 @@ class SpellCaster:
             self.regen_timer.cancel()
         self.regen_timer = None
         self.buffs.clear()
+        self.stacks.clear()
+        self.proc_auras.clear()
 
     def start(self):
         if self.regen_timer:
@@ -117,6 +123,62 @@ class SpellCaster:
             else:
                 mods.extend(buff_mods)
         return mods
+
+    # -- procs (procs.py) ------------------------------------------------------------
+    def procs(self):
+        """The hero's procs: worn set bonuses, learned passive talents, running proc buffs."""
+        passive = list(getattr(self.s, 'set_spells', ()))
+        talents = self.g.talents
+        if talents is not None and talents.learned:
+            from .bot_talents import passive_spells
+            passive += passive_spells(talents.book, talents.learned)
+        now = time.monotonic()
+        running = [spell for expiry, spell in self.proc_auras.values() if expiry > now]
+        return procs.of(passive) + procs.of(running, periodic=False)
+
+    def proc(self, event, spell=None, target=0, crit=False, detail=()):
+        """Something happened to / by the hero: cast what it sets off."""
+        if self.g.closed or not self.s.world_ready or self.g.combat.hero_dead:
+            return
+        found = self.procs()
+        if not found:
+            return
+        for p, triggered in procs.roll(found, self.book, self.proc_ready, self.rng, event, spell, crit, detail):
+            mob = self.g.creatures.get(target)
+            point = mob['pos'] if mob is not None else self.s.hero_pos
+            log.info('%s proc %s -> %s (%s)', self.s.peer, p.source, triggered.name or triggered.id, event)
+            self.apply(triggered, target if mob is not None else 0, point, self.modifiers(), 1)
+
+    def hurt(self, attacker, amount, kind):
+        """The hero took `amount` from a creature's swing ('melee') or spell ('spell')."""
+        if amount <= 0:
+            return
+        f = self.s.hero_fields
+        tags = [kind]
+        if time.monotonic() < getattr(self.g.creature_spells, 'hero_cc_until', 0):
+            tags.append('cc')
+        if f.get(ch.F_HP, 0) < f.get(ch.F_MAX_HP, 0) * procs.LOW_HP:
+            tags.append('low')
+        self.proc('hurt', target=attacker, detail=tuple(tags))
+
+    def remove_aura(self, spell_id):
+        """Dispel Spell Aura (Flame and Frost on a spell crit) / a used-up buff: off the hero."""
+        spell = self.book.get(spell_id)
+        had = spell_id in self.stacks or spell_id in self.buffs or spell_id in hero_buffs.buffs(self.s)
+        self.stacks.pop(spell_id, None)
+        self.buffs.pop(spell_id, None)
+        self.proc_auras.pop(spell_id, None)
+        hero_buffs.remove(self.s, spell_id)
+        if had and spell is not None:
+            self.s.send(0x02b8, wire.build_aura_remove(self.hero(), spell_id, spell.visual, self.hero()))
+
+    def used_up(self, spell, mods):
+        """Buffs spent by this cast ("next Winter Sleep spell"): col 24 bit 4, their modifier applied."""
+        for m in mods:
+            if m.source in self.buffs and m.applies(spell):
+                buff = self.book.get(m.source)
+                if buff is not None and procs.used_up(buff):
+                    self.remove_aura(buff.id)
 
     def attributes(self):
         try:
@@ -198,6 +260,7 @@ class SpellCaster:
         self.s.send(0x024b, wire.build_spell_go(hero, spell.id, spell.visual, target, point,
                                                 spell.speed, hits=hits))
         g.quests.on_cast(spell.id, target)          # cast objectives (quests.py)
+        self.used_up(spell, mods)
         cooldown = max(0, round(sp.modified(spell.cooldown, spell, mods, sp.OP_COOLDOWN)))
         if cooldown:
             self.cooldowns[spell.id] = time.monotonic() + cooldown / 1000
@@ -301,6 +364,7 @@ class SpellCaster:
             elif target in self.g.creatures:
                 self.g.hit(spell.id, target, amount)
             return
+        crits, melee = False, False
         for e in immediate:
             units = self.select(e, spell, target, point, mods)
             if e.type in (sp.E_DAMAGE, sp.E_AP_DAMAGE) or e.type in sp.WEAPON_EFFECTS:
@@ -308,6 +372,8 @@ class SpellCaster:
                     if unit == hero or unit not in self.g.creatures:
                         continue
                     crit = self.crit(spell, e, mods, attributes)
+                    crits = crits or crit
+                    melee = melee or e.type in sp.WEAPON_EFFECTS
                     value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
                     value = hero_buffs.scaled(self.s, 'damage_done', value)
                     if physical(e):
@@ -315,10 +381,20 @@ class SpellCaster:
                     self.g.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if crit else wire.DAMAGE_HIT)
             elif e.type == sp.E_HEAL:
                 crit = self.crit(spell, e, mods, attributes)
+                crits = crits or crit
                 value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
                 self.g.heal_hero(spell.id, max(1, round(value)), crit)
             elif e.type == sp.E_POWER:
-                self.restore(self.roll(e))
+                if e.affect not in (sp.AFFECT_ENEMY, sp.AFFECT_CHAIN):    # not Thunder Void's burn on the target
+                    self.restore(self.roll(e))
+            elif e.type == E_POWER_PCT and e.affect in sp.FRIEND_AFFECTS:
+                self.restore(round(self.s.hero_fields.get(ch.F_MAX_RESOURCE, 0) * e.base / 10000))
+            elif e.type == E_HEAL_PCT and e.affect in sp.FRIEND_AFFECTS:
+                self.g.heal_hero(spell.id, max(1, round(self.s.hero_fields.get(ch.F_MAX_HP, 0) * e.base / 10000)))
+            elif e.type == E_REMOVE_AURA and e.affect in sp.FRIEND_AFFECTS:
+                self.remove_aura(e.misc)
+            elif e.type == E_RESET_COOLDOWN and e.affect in sp.FRIEND_AFFECTS:
+                self.reset_cooldowns(spell)
             elif e.type == sp.E_TELEPORT and depth == 0:
                 self.later(0, self.s.travel.go_spot, e.misc)
             elif e.type == sp.E_TRIGGER and depth < 2:
@@ -331,6 +407,22 @@ class SpellCaster:
                 log.debug('spell %d effect %d type %d [U] not simulated', spell.id, e.id, e.type)
         if auras:
             self.apply_auras(spell, auras, target, point, mods, depth)
+        if depth == 0:                              # the hero's own cast: its procs (procs.py)
+            self.proc('cast', spell, target, crits)
+            if melee:
+                self.proc('melee', spell, target, crits)
+
+    def reset_cooldowns(self, spell):
+        """Reset Cooldown: the spells in its group mask (Bloodthirsty: Shadow Blink), else all."""
+        now = time.monotonic()
+        for sid, ready in list(self.cooldowns.items()):
+            other = self.book.get(sid)
+            if ready <= now or other is None or other.id == spell.id:
+                continue
+            if (spell.mask or spell.mask2) and not ((spell.mask & other.mask) or (spell.mask2 & other.mask2)):
+                continue
+            self.cooldowns[sid] = now
+            self.s.send(0x024f, wire.build_spell_cooldown(wire.CD_SPELL, sid, 0))
 
     def apply_auras(self, spell, auras, target, point, mods, depth):
         hero = self.hero()
@@ -341,12 +433,16 @@ class SpellCaster:
         if duration <= 0 or not units:
             return
         debuff = not on_hero and any(e.type in sp.DEBUFF_AURAS for e in auras)
+        now = time.monotonic()
+        until = now + duration / 1000
+        count = procs.stack(self.stacks, spell, now, until) if on_hero else 1
         for unit in units:
-            self.s.send(0x02b6, wire.build_aura_add(unit, hero, spell.id, spell.visual, duration, duration, debuff))
+            self.s.send(0x02b6, wire.build_aura_add(unit, hero, spell.id, spell.visual, duration, duration, debuff, count))
             self.later(duration / 1000, self.aura_expired, unit, spell)
         if on_hero:
-            from . import hero_buffs
-            hero_buffs.add(self.s, spell, auras, duration)        # scrolls, food, self-buffs: real stats
+            hero_buffs.add(self.s, spell, auras * count, duration)    # scrolls, food, self-buffs: real stats
+            if any(e.type == sp.A_TRIGGER for e in auras):
+                self.proc_auras[spell.id] = (until, spell)          # Counter Stance: procs while it runs
         for e in auras:
             if e.type in (sp.A_PERIODIC_DAMAGE, sp.A_PERIODIC_HEAL, sp.A_EAT, sp.A_DRINK):
                 period = spell.period or duration
@@ -357,7 +453,7 @@ class SpellCaster:
                     for k in range(1, ticks + 1):
                         self.later(k * period / 1000, self.tick, spell.id, unit, e.type, value)
             elif e.type in (sp.A_MOD_FLAT, sp.A_MOD_PCT) and on_hero:
-                self.buffs[spell.id] = (time.monotonic() + duration / 1000, sp.modifiers_of(spell))
+                self.buffs[spell.id] = (until, sp.modifiers_of(spell) * count)
             elif e.type == sp.A_PERIODIC_TRIGGER and depth < 2:
                 self.periodic_trigger(spell, e.misc, target, point, mods, depth, on_caster=on_hero)
             elif e.type in CONTROL_AURAS or (e.type == sp.A_SLOW and e.base >= 100):
@@ -393,6 +489,11 @@ class SpellCaster:
             self.g.hit(spell_id, unit, value)
 
     def aura_expired(self, unit, spell):
+        if unit == self.hero() and self.stacks.get(spell.id, (0,))[0] > time.monotonic() + 0.05:
+            return                                   # refreshed since (a proc stacked it again)
+        if unit == self.hero():
+            if self.stacks.pop(spell.id, None) is None:
+                return                               # dispelled already (remove_aura)
         if unit == self.hero() or unit in self.g.creatures:
             self.s.send(0x02b8, wire.build_aura_remove(unit, spell.id, spell.visual, self.hero()))
 
@@ -421,4 +522,6 @@ class SpellCaster:
         if 0 < hp < top_hp and not self.g.combat.hero_dead and not self.g.combat.hero_in_combat:
             extra = attributes[hs.HP_REGEN] / 4 if attributes is not None else 0
             self.s.gm.set_fields({ch.F_HP: min(top_hp, hp + max(1, round(top_hp * HP_REGEN_SHARE + extra)))})
+        if self.g.combat.hero_in_combat:
+            self.proc('tick')                        # aura 37 passive talents (Martial Master)
         self.regen_timer = self.s.server.loop.call_later(REGEN_SECONDS, self._regen)

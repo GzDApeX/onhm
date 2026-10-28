@@ -99,6 +99,8 @@ class Spell:
     visual: int = 0
     mask: int = 0
     mask2: int = 0
+    stacks: int = 0         # col 52: most stacks of this aura (Flame and Frost 5) [C data]
+    interrupt: int = 0      # col 24: aura interrupt flags; 4 = used up by the next spell it modifies [I]
     effects: list = field(default_factory=list)
 
     @classmethod

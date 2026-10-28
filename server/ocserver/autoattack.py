@@ -138,6 +138,7 @@ class AutoAttack:
         self.send_both(wire.MELEE_RESULT, wire.build_melee_result(hero, target, result, amount))
         if amount:
             self.g.hit(AUTO_ATTACK, target, amount, result, log_damage=False)
+            self.g.caster.proc('melee', target=target, crit=result == sp.DAMAGE_CRIT)   # procs.py
         else:
             self.g.combat.on_damaged(target, hero, 0)     # a miss still pulls the creature
 

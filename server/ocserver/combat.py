@@ -170,6 +170,9 @@ def defend(damage, attributes, rng):
     return spell.DAMAGE_HIT, damage
 
 
+AVOIDED = {spell.DAMAGE_PARRY: 'parry', spell.DAMAGE_DODGE: 'dodge'}     # proc events (procs.py)
+
+
 class CreatureAI:
     def __init__(self, gameplay, rng=random):
         self.g = gameplay
@@ -501,11 +504,16 @@ class CreatureAI:
         from . import hero_buffs
         amount = min(before, hero_buffs.scaled(self.s, 'damage_taken', amount))
         self.s.send(wire.MELEE_RESULT, wire.build_melee_result(guid, hero, result, amount))
+        caster = getattr(self.g, 'caster', None)
+        if caster is not None and result in AVOIDED:
+            caster.proc(AVOIDED[result], target=guid)        # Warpath, Riposte (procs.py)
         if amount == 0:
             return
         self.s.gm.set_fields({ch.F_HP: before - amount})
         if before - amount <= 0:
             self.hero_died(guid)
+        elif caster is not None:
+            caster.hurt(guid, amount, 'melee')
 
     def hero_died(self, killer=0):
         # Leave combat on the client too: without COMBAT_OFF it keeps refusing logout with

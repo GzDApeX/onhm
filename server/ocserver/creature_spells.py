@@ -498,6 +498,8 @@ class CreatureSpells:
                 self.s.gm.set_fields({ch.F_HP: before - amount})
                 if before - amount <= 0:
                     self.g.combat.hero_died(caster)
+                else:
+                    self.g.caster.hurt(caster, amount, 'melee' if weapon else 'spell')   # procs.py
             return
         bot = self.bots().get(unit)
         if bot is None or not bot.alive:
