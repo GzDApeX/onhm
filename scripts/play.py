@@ -175,6 +175,8 @@ class Client:
                 speaker, frm, to = r.u64(), '', ''
                 if ((speaker >> 32) & 0x20A) == 0x20A:
                     frm = r.str16()
+                elif ((speaker >> 32) & 0x40A) == 0x40A:     # a creature: its String_Creature id
+                    frm = f'creature {speaker:#x} (name {r.u32()})'
                 target = r.u64()
                 if ((target >> 32) & 0x20A) == 0x20A:
                     to = ' -> ' + r.str16()

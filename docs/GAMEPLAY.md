@@ -780,6 +780,95 @@ layouts and client addresses in each docstring), data `achievements.json` / `mou
   takes 0x0AE0's position. The client has no flight paths (no taxi code or table); travel is
   portals, teleporters and summoning stones (travel.py).
 
+### Dungeon scripts: boss mechanics and dungeon events
+
+Modules `dungeon_scripts.py` (engine) and `dungeon_bosses.py` (one block per dungeon), tests
+`test_dungeon_scripts.py` (a class per dungeon on the real templates). session.py registers it; it
+wraps Gameplay.hit/refresh/reset, the AI tick, evade and creature_spells' cast finish/interrupt.
+**Credit:** what the bosses do, their order, thresholds and timings come from the public *Dungeon
+Field Guide* of the ubiquitous-server project (docs/guides/dungeon-field-guide.md, compiled from
+player guides, videos and play), read for facts only; no code was taken (that project is AGPL C#).
+Evidence:
+- [C data] spell ids: spell_new gives each boss its own skill line (col 2: 104 Executioner, 105
+  Ariel, 106 Cosmo, 108-110 their legend copies, 144-167 Eristar, 188-207 Lower City, 221-228
+  Palace, 245-289 Eidolon, 277-308 Ziggurat, 297-299 Abyss, 1087-1103 Flame dungeons, 1111-1140
+  Khalin's Rebirth); a script uses the row's visual and cast bar and the legend line in legend runs.
+  [C data] every yell and notice is a String_Script_en row (ids next to the text in the code), e.g.
+  187 "The demons stir within me!", 197 "You hear a faraway gate creaking open...". The few the table
+  lacks ("You are being controlled!", Ned's Lethargy line, "My spell... failed.") are [I].
+- [C data] creatures: boss/add/escort templates and spawn rows; event bosses without a row appear at
+  the map's "Create BOSS Judgement" trigger spawn (Cosmo) or a named spot (seal, well, platform).
+- [C prefix] creature chat 0x0421: u64 creature guid, u32 String_Creature id, u64 0, u32 type
+  (1 yell), str16, u32 0 (HandleChatMessage @0x10005ba9c reads a name id for a 0x40a guid).
+- [I: observed] the guide's thresholds and rhythms ("about every 10 s", "at around 75 %").
+- [I] damage = a multiple of the creature's own average swing (so legend twins scale), stun /
+  silence seconds, area radii, add counts, wave make-up, positions without a spawn row, the
+  modifiers (Shadow Shield halves damage, Patridon immortal at 60 %/70 %, absorb pools).
+Engine rules [I]: a scripted creature casts only its script (no generic kit); its fight starts on
+aggro and resets on evade (adds removed, buffs off); abilities run on per-phase timers, one per
+tick, phases switch at HP fractions; areas with a windup are marked so party bots step out; bots
+take a few steps on Lethargy. Dungeon state is per instance: gates hold spawn rows
+(`instance.held`, skipped by Gameplay.refresh) until an event releases them, event creatures are
+shared (synthetic spawn ids 0x7E......, so kills stay in `instance.dead`), escorts walk navmesh
+paths, proximity triggers fire when the hero comes within a few metres. A scripted dungeon is
+finished by its final boss (dungeon_mode.on_kill), not by "every boss-rank spawn" (the tables
+also hold friendly boss-rank story NPCs and both random-door bosses). Adds are per session: in a
+group of several humans each runs its own copy of a fight, as for all creatures.
+Per dungeon (map):
+- **Knahswahs Jail (14)**: Executioner (armour -> Cyclone Slash -> Reaping), Ariel (Putrefying,
+  Decayed Seed stun, Detonation at 10 % kills her, the kill counts), both dead -> gate notice ->
+  Cosmo 10 s later (curses / demon form with puppets he devours / Shadow Shield at 25 %), Bone
+  Golems break into two. Final: Cosmo.
+- **Relic's Key (15, legend 16)**: walk up to Tharrath ("Follow me!"), he walks to the ritual site,
+  three blocks of waves 30 s apart (unpulled waves reach and hit him; at 0 HP the ritual fails and
+  restarts) each ending with Hathraad (Tempest, splits at 75/50/25 %), Kermode (Soul Growl / Roar,
+  legend opens with Roar, Frenzy at 30 %), Alr-Rahjil (Siphon/Mire/Ignite, Wraith Blast at 30 %).
+- **Eristar Temple (17)**: Crystal Guard; the four champions (Barstikar Fearless until the others
+  die, Gindular group heals, Ultanjin multi fire/frost, Ansurui Laceration and Crazy); Khaphichelur
+  in four elemental stages (resists, Wind Summoners, Earthquake), The One at 20 %, End at 10 %;
+  Anti-Cheat buff if the champions live.
+- **Sailen Lower City (18)**: Titehelm (Storm Shell 90/60/30, Spikeweed, Sons that blow up,
+  Frenzy at 25 %); his death opens the way; Kha-Anata waits in his vines until they die (or 75 s),
+  copies at 75/50/25 % (legend: on a timer, plus new vines), Silent + Magic Shield at 20 %. Legend:
+  the Ninth Gate's random bonus (Rock General, Fire Origin, Edison, Golden Rooster, Lord Stan).
+- **Sailen Palace (19)**: Circle of Calling waves at the guideposts; Sacharist (lightning,
+  Oblations that walk to him and consecrate); Crethiyum (Shield Bash + trident, Energy Ball and
+  Well Power); Sayiddy from the well to the seal; the three Spirit Ancestors; Sayiddy's Soul;
+  Zargis (Endless Power stacks, Feeble Soul bomb, Sacrificial Flame at 80/60/40/20 %).
+- **Eidolon's Horizon (22)**: hitting a Survivor in Deep Sleep wakes a nightmare; 25 -> Healique
+  (Nightmare + lane wave, Eyes of Death at 50/10 %); three crystal stations; Wethvive (Lethargy:
+  move or be hit, Dream Charge); Nacher (Oneiro Touch, Hypersomnia, a random memory boss with
+  Sweet Dream at 45 %, Incubi at 20 %).
+- **Metal Ziggurat (25)**: two Protectors -> one random door -> Patridon (immortal, bug waves:
+  each bug killed takes 4 %, bugs that reach him heal; error at 20 %) or X-11A (Cracking Blade,
+  Impale, guards) -> Core (Earthquake at 75/50/25 %, Energy Entities that heal unless killed).
+- **Abyss of Limitless Gears (26)**: six Dark Phantom Killers / Archers call Ilystin (Tides,
+  bomber bugs, Darkness Kiss from 60 %, Darkness Hug at 20/10 %), then the Mechanical Origin
+  (fist lanes, laser, Electromagnetic Shield, faster at 85/70/55/30 %, explode at 5 %).
+- **Arcadian Forest (29)**: Lendoerl escort past the Guardians to Arkolian (three phases), then
+  Lendoerl turns (Mind Control, Holy Storm, Holy Symbol); Nova at the end.
+- **Flame: Ruin of Vliya (32)**: Brand (charges, Bloody Contract stacks, Sanctions Swords),
+  Teresa (Divine Arrow, Divine Spring shapes, Holy Fire), Gunnar-Thyne (random buffs, Soul
+  Extraction, Flame Storm).
+- **Flame: Fate of Collapse (33)**: walk up to Ryton: Gunnar-Thyne flees raising a pack, Sydell, a
+  bigger pack, Ned (Lethargy, Decapitate + Fist Strike, double Fervent Sweven).
+- **Flame: Khalin's Rebirth (34)**: walk up to Myrst: four demon lords one at a time in a random
+  order (Shadow Prince's magic/physical shields, Usnemor, Jamnysae's Curse of Agony, Galand's
+  fire rings and elementals), then Gunnar-Thyne in three phases.
+- **Field Trials (31)**: walking up to a mentor starts that role's trial boss; the Corruptor ritual
+  plays its lines. **Pirate Island (100)**: Captain Paul Wesley's Snuff Strike and Pounding Glow.
+Not implemented, with the reason (also `dungeon_bosses.NOT_DONE`): Lamiyt (needs the legend
+weapon quest item), Qiu Yuelan (quest-gated legend secret), the Abyss gear puzzle and switches
+(levers are static objects, no use packet found yet; the Queen comes after six guard kills
+instead), Roku's harp puzzle (no Roku in map 32), the healer trial (needs NPC team-mates that
+fight), Eristar's Mind Contaminated path (no area data). Trash mechanics beyond the generic kits
+are scripted only where the guide makes them central (Bone Golem split).
+Checked headless (local server, play.py): Knahswahs Executioner -> Cosmo -> "finished";
+Relic's Key escort, ritual start and the first wave; every other dungeon's final boss starts
+its script. **Needs an in-client check:** creature yells in the chat/bubble (0x0421 with a
+creature guid), cast bars and aura icons of the boss spells, the friendly-faction Spirit
+Ancestors made hostile with 0x009B, escorts walking.
+
 ## Configuration / extracted data
 
 From `server/`:
