@@ -84,6 +84,20 @@ SCENARIOS = [
 ]
 
 
+# Two players at once: name, (name A, class, actions, expect), (name B, class, actions, expect).
+# Both log in at the same start point together; waits order who acts first.
+PAIRS = [
+    ('pair-see-each-other', ('SmkSeeA', 1, ['wait:3', 'walk:12:7:60', 'wait:3'], []),
+     ('SmkSeeB', 2, ['wait:8'], [r'0x022[34] PlayerMovement +\d+B player 0x20a0+[0-9a-f]+ moves to \(12\.0'])),
+    ('pair-party', ('SmkPartyA', 1, ['wait:3', 'invite:SmkPartyB', 'wait:5'], [r'0x0410 TeamCreate.*SmkPartyB']),
+     ('SmkPartyB', 4, ['wait:5', 'accept', 'wait:3'], [r'0x0410 TeamCreate.*SmkPartyA'])),
+    ('pair-whisper', ('SmkWhispA', 1, ['wait:3', 'whisper:SmkWhispB:psst'], []),
+     ('SmkWhispB', 3, ['wait:6'], [r"type 2 SmkWhispA.*'psst'"])),
+    ('pair-mail', ('SmkMailA', 1, ['say:.money 100000', 'wait:2', 'mail:SmkMailB:Hello:Have some coin:500'], [r'0x050']),
+     ('SmkMailB', 2, ['wait:6', 'mails', 'take:last', 'mails'], [r'0x050F Mail +\d+B 1 letters'])),
+]
+
+
 def free(port):
     with socket.socket() as s:
         return s.connect_ex(('127.0.0.1', port)) != 0
@@ -130,6 +144,21 @@ def run_scenario(port, i, scenario, outdir):
     return name, ok, took, why
 
 
+def run_pair(port, i, pair, outdir):
+    name, a, b = pair
+    with cf.ThreadPoolExecutor(2) as pool:
+        futs = [pool.submit(play, port, f'pair{i}{k}', who, klass, actions)
+                for k, (who, klass, actions, _expect) in enumerate((a, b))]
+        results = [f.result() for f in futs]
+    why, took = [], max(t for _, _, t in results)
+    for (who, _klass, _actions, expect), (out, code, _t) in zip((a, b), results):
+        (outdir / f'{name}-{who}.txt').write_text(out)
+        missing = [p for p in expect if not re.search(p, out)]
+        if code or missing:
+            why.append(f'{who}: ' + (f'exit {code}' if code else f'missing {missing}'))
+    return name, not why, took, '; '.join(why)
+
+
 def load_test(port, n, outdir):
     """n clients at once: log in, walk, fight a goblin, chat; all must finish."""
     acts = ['say:.level 10', 'walk:5:7:60', 'say:.mob 975', 'target:last', 'raw:0x0137:', 'wait:15',
@@ -158,11 +187,13 @@ def main():
     outdir = tmp / 'clients'
     outdir.mkdir()
     chosen = [s for s in SCENARIOS if not a.only or any(w in s[0] for w in a.only)]
+    pairs = [s for s in PAIRS if not a.only or any(w in s[0] for w in a.only)]
     proc = start_server(tmp, a.port)
     failed = 0
     try:
         with cf.ThreadPoolExecutor(a.jobs) as pool:
             futs = [pool.submit(run_scenario, a.port, i, s, outdir) for i, s in enumerate(chosen)]
+            futs += [pool.submit(run_pair, a.port, i, s, outdir) for i, s in enumerate(pairs)]
             for f in cf.as_completed(futs):
                 name, ok, took, why = f.result()
                 failed += not ok
@@ -188,9 +219,9 @@ def main():
         start = log.rfind('\n', 0, max(0, at - 300)) + 1
         print('--- server traceback ---\n' + log[start:at + 1500].split('\n\n')[0][:1800])
     failed += bool(tracebacks)
-    print(f'\n{len(chosen) - (failed - bool(tracebacks))}/{len(chosen)} scenarios ok, '
+    print(f'\n{len(chosen) + len(pairs) - (failed - bool(tracebacks))}/{len(chosen) + len(pairs)} scenarios ok, '
           f'{len(tracebacks)} server tracebacks; output in {tmp}' if a.keep or failed else
-          f'\nall {len(chosen)} scenarios ok, no server tracebacks')
+          f'\nall {len(chosen) + len(pairs)} scenarios ok, no server tracebacks')
     if not (a.keep or failed):
         shutil.rmtree(tmp, ignore_errors=True)
     sys.exit(1 if failed else 0)
