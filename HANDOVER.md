@@ -94,7 +94,7 @@ failed INSERT in the old server held the write lock, so the v10 migration hit "d
 during the restart handover and the PC rolled the auction deploy back).
 
 ## Where things stand
-**Party bots: tactics and control from the client UI (merged 2026-10-24, branch `bots-polish`; `bots.py`,
+**Party bots: tactics and control from the client UI (merged 2026-10-28, branch `bots-polish`; `bots.py`,
 `bot_menu.py`, `bot_brain.py` taunt/control/resurrect lists, `combat.party_check`, tests `test_bot_tactics.py`).**
 Control without chat, all from buttons the client already has (the chat windows reuse String_Menu texts,
 so their wording is the client's own): target a bot -> portrait -> **Trade** opens its orders (menu 8492:
@@ -112,7 +112,20 @@ HandleGossip takes any unit) with the bot's name/portrait and that its options s
 already in the group (the client may refuse it itself, then use the team window's invite box); the sleep aura
 icon on the controlled add (0x02b6 from the bot); melee bots visibly running round to the back; the master's
 DlgRevival closing on a monk's Resurrect (0x0502 at 50 %). Known: at level 20 a 4-pack with the Capo can still
-kill the healer when the hero stands idle (one taunt per 5 s / 30 morale; numbers are the balance session's).
+kill the healer when the hero stands idle (one taunt per 5 s / 30 morale; numbers are the balance session's). The
+tank's other attacks leave the morale its next taunt costs (`Bot.affordable`). Re-checked after merging the
+balance pass (2026-10-28, `sh scripts/local_server.sh`, play.py): every menu path again, and in Knahswahs
+with `.bot clear` the tank pulled a 3-pack and a 4-pack, taunted the Capo, the mage slept a Human Prisoner,
+all 7 died, nobody fell. Note: a by-hand follow/stay/stop turns pulling off for that character until
+`.bot clear` (also in dungeons). **In-client checklist** (PlayCover): 1. Trade on a bot's portrait opens
+the chat window with the bot's name, its 4 options answer; 2. Invite on a bot opens the class menu and the
+swap shows the new bot in the party frame; 3. team window Invite "mage" / "party" adds bots, Kick removes
+one; 4. the sleep icon on the slept add; 5. melee bots behind the target, facing it; 6. a monk's Resurrect
+closes the death dialog; 7. bots walking out of a boss's area spell.
+Ideas not done (from reading a public playerbots module, ideas only): a bot accepts gear the master hands it
+by trade and wears it (trade is the orders menu now, so it would need a menu option); bots leave creatures
+other players are fighting in the open world; bots answer a group mate's summon; short idle pauses and
+emotes after a fight; bots that keep playing while the master is offline (Back burner).
 **Scripted content (merged 2026-10-21, branch `scripted-content`; `festivals.py`, `achievements.py`, `mounts.py`,
 `talent_presets.py`, `airborne.py`, data `achievements.json` / `mounts.json` from `python3 -m ocserver.content_data`,
 tests `test_scripted_content.py`, docs/GAMEPLAY.md "Scripted content", AUDIT Missing 4):** session.py only registers

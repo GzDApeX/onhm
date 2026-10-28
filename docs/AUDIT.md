@@ -47,8 +47,10 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    fight (bots finish it, a monk resurrects the master, else a wipe); orders follow / stay /
    clear / stop and party composition from the client's own UI (Trade on a bot = orders menu,
    Invite on a bot = class menu, Invite by name "mage" / "party" = add, Kick = dismiss).
+   Re-checked headless 2026-10-28 after the balance pass (menus, `.dungeon 14` clear run).
    Still missing: bots only exist while their master is online; the menus reuse client strings
-   (their wording is the client's, not ours).
+   (their wording is the client's, not ours); handing a bot gear by trade; an in-client look at
+   the menus, sleep icon, melee positioning and Resurrect (checklist in HANDOVER).
 4. Content that the original server scripted: AI/event scripts (the APK's 2172 `.graphml` names) are
    not shipped, so boss mechanics, scripted quests and world events are approximations [I].
    ~~Festivals, achievements, mounts, flight paths, talent presets~~ done 2026-10-21 (headless;
