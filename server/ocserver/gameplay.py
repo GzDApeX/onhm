@@ -384,8 +384,13 @@ class Gameplay:
         raw = template['raw']
         level = max(1, min(80, int(raw.get('4', 1))))
         hp = max(20, min(MAX_CREATURE_HP, int(raw.get('7', 100))))
-        native = level
-        level, hp = dungeon_mode.creature_stats(self.s, level, hp)     # legend instances
+        native = own_level = level
+        stats = dungeon_mode.legend_twin(self.s, template) or template  # legend instances
+        if stats is not template:                 # the legend twin's own numbers [C data]
+            native = level = max(1, min(80, int(stats['raw'].get('4', 1))))
+            hp = max(20, min(MAX_CREATURE_HP, int(stats['raw'].get('7', 100))))
+        else:
+            level, hp = dungeon_mode.creature_stats(self.s, level, hp)
         if pos is None:
             x, y, z = self.s.hero_pos
             pos = (x + 5, y, z)
@@ -401,11 +406,13 @@ class Gameplay:
                                     respawn=respawn_seconds(template) if spawn else 0.0,
                                     spawned=spawn is not None, passive=reaction(template) == PASSIVE)
         mob = self.creatures[guid]
-        mob['dmg'] = creature_damage(self.damage_curve(), template, level, native)
-        mob['swing'] = max(0.5, int(raw.get('12', 0) or 0) / 1000) if raw.get('12') else SWING_SECONDS
+        mob['rank'] = int(raw.get('3', 0) or 0)
+        mob['dmg'] = creature_damage(self.damage_curve(), stats, level, native)
+        swing = stats['raw'].get('12')
+        mob['swing'] = max(0.5, int(swing) / 1000) if swing else SWING_SECONDS
         tier = dungeon_mode.legend_tier(self.s)
         if tier:                                  # a legend creature: loot by its own level too
-            self.creatures[guid].update(loot_level=native, legend=tier)
+            self.creatures[guid].update(loot_level=own_level, legend=tier)
         self.s.send(0x0094, build_creature_create(guid, entry, template['name_id'], self.s.map_id, pos, level, hp, display_id=template.get('display_id', 0)))
         log.info('%s spawned creature entry=%s guid=%#x display=%s map=%s pos=%s',
                  self.s.peer, entry, guid, template.get('display_id', 0), self.s.map_id, pos)
@@ -432,7 +439,7 @@ class Gameplay:
         level = self.s.hero_fields.get(ch.F_LEVEL, 1)
         party = getattr(self.s, 'party', None)
         shared = party.kill_xp(mob) if party is not None else None   # group split (groups.py)
-        amount = shared if shared is not None else progression.kill_xp(mob['level'], level)
+        amount = shared if shared is not None else progression.kill_xp(mob['level'], level, mob.get('rank', 0))
         amount = amount if level < self.s.level_cap else 0
         return self.grant_xp(amount, f"killed {mob['name']} (level {mob['level']})")
 

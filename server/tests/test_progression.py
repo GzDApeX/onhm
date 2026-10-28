@@ -31,7 +31,7 @@ def hero_fields(body, name):
 
 class CurveTests(unittest.TestCase):
     def test_required_xp_and_cap(self):
-        self.assertEqual([pg.required_xp(n) for n in (1, 2, 12, 69)], [200, 440, 5040, 107640])
+        self.assertEqual([pg.required_xp(n) for n in (1, 2, 12, 69)], [320, 880, 19680, 585120])
         self.assertEqual(pg.required_xp(70), 0)
         self.assertEqual(pg.required_xp(80), 0)  # GM-set levels above the cap: full bar
         self.assertEqual(pg.level_cap({'level_cap': 70}), 70)
@@ -39,20 +39,21 @@ class CurveTests(unittest.TestCase):
 
     def test_kill_xp_by_level_difference(self):
         self.assertEqual(pg.kill_xp(1, 1), 50)
-        self.assertEqual(pg.kill_xp(3, 1), 66)         # +10% two levels above
-        self.assertEqual(pg.kill_xp(20, 1), 174)       # bonus capped at +20%
-        self.assertEqual(pg.kill_xp(9, 10), 75)        # 1 of 6 levels toward grey
+        self.assertEqual(pg.kill_xp(3, 1), 70)         # +10% two levels above
+        self.assertEqual(pg.kill_xp(20, 1), 366)       # bonus capped at +20%
+        self.assertEqual(pg.kill_xp(9, 10), 102)       # 1 of 6 levels toward grey
         self.assertEqual(pg.kill_xp(4, 10), 0)         # grey
-        self.assertEqual(pg.kill_xp(60, 69), 63)
+        self.assertEqual(pg.kill_xp(60, 69), 325)
         self.assertEqual(pg.kill_xp(58, 69), 0)
+        self.assertEqual(pg.kill_xp(10, 10, rank=2), 2 * pg.kill_xp(10, 10))   # elites pay double
 
     def test_add_xp_multi_level_and_cap(self):
-        self.assertEqual(pg.add_xp(1, 190, 50), (2, 40, 1))
-        self.assertEqual(pg.add_xp(1, 0, 200 + 440 + 5), (3, 5, 2))
-        self.assertEqual(pg.add_xp(69, 107600, 500), (70, 0, 1))
+        self.assertEqual(pg.add_xp(1, 300, 50), (2, 30, 1))
+        self.assertEqual(pg.add_xp(1, 0, 320 + 880 + 5), (3, 5, 2))
+        self.assertEqual(pg.add_xp(69, 585000, 500), (70, 0, 1))
         self.assertEqual(pg.add_xp(70, 0, 500), (70, 0, 0))
         self.assertEqual(pg.add_xp(80, 0, 500), (80, 0, 0))
-        self.assertEqual(pg.clamp_xp(2, 9999), 439)
+        self.assertEqual(pg.clamp_xp(2, 9999), 879)
         self.assertEqual(pg.clamp_xp(70, 9999), 0)
 
 
@@ -146,37 +147,37 @@ class XpFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_login_sends_saved_xp_pair(self):
         self.db.set_character_progress(self.guid & 0xffffffff, 12, 1234)
         session, fields = await self.enter(self.conn)
-        self.assertEqual((fields[ch.F_LEVEL], fields[ch.F_XP], fields[ch.F_REQUIRED_XP]), (12, 1234, 5040))
+        self.assertEqual((fields[ch.F_LEVEL], fields[ch.F_XP], fields[ch.F_REQUIRED_XP]), (12, 1234, 19680))
         self.assertEqual(session.hero_fields[ch.F_XP], 1234)
 
     async def test_kill_grants_xp_levels_up_and_survives_relog(self):
         db_guid = self.guid & 0xffffffff
-        self.db.set_character_xp(db_guid, 190)
+        self.db.set_character_xp(db_guid, 300)
         session, fields = await self.enter(self.conn)
-        self.assertEqual((fields[ch.F_XP], fields[ch.F_REQUIRED_XP]), (190, 200))
+        self.assertEqual((fields[ch.F_XP], fields[ch.F_REQUIRED_XP]), (300, 320))
         reader = self.conn[0]
         await self.kill(self.conn, session)
         op, body = await read_frame(reader)
-        # [C] 0x9E: 59-bit mask, fields 3, 57, 58 ascending -> level 2, 40 / 440.
+        # [C] 0x9E: 59-bit mask, fields 3, 57, 58 ascending -> level 2, 30 / 880.
         self.assertEqual((op, body), (0x9e, struct.pack('<QIIIIII', self.guid, 59, 1 << 3,
-                                                        (1 << 25) | (1 << 26), 2, 40, 440)))
+                                                        (1 << 25) | (1 << 26), 2, 30, 880)))
         op, body = await read_frame(reader)
         self.assertEqual((op, body), (0xa1, struct.pack('<IB', 50, 1)))  # [C] HandleGetExp
         # Level-up refreshes stats: 0x9E max HP/resource, then 0x99 attributes (hero_stats.py).
         self.assertEqual((await read_frame(reader))[0], 0x9e)
         self.assertEqual((await read_frame(reader))[0], 0x99)
-        self.assertEqual(tuple(self.db.get_character(db_guid)[k] for k in ('level', 'xp')), (2, 40))
+        self.assertEqual(tuple(self.db.get_character(db_guid)[k] for k in ('level', 'xp')), (2, 30))
         # A plain kill: XP pair only, no level flag.
         await self.kill(self.conn, session)
         op, body = await read_frame(reader)
         self.assertEqual((op, body), (0x9e, struct.pack('<QIIIII', self.guid, 59, 0,
-                                                        (1 << 25) | (1 << 26), 80, 440)))
+                                                        (1 << 25) | (1 << 26), 70, 880)))
         self.assertEqual(await read_frame(reader), (0xa1, struct.pack('<IB', 40, 0)))  # 1 level below: -20%
         # Relog on a fresh connection: the hero create carries the saved pair.
         self.conn[1].close()
         await asyncio.sleep(0.05)
         _, fields = await self.enter(await self.connect())
-        self.assertEqual((fields[ch.F_LEVEL], fields[ch.F_XP], fields[ch.F_REQUIRED_XP]), (2, 80, 440))
+        self.assertEqual((fields[ch.F_LEVEL], fields[ch.F_XP], fields[ch.F_REQUIRED_XP]), (2, 70, 880))
 
     async def test_cap_and_gm_level_reset(self):
         db_guid = self.guid & 0xffffffff
@@ -190,7 +191,7 @@ class XpFlowTests(unittest.IsolatedAsyncioTestCase):
         self.send(writer, enc, 0x420, PacketWriter().u32(3).u64(0).str16('.level 5').str16('').bytes())
         op, body = await read_frame(reader)   # first frame after the kill: nothing else was sent
         self.assertEqual((op, body), (0x9e, struct.pack('<QIIIIII', self.guid, 59, 1 << 3,
-                                                        (1 << 25) | (1 << 26), 5, 0, 1400)))
+                                                        (1 << 25) | (1 << 26), 5, 0, 4000)))
         self.assertEqual(tuple(self.db.get_character(db_guid)[k] for k in ('level', 'xp')), (5, 0))
 
     async def test_dummies_pay_no_xp(self):

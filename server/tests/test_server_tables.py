@@ -63,11 +63,11 @@ class LootRollTests(unittest.TestCase):
     def test_table_loot_money_from_creature_proto_and_fallback(self):
         tables = dict(loot=dict(creature={'757': [1]}),
                       loot_features={'1': feature([[5199, 100.0, 1, 2], [404, 100.0, 1, 1]])})
-        template = dict(id=757, raw={'14': 2, '15': 3})
+        template = dict(id=757, raw={'14': 9, '15': 12, '53': 2, '54': 3})   # 14/15 is damage
         money, items = loot.roll_table_loot(tables, template, 2, {5199: {}}, Rolls(0, 0))
         self.assertEqual((money, items), (2, [(5199, 1)]))       # 404 is not in the client catalog
         self.assertIsNone(loot.roll_table_loot(tables, dict(id=1, raw={}), 2, {}, Rolls()))
-        self.assertIsNone(loot.roll_money(dict(raw={'14': 0, '15': 0})))
+        self.assertIsNone(loot.roll_money(dict(raw={'14': 5, '15': 6})))
 
 
 class RuleTests(unittest.TestCase):

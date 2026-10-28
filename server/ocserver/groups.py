@@ -409,7 +409,7 @@ class Party:
             return None
         levels = [m.s.hero_fields.get(ch.F_LEVEL, 1) for m in members]
         mine = 0
-        for m, amount in zip(members, progression.group_kill_xp(mob["level"], levels)):
+        for m, amount in zip(members, progression.group_kill_xp(mob["level"], levels, mob.get("rank", 0))):
             if m.s is self.s:
                 mine = amount
             elif m.s.gameplay and m.s.hero_fields.get(ch.F_LEVEL, 1) < m.s.level_cap:
