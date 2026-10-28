@@ -92,6 +92,13 @@ SCENARIOS = [
      [r"type 5 .*'hello zone'", r"type 6 .*'hello world'"]),
     ('dungeon-boss-scripts', 1, ['say:.level 25', 'say:.bot party', 'say:.dungeon 14', 'wait:45'],
      [r'0x0507 UnitDead']),
+    # festival_games.py: Franky's timed race (Braund, Debrinia, Flying Jack: hellos 0x0516) and the turn-in
+    ('festival-race', 1, ['say:.level 20', 'say:.festival start race', 'say:.travel 35', 'wait:3',
+                          'qaccept:0x40a0007f9bd:500002', 'say:.tele Braund', 'wait:4', 'raw:0x0516:895400000a040000',
+                          'say:.tele Debrinia', 'wait:4', 'raw:0x0516:ba4600000a040000', 'say:.tele Flying Jack',
+                          'wait:4', 'raw:0x0516:6c4c00000a040000', 'say:.tele Franky', 'wait:4',
+                          'qfinish:0x40a0007f9bd:500002:1'],
+     [r'System: .Go! You have 120 seconds', r'0x044E(.|\n)*0x044E(.|\n)*0x044E', r'0x044F', r'0x0458 QuestComplete']),
 ]
 
 

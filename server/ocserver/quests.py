@@ -39,6 +39,7 @@ the matching items in the bag.
 """
 import json
 import logging
+import time
 from pathlib import Path
 
 from . import services
@@ -117,12 +118,14 @@ class Quests:
         self.day = None         # services.today() when daily turn-ins were last checked
         self.loaded_for = None
         self.taught = set()
+        self.timers = {}        # quest id -> (limit s, monotonic start): timed quests (festival_games)
         from .quest_objects import QuestObjects
         self.objects = QuestObjects(gameplay)     # quest spells sent with 0x0257 (teach_use_spells)
 
     # -- state ----------------------------------------------------------------
     def reset(self):
         self.active, self.done, self.loaded_for, self.day = {}, set(), None, None
+        self.timers = {}
         self.objects.reset()
 
     def load(self):
@@ -357,8 +360,11 @@ class Quests:
                   *(creatures(quest, i)[1:] if goal[0] == proto.GOAL_KILL else ()))
                  for i, goal in enumerate(goals(quest))]
         rewards, choices = self._items(quest)
+        timer = self.timers.get(qid)
+        if timer:
+            timer = (timer[0], max(1, int(time.monotonic() - timer[1]) + 1))
         return proto.build_quest_log(quest['title'], quest['objectives'], quest['log'],
-                                     self.complete(qid), lines, rewards, choices)
+                                     self.complete(qid), lines, rewards, choices, timer=timer)
 
     def log_records(self):
         """(entry, slot, QuestLog body) for the hero ObjectCreate."""
@@ -402,7 +408,7 @@ class Quests:
     def objects_of(self, qid):
         """{static object proto: objective index} for the quest's use and collect-from objectives."""
         quest = self.quests[qid]
-        out = {goal[1]: i for i, goal in self.goals_of(qid, proto.GOAL_TRIGGER)}
+        out = {} if quest.get('npc_triggers') else {goal[1]: i for i, goal in self.goals_of(qid, proto.GOAL_TRIGGER)}
         out.update({obj: int(i) for i, obj in quest.get('collect_from', {}).items()})
         return out
 
@@ -415,6 +421,9 @@ class Quests:
         for obj, i in self.objects_of(qid).items():
             if self.progress(qid, i) < goals(quest)[i][2]:
                 out.append(proto.build_objective(obj, proto.OBJECT_STATIC))
+        if quest.get('npc_triggers'):           # NPCs to visit or reach (festival_games.py)
+            out += [proto.build_objective(goal[1]) for i, goal in self.goals_of(qid, proto.GOAL_TRIGGER)
+                    if state['kills'][i] < goal[2]]
         return out
 
     def object_wanted(self, obj):
@@ -435,8 +444,11 @@ class Quests:
         else:
             self.s.send(0x044c, proto.build_quest_update_kill(qid, i, state['kills'][i]))
         self.s.db.set_quest_kills(self.s.selected_guid, qid, state['kills'])
-        if goal[0] == proto.GOAL_TRIGGER and state['kills'][i] >= goal[2] and not self.object_wanted(goal[1]):
-            self.s.send(0x0451, proto.build_objective(goal[1], proto.OBJECT_STATIC))
+        if goal[0] == proto.GOAL_TRIGGER and state['kills'][i] >= goal[2]:
+            if self.quests[qid].get('npc_triggers'):
+                self.s.send(0x0451, proto.build_objective(goal[1]))
+            elif not self.object_wanted(goal[1]):
+                self.s.send(0x0451, proto.build_objective(goal[1], proto.OBJECT_STATIC))
         if self.complete(qid):
             self.s.send(0x044f, proto.build_quest_can_finish(qid))
             self.refresh_givers()

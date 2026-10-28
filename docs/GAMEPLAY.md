@@ -792,8 +792,42 @@ layouts and client addresses in each docstring), data `achievements.json` / `mou
   Summer ending 25 Aug - 5 Sep; Easter +-7 days; Spring Festival, Dragon Boat/Duanwu, QiXi, Mid
   Autumn by a table of lunar dates to 2032). Config `active_festivals` adds ids, `"festival_calendar":
   false` turns the calendar off, `.festival on|off <id>` (GM) overrides one until a restart. A hero
-  gets the festivals of the moment of each map load. Off: script-only mini-games (501, 502, 504),
-  black market merchants (11, 515), EP1/default/test (3, 13, 505, 514), 5, 511, 513.
+  gets the festivals of the moment of each map load. The summer mini-games (501, 502, 504) run
+  1 Aug - 5 Sep [I]. Off: black market merchants (11, 515), EP1/default/test (3, 13, 505, 514), 5,
+  511, 513. GM: `.festival start|stop <name or id>` (race, quiz, qixi, rush, midautumn, halloween...),
+  `.festival games`, `.festival rush` (a Boss Rush now), `.festival reset` (quiz cooldowns).
+- **Festival mini-games** (`festival_games.py`, data `festival_games.json` from `python3 -m
+  ocserver.festival_data --assets <ONHMAssets> --apk-tables <apk tables.bin> --out data/catalog`,
+  tests `test_festival_games.py`, smoke `festival-race`). The original server ran them from graphml
+  scripts that were never shipped; what each script did is [I] from its name and the menus.
+  - *Run Quickly* (501, Franky, Greenmont): daily timed race "Run Quickly!!" 500002, 120 s [I data:
+    quests col 13]: visit Braund, Debrinia, Flying Jack (trigger objectives on NPCs, `npc_triggers`,
+    counted on 0x0516 hello; 0x0450 marks them as creatures) and turn in at Franky; the log carries
+    the timer (QuestLog +0x3b4 limit, +0xc4 seconds gone [U which the log draws]); time out: [C]
+    0x0459 QuestFailed (u32 slot, u32 0) then 0x044B, so it can be retaken; a relog loses the race.
+    Horsewhip + halter + saddle (event drops) trade at Franky for the Run Quickly!! item.
+  - *Wisdom Questions* (502, Smart Emily) and the *Mid-Autumn quiz* (507, Smart Amy; her festival
+    column says 514 test, `gameplay.FESTIVAL_OF`): the questions are the client's own chat menus
+    (`<random>`/`<randomtext>` drawn by the client); [C] HyperlinkCallback sends a link's script
+    slots (kind 2) before its menu link (kind 1). answer_begin 854 starts it, sets the 3 h
+    cooldown (table `character_festival_cooldowns`) and shows Erudite's Sigil 6643 (0x02B6; the root
+    menu's has_aura); answer_close / wisdom_answer_right1..3 end it: N right = N cards of summer
+    wisdom certificate + 1 O&C knowledge card box [I]. Mid-Autumn: sigil 516143 1 h, all three
+    right (midautumn_quiz_win) = Gift bag (mid autumn). A result without a begin pays nothing.
+  - *QiXi* (503): "Fight for love" 500007: Weave girl's link makes her follow the hero to the
+    Cowboy (navmesh, 7 m/s); halfway a Dark Killer's Phantom attacks; she counts the objective
+    within 8 m of the Cowboy; > 60 m from the hero fails it.
+  - *Boss Rush* (504): the four Gold Burning Horns (rank 4) at the judgement_1..4 spawners (2 in
+    Eternal Frostlund, 2 in the Under Realm) are held out of the spawn lists; every full hour one
+    at a time, the next 60 s after a kill (or after 15 min), announced to everyone; heroes within
+    150 m get it; APK loot BossEvent (summer technique certificate). Server-wide `Rush`.
+  - *Exchanges*: 51 chat-menu trades parsed from the link texts (Doom's pumpkins, Christmas lucky
+    candy, mooncakes, zongzi, anniversary medals, lucky crosses, dungeon boss cards); rune-spending
+    ones are left out. *Event drops* [I rates]: small pumpkins 25 % (Halloween / Post-Halloween),
+    Run Quickly parts 3 % each, Mid-Autumn letter cakes 3 % each, from the creatures of APK features
+    501083/501084/501098 (chance 0 in the shipped table: the original switched them on by event).
+    *Festival boxes* (pumpkin suits, knowledge box, moon cake bag, treasure bag, Duanwu weapon box)
+    open into the bag by their APK loot on use (0x031B); charge (rune) boxes stay closed.
 - **Achievements** [C] 0x0898 -> 0x0899 (every table row: completed flag + 10 progress counters),
   0x0897 the earned toast. Criteria [C data] from the `achievement` table (10 types in use: kill
   creature, kill player, achievement, equip item, own item, be killed, skill, quests, daily quests,

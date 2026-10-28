@@ -171,12 +171,13 @@ def build_quest_details(giver: int, entry: int, status: int, texts, money: int =
 
 
 def build_quest_log(title: int, objectives: int, log: int, can_finish: bool, goals,
-                    rewards=(), choices=()) -> bytes:
+                    rewards=(), choices=(), timer=None) -> bytes:
     """QuestLog::Init @0x1000f4218 body, shared by 0x0456 and the hero ObjectCreate
     (Hero::LoadFromCreatePacket @0x10010b018). The entry and slot precede it.
       u32 +0x3ac, u32 +0x3b0, u8 +0x3b8 [U] 0
       u32 +0x3b4, u32 +0xc4 [C] a timer: Hero::UpdateQuests @0x10010d938 counts +0xc4 while
-        both are non-zero; 0 = untimed
+        both are non-zero; 0 = untimed. timer=(limit s, elapsed s) fills them [I: +0x3b4 the limit,
+        +0xc4 the seconds gone, counting from 1]
       u8 can-be-finished [C] (== 1) -> QuestLog+10 (CanBeFinished @0x1000f4ee4)
       u32 x3 String_Quest ids [C] -> +0xd0 title, +0xe8, +0x100 ([I] objectives, log text)
       4 objective blocks [C], 13 u32 each, for objective i:
@@ -199,7 +200,8 @@ def build_quest_log(title: int, objectives: int, log: int, can_finish: bool, goa
     if len(goals) > OBJECTIVES:
         raise ValueError('at most 4 objectives')
     goals += [None] * (OBJECTIVES - len(goals))
-    w = PacketWriter().u32(0).u32(0).u8(0).u32(0).u32(0).u8(1 if can_finish else 0)
+    limit, elapsed = timer or (0, 0)
+    w = PacketWriter().u32(0).u32(0).u8(0).u32(limit).u32(elapsed).u8(1 if can_finish else 0)
     w.u32(title).u32(objectives).u32(log)
     for goal in goals:
         kind, entry, current, required, name, *more = goal or (GOAL_KILL, 0, 0, 0, 0)
@@ -272,6 +274,13 @@ def build_quest_can_finish(entry: int) -> bytes:
     """0x044F -> QuestLog::OnQuestUpdateCanBeFinish @0x1000f5150: u32 entry [C]; marks the log
     finishable and plays the objective-complete sound."""
     return struct.pack('<I', entry)
+
+
+def build_quest_failed(slot: int) -> bytes:
+    """S2C 0x0459 HandleQuestFailed @0x100025828: u32 log slot [C], u32 [U] (read and skipped).
+    The log entry is marked failed (QuestLog +9 = 1, which stops its timer) and the client prints
+    the title + string 0x3f2."""
+    return struct.pack('<II', slot, 0)
 
 
 def build_quest_destroyed(slot: int, entry: int) -> bytes:
