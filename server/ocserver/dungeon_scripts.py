@@ -52,7 +52,8 @@ from .protocol.packet import PacketWriter
 log = logging.getLogger(__name__)
 
 YELL, SAY = 1, 0
-LEGEND_MAPS = {16}                     # Swamp Eye Legend: its own map, always legend
+LEGEND_MAPS = {16}
+OBJECT_GUID_BASE = 0x300000             # [I] script objects: above quest_objects' 0x200000 range                     # Swamp Eye Legend: its own map, always legend
 EVENT_SPAWN_BASE = 0x7E000000          # synthetic spawn ids for event creatures [I]
 ADD_LEASH = 60.0
 DOT_PERIOD = 2.0
@@ -134,7 +135,28 @@ class Dungeon:
     kill: object = None            # fn(run, entry, mob, session) on every creature death
     tick: object = None            # fn(run, session, now) every AI tick (proximity triggers)
     arrived: object = None         # fn(run, session, guid, mob) when a walking add arrives
+    item: object = None            # fn(run, session, use spell, target guid) -> True: an item used here
+    objects: tuple = ()            # static objects the script shows (Obj rows)
+    tap: object = None             # fn(run, session, Obj) when the hero taps one (casts its spell)
     note: str = ''
+
+
+@dataclass(frozen=True)
+class Obj:
+    """A static object row the script shows [C data: staticobject_spawns id, staticobject_proto
+    entry, display (col 3), type (col 1), tap spell (col 12), range cm (col 17), position]."""
+    spawn: int
+    entry: int
+    display: int
+    kind: int
+    spell: int
+    range_cm: int
+    pos: tuple
+
+    @property
+    def guid(self):
+        from .protocol import staticobject as so
+        return so.static_guid(OBJECT_GUID_BASE + self.spawn)
 
 
 # -- actions (fn(fight)) for phases / pulls --------------------------------------------------------
@@ -329,6 +351,7 @@ class DungeonScripts:
         self.ttl = {}                          # add guid -> expiry (now)
         self.owner = {}                        # add guid -> boss guid
         self.gone = []                         # adds of a reset fight, removed on the next tick
+        self.objects = set()                   # script object guids shown on this map visit
 
     # -- lookups ---------------------------------------------------------------------------------
     def dungeon(self):
@@ -352,6 +375,7 @@ class DungeonScripts:
         return content()[0].get(mob.get('entry'))
 
     def reset(self):
+        self.objects.clear()
         self.fights.clear()
         self.event_guids.clear()
         self.walkers.clear()
@@ -893,6 +917,22 @@ class Run:
                 self.d.start(self)
         for key in list(self.events):
             self.show(s, key)
+        ds = scripts_of(s)
+        from .protocol import staticobject as so
+        for obj in self.d.objects:
+            if obj.guid not in ds.objects:
+                ds.objects.add(obj.guid)
+                s.send(0x0094, so.build_static_object_create(
+                    obj.guid, obj.entry, obj.display, self.inst.dungeon.map_id, obj.pos, obj.kind, obj.spell,
+                    range_cm=obj.range_cm, state=self.flags.get(('state', obj.spawn), so.STATE_CLOSED)))
+
+    def set_state(self, obj, state):
+        """0x009F: an object opened (1) or closed (0) for everyone inside."""
+        from .protocol import staticobject as so
+        self.flags[('state', obj.spawn)] = state
+        for s in self.sessions():
+            if obj.guid in scripts_of(s).objects:
+                s.send(0x009f, so.build_so_update_state(obj.guid, state))
 
     def died(self, s, guid, mob):
         self.counts[mob.get('entry')] = self.counts.get(mob.get('entry'), 0) + 1
@@ -1049,6 +1089,48 @@ def handlers(session, current):
         return interrupt(guid, mob, by)
     cs.interrupt = scripted_interrupt
 
+    use_item = current.get(0x031B)
+    cast = current.get(0x0247)
+
+    def hero_cast_shown(spell_id, target, pos):
+        """The hero's own SpellStart/Go for an item or object the script took over."""
+        hero = ch.wire_guid(session.selected_guid)
+        visual = (g.spells.get(spell_id) or {}).get('visual_id', 0)
+        session.send(0x024a, wire.build_spell_start(hero, spell_id, 0, visual, target or hero, pos))
+        session.send(0x024b, wire.build_spell_go(hero, spell_id, visual, target or hero, pos))
+
+    def scripted_use_item(payload):
+        run = ds.run()
+        if run is not None and run.d.item is not None and session.world_ready and not g.closed:
+            try:
+                from .crafting import parse_use_item
+                from .quest_objects import item_spells
+                slot, item_guid, _mask, target, _pos = parse_use_item(payload)
+                row = next((r for r in session.db.list_items(session.selected_guid)
+                            if r['slot'] == slot and r['guid'] == item_guid), None)
+                spell_id = item_spells(session.server).get(row['entry_id']) if row else None
+                if spell_id and run.d.item(run, session, spell_id, target or g.target):
+                    hero_cast_shown(spell_id, target, session.hero_pos)
+                    return
+            except Exception:
+                log.exception('%s dungeon script item use', session.peer)
+        if use_item is not None:
+            use_item(payload)
+
+    def scripted_cast(payload):
+        run = ds.run()
+        if run is not None and run.d.tap is not None and len(payload) >= 12 and session.world_ready:
+            import struct
+            spell_id, target = struct.unpack_from('<IQ', payload)
+            obj = next((o for o in run.d.objects if o.guid == target), None)
+            if obj is not None:
+                if spell_id == obj.spell and math.dist(session.hero_pos, obj.pos) <= obj.range_cm / 100 + 4:
+                    hero_cast_shown(spell_id, target, obj.pos)
+                    run.d.tap(run, session, obj)
+                return
+        if cast is not None:
+            cast(payload)
+
     reset = g.reset
 
     def scripted_reset():
@@ -1064,7 +1146,12 @@ def handlers(session, current):
         if run is not None and session.world_ready and not g.closed:
             run.entered(session)
     g.refresh = scripted_refresh
-    return {}
+    out = {}
+    if use_item is not None:
+        out[0x031B] = scripted_use_item
+    if cast is not None:
+        out[0x0247] = scripted_cast
+    return out
 
 
 def content():

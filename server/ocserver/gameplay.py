@@ -339,6 +339,8 @@ class Gameplay:
                 del self.creatures[evict]
                 if self.target == evict:
                     self.target = 0
+                if len(self.creatures) >= self.s.cfg.gameplay_max_creatures:
+                    break                 # over the limit with script adds (dungeon_scripts.py)
             self.add_creature(template['id'], point, guid, spawn=row)
             if self.dead_until.pop(guid, None) is not None:
                 log.info('%s respawned %s (%#x) at %s', self.s.peer, template['name'], guid, point)

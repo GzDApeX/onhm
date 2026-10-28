@@ -10,8 +10,20 @@ positions without a spawn row are this server's choices [I].
 """
 import math
 
-from .dungeon_scripts import (Ability as A, Boss, Dungeon, Phase, YELL, SAY, adds, make_hostile, mod,
+from .dungeon_scripts import (Ability as A, Boss, Dungeon, Obj, Phase, YELL, SAY, adds, make_hostile, mod,
                               notice, scripts_of, unmod, use, yell)
+
+NOT_LEGEND = 'You are not in Legend Mode.'          # String_Script 419
+
+
+def unit_hp(f, unit):
+    """(hp, max hp) of a party member (hero or bot)."""
+    from .protocol import character as ch
+    if unit == f.g.creature_spells.hero():
+        fields = f.s.hero_fields
+        return fields.get(ch.F_HP, 1), max(1, fields.get(ch.F_MAX_HP, 1))
+    bot = f.g.combat.bots().get(unit)
+    return (bot.hp, max(1, bot.max_hp)) if bot is not None else (1, 1)
 
 
 def P(below, *abilities, enter=(), keep=False):
@@ -384,8 +396,21 @@ def eristar_kill(run, entry, mob, s):
                 fight.unmod('fearless')
 
 
+DEATH_WAY = ((91.0, 10.8, 258.8), 20.0)      # area trigger 'eristars_death_way' (spawn 2826, radius 20) [C data]
+
+
+def eristar_tick(run, s, now):
+    """The cursed path: entering the death way's trigger contaminates the mind (the guide's notice;
+    no spell row exists for the debuff, so it is the message only [I])."""
+    key = ('cursed', s.selected_guid)
+    inside = run.near(s, *DEATH_WAY)
+    if inside and not run.flags.get(key):
+        s.party.system('You feel as if your mind has fallen into a bottomless abyss...')
+    run.flags[key] = inside
+
+
 ERISTAR = Dungeon((17,), (CRYSTAL_GUARD, BARSTIKAR_BOSS, GINDULAR_BOSS, ULTANJIN_BOSS, ANSURUI_BOSS, KHAPH_BOSS),
-                  final=(KHAPH,), kill=eristar_kill, held=(2530,),
+                  final=(KHAPH,), kill=eristar_kill, held=(2530,), tick=eristar_tick,
                   note='The One (spawn 20225) only appears in the dragon fight.')
 
 
@@ -819,6 +844,107 @@ NACHER_BOSS = Boss((NACHER,), (
 ), tick=nacher_tick, death=(yell(315, 'Our waking dream is a nightmare!'),))
 
 
+LAMIYT, SIGIL_SPELL, TINY_LAMIYT = 3623, 7565, 4569   # Activated Lava Sigil 8387 casts 7565 [C data]
+CURSES_LUST = ((7513, 'Grief'), (7514, 'Rage'), (7515, 'Suffering'), (7516, 'Voracity'))
+ORB_COLOURS = ('yellow', 'green', 'red', 'blue')
+
+
+def demon_fire(f, units):
+    kind = f.ds.rng.choice(('angry', 'greedy', 'betrayal', 'desire'))
+    if kind == 'angry':
+        f.yell(318, 'Destroy the mortal!')
+        for k in (0, 3):
+            f.after(k, lambda f: f.use(A('Furious Fire', 0, spell=7570, stun=4, hit=1.5, aura=4)))
+    elif kind == 'greedy':
+        for k in (0, 4, 8):
+            f.after(k, lambda f: (f.yell(319, 'Your life is mine!'),
+                                  f.use(A('Greedy Fire', 0, spell=7505, target='random', hit=1.2, heal=0.02))))
+    elif kind == 'betrayal':
+        f.yell(320, 'Now kill each other, or perish in this nightmare world!')
+        party = f.party()
+        if party:
+            u = f.ds.rng.choice(party)[0]
+            f.run and f.run.notice('Attack your teammate, until he recovers.')               # 351
+            from . import spells as sp
+            import time as _t
+            f.g.creature_spells.control(u, sp.A_STUN, _t.monotonic() + 8, f.guid)
+            f.ds.aura(u, f.guid, 7547, 8)
+            start = f.mob['hp']
+            # [I] the party cannot hit a team-mate here: pressing Lamiyt hard (5 % of its HP in the
+            # 8 s) breaks the control (Lymar's Will); otherwise the betrayed one burns out
+            f.after(8, lambda f: f.mob['hp'] > start - 0.05 * f.mob['max_hp'] and f.hurt(u, 4.0, 7547))
+    else:
+        f.yell(321, 'Fool! There is nothing you can do to save yourself!')
+        f.after(2, lambda f: f.yell(322, 'Engulf yourself in the flames! It will fuel your desires!'))
+        desire(f)
+
+
+def desire(f):
+    """Two of four 30 s Lust curses on everyone; four orbs around Lamiyt each take one away."""
+    orbs = []
+    for i in range(4):
+        a = i * math.pi / 2
+        pos = (f.mob['pos'][0] + 12 * math.cos(a), f.mob['pos'][1], f.mob['pos'][2] + 12 * math.sin(a))
+        g = f.summon(TINY_LAMIYT, pos, aggro=False, ttl=30, tag='orb')
+        if g is not None:
+            f.g.creatures[g].update(npc=True, passive=True)
+        orbs.append(pos)
+    f.run and f.run.notice('Four orbs appear around Lamiyt (' + ', '.join(ORB_COLOURS) +
+                           '): each one takes away one of the curses.')
+    curses = {}
+    for u, _pos, bot in f.party():
+        picked = f.ds.rng.sample(range(4), 2)
+        curses[u] = set(picked)
+        for i in picked:
+            f.ds.aura(u, f.guid, CURSES_LUST[i][0], 30)
+        if bot is not None:                    # party bots go and take their curses off
+            bot.walk(orbs[picked[0]])
+    f.state['curses'] = curses
+    for k in range(1, 16):
+        def tick(f, k=k):
+            for u, cursed in list(f.state.get('curses', {}).items()):
+                pos = f.pos_of(u)
+                if pos is None:
+                    continue
+                for i in list(cursed):
+                    if math.dist(pos, orbs[i]) <= 3.0:
+                        cursed.discard(i)
+                if 1 in cursed:                                       # Rage ramps up
+                    f.hurt(u, 0.1 * k, 7517)
+                if 2 in cursed:                                       # Suffering burns those near
+                    for o, p, _b in f.party():
+                        if o != u and math.dist(p, pos) <= 5:
+                            f.hurt(o, 0.4, 7518)
+        f.after(2 * k, tick)
+
+
+LAMIYT_BOSS = Boss((LAMIYT,), (
+    P(1.0, A('Demon Fire', 15, first=5, target='self', then=demon_fire),
+      A('Fire Strike', 3, first=1, hit=1.0)),),
+    enrage=(360, lambda f: (f.mod('lust of ruin', dealt=3.0, haste=1.5),
+                            f.ds.aura(f.guid, f.guid, 7571, 600, hostile=False))),
+    death=(yell(315, 'Our waking dream is a nightmare!'),
+           notice(316, '"The Teleportation Circle near the throne is shining."')))
+
+
+def eidolon_item(run, s, spell, target):
+    """'A Sultan's Lament': the Activated Lava Sigil on Wethvive calls Lamiyt in his place."""
+    if spell != SIGIL_SPELL:
+        return False
+    mob = s.gameplay.creatures.get(target)
+    if mob is None or mob.get('entry') != WETHVIVE:
+        s.party.system('Use the Activated Lava Sigil on Wethvive.')
+        return True
+    if not run.legend():
+        s.party.system(NOT_LEGEND)
+        return True
+    pos = mob['pos']
+    run.flags['lamiyt'] = True
+    run.unspawn('wethvive')
+    run.spawn('lamiyt', LAMIYT, pos, aggro=True)
+    return True
+
+
 def eidolon_start(run):
     run.later(3, lambda r: r.notice('Wake 25 Survivors in Deep Sleep to activate the guardian.'))   # 323
 
@@ -855,12 +981,12 @@ def eidolon_kill(run, entry, mob, s):
                 else:
                     run.notice("Our master's word is sacred! Heed his words, and join us!")   # 314
                     run.later(4, lambda r: r.spawn('wethvive', WETHVIVE, WETHVIVE_SPOT))
-    if entry == WETHVIVE:
+    if entry in (WETHVIVE, LAMIYT):
         run.release(NACHER)
 
 
-EIDOLON = Dungeon((22,), (HEALIQUE_BOSS, MESSY_BOSS, WETHVIVE_BOSS, NACHER_BOSS), final=(NACHER,),
-                  held=(HEALIQUE, NACHER), start=eidolon_start, kill=eidolon_kill,
+EIDOLON = Dungeon((22,), (HEALIQUE_BOSS, MESSY_BOSS, WETHVIVE_BOSS, NACHER_BOSS, LAMIYT_BOSS), final=(NACHER,),
+                  held=(HEALIQUE, NACHER), start=eidolon_start, kill=eidolon_kill, item=eidolon_item,
                   note='Wake 25 survivors (hit them), Healique, three crystal stations, Wethvive, Nacher.')
 
 
@@ -990,7 +1116,17 @@ ZIGGURAT = Dungeon((25,), (PROTECTOR_BOSS, PATRIDON_BOSS, X11A_BOSS, X_GUARD_BOS
 # ================================================================================================
 ILYSTIN, ORIGIN, BOMBER = 3651, 3711, 3656
 QUEEN_GUARDS = (3669, 3672)                    # Dark Phantom Killers, Dark Archers
-PLATFORM = (-475.0, 80.0, -573.0)              # trigger_nomeaning (26597) on the Queen's platform
+PLATFORM = (-768.0, 41.3, -635.4)              # the 'stopplat4-6' triggers (spawns 4561-4563) [C data]
+# AGear1..4 (levers, spawns 5064-5067, protos 366-369, tap spells "gear1..4" 7579-7582) and AGear5/6
+# (the Origin's switches, 5104/5105, protos 446/447, "gear5/6" 11669/11670) [C data]
+LEVERS = (Obj(5064, 366, 366, 5, 7579, 200, (-755.0, 34.1, -573.5)),
+          Obj(5065, 367, 367, 5, 7580, 500, (-755.0, 34.1, -570.2)),
+          Obj(5066, 368, 368, 5, 7581, 200, (-755.0, 34.1, -567.0)),
+          Obj(5067, 369, 369, 5, 7582, 200, (-755.0, 34.1, -563.9)))
+SWITCHES = (Obj(5104, 446, 446, 5, 11669, 200, (-385.4, 60.2, -658.5)),
+            Obj(5105, 447, 447, 5, 11670, 200, (-385.4, 60.2, -625.1)))
+GEAR_TURNS = ((0, 1, 2, 3), (0, 1), (0, 2), (3,))   # the guide's levers: all four, 1+2, 1+3, gear 4
+GEAR_STOPS = 4                                      # [I] positions per gear
 FISTS = ((-390.0, 60.0, -632.0), (-390.0, 60.0, -642.0), (-390.0, 60.0, -652.0))   # Mechanical Origin 3729 x3
 QUEEN_KILLS = 6                                # [I] "enough of them"
 
@@ -1050,20 +1186,60 @@ ORIGIN_BOSS = Boss((ORIGIN,), (
 ), pull=(yell(388, 'Someone has broken in. They must die!'),))
 
 
+def abyss_start(run):
+    gears = [0, 0, 0, 0]
+    while not any(gears):                     # scrambled by lever pulls, so it can be solved
+        for _ in range(run.rng.randint(3, 6)):
+            for g in GEAR_TURNS[run.rng.randrange(4)]:
+                gears[g] = (gears[g] + 1) % GEAR_STOPS
+    run.flags['gears'] = gears
+
+
+def queen_check(run):
+    if run.flags.get('gears_done') and run.counts.get('guards', 0) >= QUEEN_KILLS and not run.flags.get('queen'):
+        run.flags['queen'] = True
+        run.notice('Angry voice: Ill-mannered intruders! Duel with me in the center of the platform!')   # 376
+        run.later(10, lambda r: r.spawn('ilystin', ILYSTIN, PLATFORM))
+
+
+def abyss_tap(run, s, obj):
+    from .protocol import staticobject as so
+    if obj in LEVERS:
+        if run.flags.get('gears_done'):
+            s.party.system('The gears are already locked in place.')
+            return
+        gears = run.flags['gears']
+        for g in GEAR_TURNS[LEVERS.index(obj)]:
+            gears[g] = (gears[g] + 1) % GEAR_STOPS
+        run.notice('Gears: ' + ' '.join(str(x + 1) for x in gears) + f' (all at 1 opens the way)')
+        if not any(gears):
+            run.flags['gears_done'] = True
+            run.notice('The gears lock into place.')
+            for lever in LEVERS:
+                run.set_state(lever, so.STATE_OPENED)
+            queen_check(run)
+    elif obj in SWITCHES:
+        if not run.counts.get(ILYSTIN):
+            s.party.system('The machine does not respond.')
+            return
+        run.set_state(obj, so.STATE_OPENED)
+        on = run.flags.setdefault('switches', set())
+        on.add(obj.spawn)
+        if len(on) == len(SWITCHES) and not run.flags.get('origin'):
+            run.flags['origin'] = True
+            run.later(5, lambda r: r.spawn('origin', ORIGIN, mid(FISTS[1], SWITCHES[0].pos, 0.2), aggro=True))
+
+
 def abyss_kill(run, entry, mob, s):
     if entry in QUEEN_GUARDS:
         run.counts['guards'] = run.counts.get('guards', 0) + 1
-        if run.counts['guards'] >= QUEEN_KILLS and not run.flags.get('queen'):
-            run.flags['queen'] = True
-            run.notice('Angry voice: Ill-mannered intruders! Duel with me in the center of the platform!')   # 376
-            run.later(10, lambda r: r.spawn('ilystin', ILYSTIN, PLATFORM))
-    if entry == ILYSTIN:
-        run.later(10, lambda r: r.spawn('origin', ORIGIN, mid(FISTS[1], PLATFORM, 0.15), aggro=True))
+        queen_check(run)
 
 
 ABYSS = Dungeon((26,), (ILYSTIN_BOSS, ORIGIN_BOSS), final=(ORIGIN,), held=(4277, 4188), kill=abyss_kill,
-                note='Kill six Dark Phantom Killers / Dark Archers (the gear puzzle is not implemented), Ilystin, '
-                     'then the Mechanical Origin wakes.')
+                start=abyss_start, objects=LEVERS + SWITCHES, tap=abyss_tap,
+                note='Line up the four gears with the levers and kill six Dark Phantom Killers / Archers: '
+                     'Ilystin comes; after her, set both switches and the Mechanical Origin wakes.')
 
 
 # ================================================================================================
@@ -1122,7 +1298,99 @@ def lair(run):
     run.release(ARKOLIAN, delay=3, then=lambda r: r.say('lendoerl', 'Here it comes! Be ready to beat him!'))  # 396
 
 
-ARCADIAN = Dungeon((29,), (ARKOLIAN_BOSS, LENDOERL_BOSS), final=(LENDOERL,), held=(ARKOLIAN, LENDOERL, LENDOERL_FRIEND),
+QIU, QIU_FORMS, QIU_PHANTOM, SCANNER_SPELL = 4502, (4503, 4504, 4505, 4506, 4507, 4508, 4509), 4516, 12267
+QIU_SPOT = (-601.1, 6.8, -2.1)                # area trigger 'Quest_create_boss' (spawn 5269, radius 10) [C data]
+# Her stances: the "change to ..." spells (line 1068) and each class line's moves (1074-1080) [C data]
+STANCES = {
+    'warrior': (12161, (A('Swift Strike', 4, first=1, spell=12239, hit=1.2), A('Decapitate', 10, first=3, spell=12240, hit=2.0))),
+    'defence': (12162, (A('Shield Slap', 6, first=1, spell=12241, stun=2, hit=0.8),)),
+    'bow': (12163, (A('Rapid Shot', 3, first=1, spell=12245, target='random', hit=0.9),
+                    A('Powerful Split Shot', 8, first=2, spell=12246, target='random', radius=5, hit=0.8, dot=(0.3, 6)))),
+    'assassin': (12164, (A('Shadow Strike', 4, first=1, spell=12247, hit=1.3),
+                         A('Shadow Blink', 10, first=3, spell=12227, target='random', charge=True, hit=1.0))),
+    'mage': (12165, (A('Fireball', 3, first=1, spell=12230, target='random', windup=1.5, hit=1.0),)),
+    'monk': (12166, (A('Rapid Healing', 6, first=2, spell=12243, target='self', windup=1.5, interruptible=True,
+                       heal=0.03),)),
+    'battle monk': (12167, (A('Dragon Tail Kick', 5, first=1, spell=12217, hit=1.1, silence=2),
+                            A('Arrow of Faith', 4, first=2, spell=12214, target='random', hit=0.8))),
+}
+
+
+def stance_moves():
+    return tuple(A(f'{s}: {a.name}', a.every, first=a.first, spell=a.spell, target=a.target, hit=a.hit,
+                   radius=a.radius, windup=a.windup, stun=a.stun, silence=a.silence, dot=a.dot, heal=a.heal,
+                   charge=a.charge, interruptible=a.interruptible, when=lambda f, s=s: f.state.get('stance') == s)
+                 for s, (_sid, moves) in STANCES.items() for a in moves)
+
+
+def change_stance(f, units):
+    choices = [s for s in STANCES if s != f.state.get('stance')]
+    stance = f.ds.rng.choice(choices)
+    f.state['stance'] = stance
+    f.ds.aura(f.guid, f.guid, STANCES[stance][0], 20, hostile=False)
+
+
+def qiu_charge(f, units):
+    for u in units:
+        hp, top = unit_hp(f, u)
+        if hp < 0.25 * top:                      # an execute on a weak charge target
+            f.after(1, lambda f, u=u: f.hurt(u, 10.0, 12240))
+
+
+def qiu_adds(f, units):
+    if f.ds.rng.random() < 0.5:
+        for _ in range(2):
+            f.summon(ADHERENT, f.around(f.mob['pos'], 10), tag='adherent')
+    else:
+        f.summon(QIU_PHANTOM, f.around(f.mob['pos'], 6), ttl=6, tag='phantom')
+
+
+def dance_music(f, units):
+    for u in units:
+        for k in range(1, 5):
+            f.after(k, lambda f, u=u: f.hurt(u, 0.5, 12258))
+
+
+QIU_CORE = (A('Stance', 20, first=0.5, target='self', then=change_stance),
+            A('Charge', 16, first=8, spell=12089, target='random', charge=True, stun=2, hit=0.8, then=qiu_charge),
+            A('Call', 25, first=12, target='self', then=qiu_adds)) + stance_moves()
+QIU_BOSS = Boss((QIU,), (
+    P(1.0, *QIU_CORE),
+    P(0.8, *QIU_CORE, keep=True, enter=(yell(458, 'You are so wonderful! I have to do it better.'),
+                                        lambda f: [f.summon(e, f.around(f.mob['pos'], 9), tag='form')
+                                                   for e in QIU_FORMS])),
+    P(0.3, *QIU_CORE, A('Dance Music of the Soul', 20, first=2, target='all', stun=4, then=dance_music),
+      keep=True, enter=(yell(459, 'I... cannot lose! Never! I will do as the Old Woman told me! Power!'),
+                        use(A('Change to Evil', 0, spell=12356, target='self', mod=('evil', dict(dealt=1.3), 0))))),
+), pull=(yell(457, "You really showed up here. Let's play a fun game! Maybe someone will get hurt."),),
+    death=(yell(460, 'Thank God... I... came back... You are great, and you can get... the reward...'),))
+# Her seven class forms: one stance each
+QIU_FORM_BOSSES = tuple(Boss((e,), (P(1.0, *[A(a.name, a.every, first=a.first, spell=a.spell, target=a.target,
+                                                hit=a.hit, radius=a.radius, windup=a.windup, stun=a.stun,
+                                                silence=a.silence, dot=a.dot, heal=a.heal, charge=a.charge)
+                                              for a in moves]),))
+                        for e, (_sid, moves) in zip(QIU_FORMS, STANCES.values()))
+
+
+def arcadian_item(run, s, spell, target):
+    """The Scanner (10420 / 10578, spell 12267) at the 'Quest_create_boss' spot calls Qiu Yuelan."""
+    if spell != SCANNER_SPELL:
+        return False
+    if not run.legend():
+        s.party.system(NOT_LEGEND)
+        return True
+    if not run.near(s, QIU_SPOT, 10):
+        s.party.system('The Scanner finds nothing here. Try near the old woman.')
+        return True
+    if run.alive('qiu'):
+        return True
+    run.unspawn('qiu')
+    run.spawn('qiu', QIU, QIU_SPOT, aggro=True)
+    return True
+
+
+ARCADIAN = Dungeon((29,), (ARKOLIAN_BOSS, LENDOERL_BOSS, QIU_BOSS) + QIU_FORM_BOSSES, final=(LENDOERL,),
+                   held=(ARKOLIAN, LENDOERL, LENDOERL_FRIEND), item=arcadian_item,
                    start=arcadian_start, tick=arcadian_tick, kill=arcadian_kill,
                    note='Walk up to Lendoerl; after the two Guardians he leads to Arkolian, then turns.')
 
@@ -1371,13 +1639,19 @@ KHALIN = Dungeon((34,), (PRINCE_BOSS, USNEMOR_BOSS, JAMNYSAE_BOSS, GALAND_BOSS, 
 # ================================================================================================
 ARENA_CENTRE = (-860.0, 85.0, 35.0)
 WIZARD, CORRUPTOR = 4441, 4461
-TRIALS = {   # mentor spawn -> (trial boss, mentor position)
-    'mage': (4460, (-906.0, 85.0, 97.0)),            # Liu Zhong
-    'martial': (4464, (-905.0, 85.0, -28.0)),        # Lu Hou
-    'archer': (4447, (-866.0, 85.0, 104.0)),         # Xu Hanchen
-    'battle': (4430, (-818.0, 85.0, -30.0)),         # Wei Wei
-    'guard': (4414, (-817.0, 85.0, 95.0)),           # Lu Gong
+# The Ghost King's trials open with the amulets (items 10213-10219 and their 1-day copies) whose
+# use spells are "open door <class>" 12013-12019 [C data]; each trial is behind the outer door
+# ('door for barrle stop', spawns 5632-5638) next to its mentor.
+TRIALS = {   # amulet spell -> (trial, boss, outer door, mentor)
+    12013: ('assassin', 4461, (-927.7, 84.8, 32.1), (-932.0, 85.0, 37.0)),       # Darkness, Chen Wei
+    12014: ('archer', 4447, (-860.8, 84.5, 100.6), (-866.0, 85.0, 104.0)),      # Fire, Xu Hanchen
+    12015: ('battle', 4430, (-813.8, 84.7, -20.6), (-818.0, 85.0, -30.0)),      # Metals, Wei Wei
+    12016: ('mage', 4460, (-911.1, 84.7, 85.8), (-906.0, 85.0, 97.0)),          # Light, Liu Zhong
+    12017: ('martial', 4464, (-907.2, 84.9, -19.6), (-905.0, 85.0, -28.0)),     # Wood, Lu Hou
+    12018: ('healer', 4432, (-860.7, 84.6, -34.8), (-869.0, 85.0, -39.0)),      # Water, Cai Ying
+    12019: ('guard', 4414, (-812.7, 85.0, 85.1), (-817.0, 85.0, 95.0)),         # Earth, Lu Gong
 }
+WATER_ELEMENTAL, CYTHON, PYTRIC = 4432, 'Cython', 'Pytric'
 
 RABBIT_GOD = Boss((4460,), (
     P(1.0, A('Fervent Sweven', 8, first=3, spell=12336, target='random', hit=1.0),
@@ -1403,34 +1677,78 @@ TRAITOR = Boss((4414,), (
     P(0.2, A('Strike', 5, hit=1.0), enter=(mod('absolute disability', dealt=2.0, haste=3.0),), keep=True),
 ), pull=(adds(4415, 3, 6),))
 CORRUPTOR_BOSS = Boss((CORRUPTOR,), (P(1.0, A('Shadow Strike', 5, first=2, spell=5823, hit=1.2)),))
+WATER_TRIAL = Boss((WATER_ELEMENTAL,), (
+    P(1.0, A('Shield Slap', 6, first=2, spell=11946, hit=1.2, stun=1),
+      A('Tiger Claw Strike', 5, first=4, spell=5597, hit=1.0),
+      A('Lightning Flame', 15, first=8, target='all', windup=2, hit=0.8),
+      A('Lethargy', 12, first=6, spell=12507, target='all', notice=(356, 'Sleepiness surrounds you. Move to stay awake!'),
+        then=lambda f, u: f.moved_check(3.0, 1.5, 12507))),),
+    death=(lambda f: f.run and trial_mates_leave(f.run, f.s),))
 
 
-def trials_tick(run, s, now):
-    for name, (boss, spot) in TRIALS.items():
-        if not run.flags.get(name) and run.near(s, spot, 6):
-            run.flags[name] = True
-            centre = mid(spot, ARENA_CENTRE, 0.25)
-            run.spawn(f'trial-{name}', boss, centre, aggro=True)
-    if not run.flags.get('corruptor') and run.near(s, (-950.0, 84.0, 35.0), 25):
-        run.flags['corruptor'] = True
-        run.say(CORRUPTOR, 'Wizard, sir... how long do I have to wait to get the power?', SAY)            # 451
-        run.later(3, lambda r: r.say(WIZARD, 'Wizard: Soon... Soon, wait one more minute!', SAY))         # 452
-        run.later(6, lambda r: r.say(WIZARD, 'Wizard: Yes, my lord! 10 seconds later, you will become evil!', SAY))  # 454
-        run.later(16, lambda r: r.say(CORRUPTOR, 'Corruptor: This... is... EVIL! Hmm? A strange visitor!'))       # 455
-        run.later(19, lambda r: r.say(CORRUPTOR, 'Corruptor: Wonderful! You are my first prey!'))                # 456
+def trial_mates_leave(run, s):
+    from .bots import Bots
+    bots = Bots.of(s.server)
+    for bot in list(run.flags.pop(('mates', s.selected_guid), ())):
+        try:
+            bots.remove(s, bot)
+        except Exception:
+            pass
 
 
-def trials_start(run):
-    for s in run.sessions():
-        for guid, mob in s.gameplay.creatures.items():
-            if mob.get('entry') == CORRUPTOR:
-                mob['passive'] = True
+def healer_mates(run, s):
+    """The Trial of the Song: Cython (tank) and Pytric (damage) fight beside the healer, as party
+    bots for the trial [I: the original NPCs' AI is not shipped]."""
+    from .bots import Bots, CLASSES
+    bots, mates = Bots.of(s.server), []
+    for klass, name in (('warrior', CYTHON), ('ranger', PYTRIC)):
+        try:
+            mates.append(bots.add(s, CLASSES[klass], name, level=70))
+        except ValueError as exc:
+            s.party.system(f'{name} cannot join: {exc}')
+    run.flags[('mates', s.selected_guid)] = mates
 
 
-FIELD_TRIALS = Dungeon((31,), (RABBIT_GOD, THUNDER_WARRIOR, BERSERKER, THUNDER_SOUL, TRAITOR, CORRUPTOR_BOSS),
-                       final=tuple(b for b, _ in TRIALS.values()) + (CORRUPTOR,), tick=trials_tick,
-                       note='Walk up to a mentor to start that trial. The healer trial (NPC team-mates to keep '
-                            'alive) is not implemented: creatures cannot fight on the party\'s side yet.')
+def corruptor_ritual(run):
+    run.say(CORRUPTOR, 'Wizard, sir... how long do I have to wait to get the power?', SAY)            # 451
+    run.later(3, lambda r: r.say(WIZARD, 'Wizard: Soon... Soon, wait one more minute!', SAY))         # 452
+    run.later(6, lambda r: r.say(WIZARD, 'Wizard: Yes, my lord! 10 seconds later, you will become evil!', SAY))  # 454
+    run.later(16, lambda r: r.release(CORRUPTOR, then=lambda r: None))
+    run.later(18, lambda r: r.say(CORRUPTOR, 'Corruptor: This... is... EVIL! Hmm? A strange visitor!'))       # 455
+    run.later(21, lambda r: r.say(CORRUPTOR, 'Corruptor: Wonderful! You are my first prey!'))                # 456
+
+
+def trials_item(run, s, spell, target):
+    trial = TRIALS.get(spell)
+    if trial is None:
+        return False
+    name, boss, door, mentor = trial
+    if run.alive(f'trial-{name}') or run.flags.get(('open', name)):
+        s.party.system('That trial is already open.')
+        return True
+    run.flags[('open', name)] = True
+    s.party.system('The trial door opens.')
+    if name == 'assassin':
+        corruptor_ritual(run)
+        return True
+    if name == 'healer':
+        healer_mates(run, s)
+    run.spawn(f'trial-{name}', boss, mid(door, mentor, 0.5))
+    return True
+
+
+def trials_kill(run, entry, mob, s):
+    for spell, (name, boss, _d, _m) in TRIALS.items():
+        if boss == entry:
+            run.flags.pop(('open', name), None)                # the amulet can open it again
+
+
+FIELD_TRIALS = Dungeon((31,), (RABBIT_GOD, THUNDER_WARRIOR, BERSERKER, THUNDER_SOUL, TRAITOR, CORRUPTOR_BOSS,
+                               WATER_TRIAL),
+                       final=tuple(b for _n, b, _d, _m in TRIALS.values()), held=(CORRUPTOR,),
+                       item=trials_item, kill=trials_kill,
+                       note='Use a trial amulet (Ghost King quests) to open that trial: its boss comes out behind '
+                            'the door by its mentor; the Water amulet brings Cython and Pytric to fight beside you.')
 
 
 # ================================================================================================
@@ -1450,10 +1768,6 @@ BOSSES = {e: b for d in ALL for b in d.bosses for e in b.entries}
 
 # Guide content left out, and why (also in docs/GAMEPLAY.md "Dungeon scripts").
 NOT_DONE = {
-    "Eidolon's Horizon: Lamiyt": 'replaces Wethvive only for a legend weapon quest item we do not track',
-    'Arcadian Forest: Qiu Yuelan': 'a quest-gated hidden legend boss (Old Woman swap)',
-    'Abyss of Limitless Gears: gear puzzle and switches': 'levers are static objects with no use packet found yet',
-    'Flame: Ruin of Vliya Temple: Roku harp puzzle': 'no Roku creature in the map data',
-    'Field Trials: Trial of Water Elemental (healer)': 'needs NPC team-mates that fight beside the player',
-    'Eristar Temple: Mind Contaminated path': 'the cursed area has no trigger data',
+    'Flame: Ruin of Vliya Temple: Roku harp puzzle': 'not in this build: no Roku creature, harp object or quest; '
+                                                     'only its three String_Script lines (465-467) remain',
 }

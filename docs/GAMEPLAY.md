@@ -823,7 +823,9 @@ Per dungeon (map):
   three blocks of waves 30 s apart (unpulled waves reach and hit him; at 0 HP the ritual fails and
   restarts) each ending with Hathraad (Tempest, splits at 75/50/25 %), Kermode (Soul Growl / Roar,
   legend opens with Roar, Frenzy at 30 %), Alr-Rahjil (Siphon/Mire/Ignite, Wraith Blast at 30 %).
-- **Eristar Temple (17)**: Crystal Guard; the four champions (Barstikar Fearless until the others
+- **Eristar Temple (17)**: the cursed path is the 'eristars_death_way' area trigger (spawn 2826,
+  radius 20): entering it gives the guide's notice (no spell row exists for Mind Contaminated);
+  Crystal Guard; the four champions (Barstikar Fearless until the others
   die, Gindular group heals, Ultanjin multi fire/frost, Ansurui Laceration and Crazy); Khaphichelur
   in four elemental stages (resists, Wind Summoners, Earthquake), The One at 20 %, End at 10 %;
   Anti-Cheat buff if the champions live.
@@ -838,15 +840,31 @@ Per dungeon (map):
 - **Eidolon's Horizon (22)**: hitting a Survivor in Deep Sleep wakes a nightmare; 25 -> Healique
   (Nightmare + lane wave, Eyes of Death at 50/10 %); three crystal stations; Wethvive (Lethargy:
   move or be hit, Dream Charge); Nacher (Oneiro Touch, Hypersomnia, a random memory boss with
-  Sweet Dream at 45 %, Incubi at 20 %).
+  Sweet Dream at 45 %, Incubi at 20 %). Legend, "A Sultan's Lament" (quests 955-961): the Activated
+  Lava Sigil (item 8387, use spell 7565 [C data]) used on Wethvive replaces him with Lamiyt 3623
+  (skill line 294: a demon fire every 15 s - Angry Fire stuns twice, Greedy Fire drains three
+  times, Betrayal stuns a member who burns out after 8 s unless Lamiyt loses 5 % meanwhile [I],
+  Desire puts two of four 30 s Lust curses on everyone and four orbs (Tiny Lamiyt markers) each
+  lift one; Lust of Ruin enrage at 6 min); his body drops the Spirit Shard (loot feature 1050).
+  Outside legend the sigil answers String_Script 419 "You are not in Legend Mode.".
 - **Metal Ziggurat (25)**: two Protectors -> one random door -> Patridon (immortal, bug waves:
   each bug killed takes 4 %, bugs that reach him heal; error at 20 %) or X-11A (Cracking Blade,
   Impale, guards) -> Core (Earthquake at 75/50/25 %, Energy Entities that heal unless killed).
-- **Abyss of Limitless Gears (26)**: six Dark Phantom Killers / Archers call Ilystin (Tides,
-  bomber bugs, Darkness Kiss from 60 %, Darkness Hug at 20/10 %), then the Mechanical Origin
-  (fist lanes, laser, Electromagnetic Shield, faster at 85/70/55/30 %, explode at 5 %).
+- **Abyss of Limitless Gears (26)**: the gear puzzle: the levers AGear1-4 (static objects type 5,
+  spawns 5064-5067, tap spells "gear1-4" 7579-7582 [C data]) turn all four gears / 1+2 / 1+3 / 4
+  (the guide's sets); 4 positions per gear and a scrambled start [I]; a notice shows the gears
+  after each pull. Gears lined up + six Dark Phantom Killers / Archers call Ilystin to the
+  platform ('stopplat' triggers): Tides, bomber bugs, Darkness Kiss from 60 %, Darkness Hug at
+  20/10 %. After her, both switches AGear5/6 (5104/5105, spells 11669/11670) wake the Mechanical
+  Origin (fist lanes, laser, Electromagnetic Shield, faster at 85/70/55/30 %, explode at 5 %).
 - **Arcadian Forest (29)**: Lendoerl escort past the Guardians to Arkolian (three phases), then
-  Lendoerl turns (Mind Control, Holy Storm, Holy Symbol); Nova at the end.
+  Lendoerl turns (Mind Control, Holy Storm, Holy Symbol); Nova at the end. Legend: the Scanner
+  (items 10420 from Lendoerl's loot feature 1734, 10578 for "Love Is War I"; use spell 12267) used
+  in the 'Quest_create_boss' area trigger by the old woman (spawn 5269, radius 10) calls Qiu
+  Yuelan 4502 (lines 457-460): a stance every 20 s from her seven class lines (the "change to"
+  spells 12161-12167, each with its class's moves), a Charge that executes a target under 25 %,
+  Insane Adherents / Phantoms, her seven class forms 4503-4509 at 80 %, the evil stance with Dance
+  Music of the Soul at 30 %. Her loot features 1683/1718-1723 hold the seven class quests' items.
 - **Flame: Ruin of Vliya (32)**: Brand (charges, Bloody Contract stacks, Sanctions Swords),
   Teresa (Divine Arrow, Divine Spring shapes, Holy Fire), Gunnar-Thyne (random buffs, Soul
   Extraction, Flame Storm).
@@ -855,14 +873,18 @@ Per dungeon (map):
 - **Flame: Khalin's Rebirth (34)**: walk up to Myrst: four demon lords one at a time in a random
   order (Shadow Prince's magic/physical shields, Usnemor, Jamnysae's Curse of Agony, Galand's
   fire rings and elementals), then Gunnar-Thyne in three phases.
-- **Field Trials (31)**: walking up to a mentor starts that role's trial boss; the Corruptor ritual
-  plays its lines. **Pirate Island (100)**: Captain Paul Wesley's Snuff Strike and Pounding Glow.
-Not implemented, with the reason (also `dungeon_bosses.NOT_DONE`): Lamiyt (needs the legend
-weapon quest item), Qiu Yuelan (quest-gated legend secret), the Abyss gear puzzle and switches
-(levers are static objects, no use packet found yet; the Queen comes after six guard kills
-instead), Roku's harp puzzle (no Roku in map 32), the healer trial (needs NPC team-mates that
-fight), Eristar's Mind Contaminated path (no area data). Trash mechanics beyond the generic kits
-are scripted only where the guide makes them central (Bone Golem split).
+- **Field Trials (31)**: the Ghost King's quests' amulets (10213-10219, 1-day 11407-11413; use spells
+  "open door <class>" 12013-12019 [C data]) open their trial behind the outer door by its mentor:
+  Darkness the Corruptor ritual (lines 451-456), Fire the Oriental Berserker, Metals Thunder Soul,
+  Light the God of Demolition Rabbits, Wood the Warrior of Thunder, Earth the Traitor and Minders,
+  Water the Trial of Water Elemental with Cython (warrior) and Pytric (ranger) fighting beside the
+  healer as party bots for the trial [I] (they leave when it dies). **Pirate Island (100)**: Captain Paul Wesley's Snuff Strike and Pounding Glow.
+Not implemented, with the reason (also `dungeon_bosses.NOT_DONE`): Roku's harp puzzle in Ruin of
+Vliya Temple is not in this build (no Roku creature, harp object or quest; only String_Script
+465-467 remain). Trash mechanics beyond the generic kits are scripted only where the guide makes
+them central (Bone Golem split). Script objects and item uses: the script shows its dungeon's
+objects (0x0094 type 5, guid 0x12 << 32 | 0x300000 + spawn id) and takes C2S 0x0247 aimed at
+them and 0x031B of items whose use spell it knows, before quest_objects / consumables.
 Checked headless (local server, play.py): Knahswahs Executioner -> Cosmo -> "finished";
 Relic's Key escort, ritual start and the first wave; every other dungeon's final boss starts
 its script. **Needs an in-client check:** creature yells in the chat/bubble (0x0421 with a

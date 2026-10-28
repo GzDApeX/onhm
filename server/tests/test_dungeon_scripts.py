@@ -148,6 +148,25 @@ class DungeonCase(tq.QuestFlowTests):
     def guid_of(self, entry):
         return next((g for g, m in self.game.creatures.items() if m['entry'] == entry and m['hp'] > 0), None)
 
+    def give(self, entry, spell):
+        """A bag item whose use spell (items col 58) is `spell`."""
+        self.server.item_catalog[entry] = dict(id=entry, name=f'Item {entry}', raw={'3': 900, '5': 2, '58': spell})
+        self.server.__dict__.pop('quest_item_spells', None)
+        return self.db.add_item(self.session.selected_guid, entry, 1)
+
+    async def use_item(self, row, target=0):
+        self.send(0x31b, struct.pack('<iQIQfff', row['slot'], row['guid'], 1, target, 0, 0, 0))
+        return await self.frames()
+
+    async def tap(self, obj):
+        self.session.hero_pos = obj.pos                             # the client walks into reach first
+        self.send(0x0247, struct.pack('<IQ', obj.spell, obj.guid))
+        return await self.frames()
+
+    @staticmethod
+    def said(frames, text):
+        return any(op == 0x0421 and text.encode() in body for op, body in frames)
+
     def event(self, key):
         ev = self.run.events.get(key)
         return ev and ev['guid']
@@ -163,6 +182,16 @@ class DungeonCase(tq.QuestFlowTests):
 
 class KnahswahsTests(DungeonCase):
     MAP = 14
+
+    async def test_refresh_survives_script_adds_over_the_creature_limit(self):
+        limit = self.session.cfg.gameplay_max_creatures
+        for i in range(limit + 3):                                 # adds summoned past the limit
+            self.ds.summon(db.PUPPET, self.session.hero_pos, aggro=False)
+        x, y, z = self.session.hero_pos
+        self.game.spawns = [dict(id=9, entry=db.BONE_GOLEM, map=14, x=x + 1, y=y, z=z, move=0, wander=0)]
+        self.game.refresh()                                       # used to raise "limit reached"
+        self.assertIsNotNone(self.game.refresh_timer)
+        self.game.refresh_timer.cancel()
 
     async def test_executioner_armour_then_cyclone_then_reaping(self):
         guid = self.spawn(db.EXECUTIONER)
@@ -499,6 +528,7 @@ class AbyssTests(DungeonCase):
     MAP = 26
 
     async def test_queens_guards_call_ilystin_then_the_origin(self):
+        self.run.flags['gears_done'] = True
         for _ in range(db.QUEEN_KILLS):
             self.kill(self.spawn(db.QUEEN_GUARDS[0]))
         self.flush(1)
@@ -508,6 +538,8 @@ class AbyssTests(DungeonCase):
         self.tick(0.5, 13)
         self.assertTrue(self.fight(i).living('bomber'))
         self.kill(i)
+        self.run.flags['switches'] = {o.spawn for o in db.SWITCHES[1:]}
+        await self.tap(db.SWITCHES[0])
         self.flush(1)
         self.assertIn(self.event('origin'), self.game.creatures)
 
@@ -587,13 +619,118 @@ class KhalinTests(DungeonCase):
 class TrialsTests(DungeonCase):
     MAP = 31
 
-    async def test_a_mentor_starts_its_trial(self):
-        self.session.hero_pos = db.TRIALS['guard'][1]
-        self.tick()
+    async def test_an_amulet_opens_its_trial(self):
+        row = self.give(10219, 12019)                                 # Amulet of Earth
+        frames = await self.use_item(row)
+        self.assertTrue(self.said(frames, 'The trial door opens.'))
         t = self.event('trial-guard')
         self.assertEqual(self.game.creatures[t]['entry'], 4414)
+        self.game.combat.aggro(t)
         self.tick()
         self.assertEqual(len(self.fight(t).living()), 3)            # Minders
+
+    async def test_water_amulet_brings_cython_and_pytric(self):
+        from ocserver.bots import Bots
+        row = self.give(10214, 12018)                                 # Amulet of Water
+        await self.use_item(row)
+        names = sorted(b.name for b in Bots.of(self.server).mine(self.session))
+        self.assertEqual(names, ['Cython', 'Pytric'])
+        boss = self.event('trial-healer')
+        self.assertEqual(self.game.creatures[boss]['entry'], db.WATER_ELEMENTAL)
+        self.game.combat.aggro(boss)
+        self.tick()
+        self.kill(boss)
+        self.assertEqual(Bots.of(self.server).mine(self.session), [])
+
+    async def test_darkness_amulet_plays_the_corruptor_ritual(self):
+        corruptor = self.run.spawned(db.CORRUPTOR)
+        self.assertIn(corruptor, self.inst.held)
+        await self.use_item(self.give(10216, 12013))
+        self.flush(2)
+        self.assertNotIn(corruptor, self.inst.held)
+
+
+class EristarPathTests(DungeonCase):
+    MAP = 17
+
+    async def test_the_death_way_contaminates_the_mind(self):
+        self.session.hero_pos = db.DEATH_WAY[0]
+        self.tick()
+        self.assertTrue(self.said(await self.frames(), 'bottomless abyss'))
+        self.tick()
+        self.assertFalse(self.said(await self.frames(), 'bottomless abyss'))   # once per visit
+
+
+class LamiytTests(DungeonCase):
+    MAP = 22
+    legend = True
+
+    async def test_the_sigil_on_wethvive_calls_lamiyt(self):
+        w = self.run.spawn('wethvive', db.WETHVIVE, self.session.hero_pos)
+        frames = await self.use_item(self.give(8387, db.SIGIL_SPELL), w)
+        self.assertNotIn(w, self.game.creatures)
+        lam = self.event('lamiyt')
+        self.assertEqual(self.game.creatures[lam]['entry'], db.LAMIYT)
+        self.tick()
+        fight = self.fight(lam)
+        for kind in ('angry', 'greedy', 'betrayal', 'desire'):
+            self.ds.rng.choice = lambda seq, k=kind: k if k in seq else seq[0]
+            db.demon_fire(fight, [])
+            self.tick(1.0, 10)
+        self.assertTrue(fight.state['curses'])
+        self.kill(lam)
+        self.assertNotIn(self.run.spawned(db.NACHER), self.inst.held)
+
+    async def test_not_in_normal_mode(self):
+        self.inst.legend = False
+        w = self.run.spawn('wethvive', db.WETHVIVE, self.session.hero_pos)
+        frames = await self.use_item(self.give(8387, db.SIGIL_SPELL), w)
+        self.assertTrue(self.said(frames, 'You are not in Legend Mode.'))
+        self.assertIn(w, self.game.creatures)
+
+
+class QiuYuelanTests(DungeonCase):
+    MAP = 29
+    legend = True
+
+    async def test_the_scanner_calls_qiu_yuelan_stances_forms_and_evil(self):
+        self.session.hero_pos = db.QIU_SPOT
+        await self.use_item(self.give(10420, db.SCANNER_SPELL))
+        q = self.event('qiu')
+        self.assertEqual(self.game.creatures[q]['entry'], db.QIU)
+        self.tick(0.5, 2)
+        self.assertIn(self.fight(q).state['stance'], db.STANCES)
+        self.set_hp(q, 0.79)
+        self.tick()
+        self.assertEqual(sorted(self.game.creatures[g]['entry'] for g in self.fight(q).living('form')),
+                         list(db.QIU_FORMS))
+        self.set_hp(q, 0.29)
+        self.tick(0.5, 3)
+        self.assertIn('evil', self.game.creatures[q]['mods'])
+        self.kill(q)
+        self.assertEqual(self.fight(q), None)
+
+
+class AbyssPuzzleTests(DungeonCase):
+    MAP = 26
+
+    async def test_gears_and_guards_call_the_queen_switches_wake_the_origin(self):
+        self.assertTrue(any(self.run.flags['gears']))
+        self.run.flags['gears'] = [3, 3, 0, 0]                      # one pull of lever 2 (gears 1+2) left
+        frames = await self.tap(db.LEVERS[1])
+        self.assertTrue(self.said(frames, 'The gears lock into place.'))
+        self.assertTrue(any(op == 0x009f for op, _ in frames))      # levers shown opened
+        for _ in range(db.QUEEN_KILLS):
+            self.kill(self.spawn(db.QUEEN_GUARDS[0]))
+        self.flush(1)
+        ilystin = self.event('ilystin')
+        self.assertIn(ilystin, self.game.creatures)
+        self.assertTrue(self.said(await self.tap(db.SWITCHES[0]), 'does not respond'))
+        self.kill(ilystin)
+        await self.tap(db.SWITCHES[0])
+        await self.tap(db.SWITCHES[1])
+        self.flush(1)
+        self.assertIn(self.event('origin'), self.game.creatures)
 
 
 class PirateTests(DungeonCase):
