@@ -936,7 +936,7 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - Payload: u64 corpse/object guid, u8 open (1 open, 0 close)
 - Drives: Loot window open/close (DlgLoot::Show, PersonalLoot).
 - Called from: DlgLoot::Show, PersonalLoot::Interact, PersonalLoot::Receive
-- See also: `economy.py`, `protocol/loot.py`, `docs/GAMEPLAY.md`
+- See also: `loot.py`, `personal_loot.py`, `protocol/loot.py`, `protocol/personal_loot.py`, `docs/GAMEPLAY.md`
 
 #### 0x0301 C→S SendPickupItem
 `CGameSession::SendPickupItem(unsigned long long, int)` @0x10004ab5c · server: handled (loot.py)
@@ -3020,19 +3020,19 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - Drives: Ends the sampling window.
 
 #### 0x0B10 C→S SendPersonalLoot
-`CGameSession::SendPersonalLoot(unsigned char, unsigned long long, unsigned long long, unsigned int, unsigned long long, unsigned short)` @0x100051520 · server: handled (economy.py)
+`CGameSession::SendPersonalLoot(unsigned char, unsigned long long, unsigned long long, unsigned int, unsigned long long, unsigned short)` @0x100051520 · server: handled (personal_loot.py)
 - Payload: u8 version (4, or 5 when DAT_100fdb560 == 0), u8 action (not sent for 6), u64 a, u64 b, u32 request id (PersonalLoot::RegisterRequest), u32 c, u64 d, u16 e, u8 language, u8 0
 - Drives: PersonalLoot (BeginSession, Discover, Open, Interact, Claim, Reroll, Receive, Tick). Answer S2C 0x0B11.
 - Called from: PersonalLoot::BeginSession, PersonalLoot::Claim, PersonalLoot::Discover, PersonalLoot::Interact, PersonalLoot::Open, PersonalLoot::Receive, PersonalLoot::Reroll, PersonalLoot::Tick
 - Note: [U] meaning of a..e per action; read PersonalLoot::* callers next.
-- See also: `economy.py`, `protocol/loot.py`
+- See also: `economy.py`, `protocol/loot.py`, `protocol/personal_loot.py`
 
 #### 0x0B11 S→C PersonalLoot
-`CGameSession::HandlePersonalLoot` @0x100054374 · server: sent (economy.py)
+`CGameSession::HandlePersonalLoot` @0x100054374 · server: sent (protocol/personal_loot.py)
 - Payload: PersonalLoot::Receive @0x100052a68: the whole remaining payload is copied (20..13016 bytes accepted), u8 version (4, or 5 when DAT_100fdb560 == 0), u8 action (6 ignored), then FUN_100053110 parses the session record (u64 corpse guid, u64 item/session, u32 request id, ...) [U]
 - Drives: Personal loot sessions: claim / reroll states, Creature::RefreshLootState, RefreshPersonalLootUI; may answer with C2S 0x0B10 action 4 (within 10 m) or C2S 0x0300 (open the corpse).
 - Note: Read FUN_100053110 for the exact record (not yet decompiled).
-- See also: `economy.py`, `protocol/loot.py`, `protocol/menus.py`
+- See also: `economy.py`, `protocol/loot.py`, `protocol/menus.py`, `protocol/personal_loot.py`
 
 #### 0x0B20 C→S RequestTalentPreset
 `CGameSession::RequestTalentPreset(unsigned int, unsigned int, std::string const&)` @0x10006b0b0 · server: handled (talent_presets.py)
