@@ -193,8 +193,8 @@ class GMCommands:
         self.reply(f"{len(rows)} templates. .mob <id> spawns one beside you.", t)
 
     def cmd_mob(self, args, t):
-        """.mob <creature template id> - spawn one nearby local creature"""
-        if len(args) != 1:
+        """.mob <creature template id> [hp] - spawn one nearby local creature (hp: start it that low)"""
+        if len(args) not in (1, 2):
             raise ValueError
         gameplay = self._gameplay()
         entry = int(args[0])
@@ -203,6 +203,9 @@ class GMCommands:
         except ValueError as exc:
             self.reply(str(exc), t)
             return
+        if len(args) == 2:
+            mob = gameplay.creatures[guid]
+            mob['hp'] = max(1, min(int(args[1]), mob['hp']))
         self.reply(f"Spawned {gameplay.creatures[guid]['name']} (guid {guid}). Target it and use a skill.", t)
 
     def cmd_node(self, args, t):

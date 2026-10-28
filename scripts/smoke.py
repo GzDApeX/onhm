@@ -55,6 +55,11 @@ SCENARIOS = [
                        'wait:3', 'say:.stats'], [r'0x02B6', r'0x0099', r'HP (\d+)/\1(.|\n)*HP (?!\1/)\d+/']),
     ('death-release', 1, ['say:.mob 975', 'say:.mob 975', 'say:.mob 975', 'attack:@975', 'wait:40', 'release',
                           'wait:3', 'say:.gps'], [r'0x0507 UnitDead', r'0x050[2-4]']),
+    # a world boss (Gelinu) loots through the client's personal-loot window (personal_loot.py)
+    ('personal-loot', 1, ['say:.level 70', 'say:.hp 2000000', 'say:.mob 3832 1', 'attack:@3832', 'wait:6',
+                          'ploot:@3832', 'say:.bag'],
+     [r'0x0507 UnitDead', r'0x0B11 .*type 0 status 0', r'type 3 status 0 eligible 1 state 1',
+      r'type 4 status 0 eligible 1 state 1 .* view 2', r'type 5 status 0 eligible 1 state 2']),
     ('mount', 1, ['say:.level 30', 'say:.mount all', 'say:.mount list'], [r'0x0257 SpellLearn', r'GM: ']),
     ('talents', 2, ['say:.level 40', 'say:.talents', 'say:.talentreset'], [r'Unspent talent points: \d+']),
     ('bot-party-dungeon', 1, ['say:.level 20', 'say:.bot party', 'wait:2', 'say:.dungeon 14', 'wait:60'],
