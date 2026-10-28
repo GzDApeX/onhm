@@ -111,6 +111,25 @@ def damage_curve(templates):
     return curve
 
 
+def armor_cut(mob, amount, attacker_level):
+    """Physical damage on a creature after its armour: creature_proto col 22 [C data, as hero
+    armour: median 54 at levels 0-9, 252 at 20s, 636 at 70s, bosses 1000-6000] with the hero's
+    mitigation curve hero_stats.armor_mitigation at the attacker's level [I]: about 6-11 % off
+    on normal creatures, up to ~14 % on bosses."""
+    from .hero_stats import armor_mitigation
+    armor = mob.get('armor', 0) if mob else 0
+    if armor <= 0 or amount <= 0:
+        return amount
+    return max(1, round(amount * (1 - armor_mitigation(armor, max(1, attacker_level)))))
+
+
+def physical(effect):
+    """Melee, weapon and ranged-weapon effects (school 0, or weapon damage such as Rapid Shot's
+    school 7 ranged hit); spells of a magic school ignore armour."""
+    from . import spells as sp
+    return effect.school == 0 or effect.type in sp.WEAPON_EFFECTS
+
+
 def creature_damage(curve, template, level, native=None):
     """(min, max) per swing for a creature of `template` at `level` (a legend creature is
     raised from `native` along the curve)."""

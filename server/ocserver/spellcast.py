@@ -30,6 +30,7 @@ import time
 
 from . import spells as sp
 from . import hero_buffs
+from .combat import armor_cut, physical
 from .protocol import character as ch, spell as wire, world
 
 log = logging.getLogger(__name__)
@@ -109,6 +110,7 @@ class SpellCaster:
     def modifiers(self):
         now = time.monotonic()
         mods = list(self.g.talents.modifiers()) if self.g.talents else []
+        mods += hero_buffs.set_modifiers(getattr(self.s, 'set_spells', ()))    # item set bonuses
         for spell_id, (expiry, buff_mods) in list(self.buffs.items()):
             if expiry <= now:
                 del self.buffs[spell_id]
@@ -308,6 +310,8 @@ class SpellCaster:
                     crit = self.crit(spell, e, mods, attributes)
                     value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
                     value = hero_buffs.scaled(self.s, 'damage_done', value)
+                    if physical(e):
+                        value = armor_cut(self.g.creatures[unit], value, self.s.hero_fields.get(ch.F_LEVEL, 1))
                     self.g.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if crit else wire.DAMAGE_HIT)
             elif e.type == sp.E_HEAL:
                 crit = self.crit(spell, e, mods, attributes)

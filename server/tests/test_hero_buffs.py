@@ -77,6 +77,33 @@ class ScrollFlowTests(tq.QuestFlowTests):
         self.assertEqual(self.session.hero_fields[ch.F_MAX_HP], before)
         self.assertEqual(hb.describe(self.session), [])
 
+    async def test_buffs_survive_a_relog(self):
+        self.game.book.spells[SCROLL_SPELL].aura_ms = 600000
+        before = self.session.hero_fields[ch.F_MAX_HP]
+        row = self.db.add_item(self.hero, SCROLL, 1)
+        self.send(0x31b, struct.pack('<iQIQfff', row['slot'], row['guid'], 1, self.guid, 0, 0, 0))
+        await self.frames()
+        self.assertEqual(self.session.hero_fields[ch.F_MAX_HP], before + 500)
+        hb.save(self.session)
+        self.session.hero_buffs, self.session._buffs_loaded = {}, None     # a new login
+        hb.entered(self.session)
+        self.assertEqual(len(hb.describe(self.session)), 1)
+        self.assertEqual(self.session.hero_fields[ch.F_MAX_HP], before + 500)
+        await asyncio.sleep(0.6)
+        frames = await self.frames()
+        self.assertIn(0x02b6, [op for op, _ in frames])                    # the icon again
+
+    async def test_set_bonus_spells_by_pieces(self):
+        book = self.game.book
+        book.spells[9001] = sp.Spell(9001, 'Stamina Enhanced', effects=[aura(hb.A_MOD_ATTR, 27, 30)])
+        hb._sets = {77: [(2, 9001)]}
+        try:
+            one = [{'105': 77}]
+            self.assertEqual(hb.set_bonus_spells(book, one), [])
+            self.assertEqual([s.id for s in hb.set_bonus_spells(book, one * 2)], [9001])
+        finally:
+            hb._sets = None
+
     async def test_xp_blessing_scales_kill_xp(self):
         self.session.hero_extras = {'xp': 50}
         self.assertEqual(hb.scaled(self.session, 'xp', 100), 150)

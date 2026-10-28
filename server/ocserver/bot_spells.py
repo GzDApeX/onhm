@@ -27,6 +27,7 @@ import random
 import time
 
 from . import bot_brain as brain
+from .combat import armor_cut, physical
 from . import hero_stats as hs
 from . import spells as spl
 from .protocol import character as ch, spell as wire
@@ -147,6 +148,8 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
             for unit in enemies(bot, game, e, target, point, radius):
                 hit = crit(bot, spell, e, rng)
                 value = amount(bot, spell, e, rng) * (CRIT_MULTIPLIER if hit else 1)
+                if physical(e):
+                    value = armor_cut(game.creatures.get(unit), value, bot.level)
                 game.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if hit else wire.DAMAGE_HIT,
                          attacker=bot.guid)
                 if e.type in spl.WEAPON_EFFECTS:

@@ -23,12 +23,67 @@ off the client's own spell texts (String_Spell_en, the spell's col 7) [C data]:
     83 damage taken (Merciless Potion "all the damage you receive by 10 %", as bot_talents);
     84 healing taken.
   Other codes are [U] and change nothing.
-Policy [I]: buffs end with their aura (0x02b8) or on logout, not on death (most of these say
-"will not disappear upon dying"); the same spell recast refreshes its timer.
+Item sets [C data: data/catalog/item_sets.json from item_set, game_data.build_item_sets; items col
+105 = the set]: a hero or bot wearing enough pieces of a set has its bonus spells as passives:
+their attribute auras (4) change stats here, their spell modifiers (8/9: "+45 Fireball damage",
+"-20 s Prayer of Pure Faith cooldown") join the talents' (spellcast.modifiers, bots). Bonus procs
+(aura 15, 41 of the 129: "Fireball triggers Flame and Frost") are not applied yet.
+Policy [I]: buffs end with their aura (0x02b8), not on death (most of these say "will not
+disappear upon dying"); the same spell recast refreshes its timer. They are kept over logouts and
+server restarts (table character_buffs, wall-clock end time: the timer runs while offline) and
+their icons are sent again on every world entry, which recreates the hero object.
 """
+import dataclasses
+import json
 import time
+from collections import Counter
+from pathlib import Path
 
 from . import hero_stats as hs
+from . import spells as sp
+
+ITEM_SETS = Path(__file__).resolve().parents[1] / 'data' / 'catalog' / 'item_sets.json'
+SET_COL = '105'
+_sets = None
+
+
+def item_sets():
+    """set id -> [(pieces needed, bonus spell id)]."""
+    global _sets
+    if _sets is None:
+        try:
+            _sets = {s['id']: [tuple(b) for b in s['bonuses']] for s in json.loads(ITEM_SETS.read_text())}
+        except (OSError, ValueError):
+            _sets = {}
+    return _sets
+
+
+def set_bonus_spells(book, raws):
+    """The bonus Spells earned by the worn item prototypes `raws` (pieces counted per set id)."""
+    if book is None:
+        return []
+    worn = Counter(int(r.get(SET_COL, 0) or 0) for r in raws if r)
+    out = []
+    for set_id, count in worn.items():
+        for needed, spell_id in item_sets().get(set_id, ()):
+            spell = book.get(spell_id) if count >= needed else None
+            if spell is not None:
+                out.append(spell)
+    return out
+
+
+def set_modifiers(spells):
+    """The set bonuses' spell modifiers. [C data, sign read from the texts] a flat value modifier
+    (op 11) always adds: "Increase your Fireball and Frost Bolt spells damage by 45 points" is
+    stored as -45, Rapid Healing's "+101 points" as 101 (8 of the 10 are negative; no talent uses
+    a flat op 11, so this only touches sets)."""
+    out = []
+    for s in spells:
+        for m in sp.modifiers_of(s):
+            if m.op == sp.OP_VALUE and not m.pct:
+                m = dataclasses.replace(m, value=abs(m.value))
+            out.append(m)
+    return out
 
 A_MOD_ATTR, A_MOD_ATTR_PCT, A_CONVERT = 4, 14, 30
 STAT_AURAS = (A_MOD_ATTR, A_MOD_ATTR_PCT, A_CONVERT)
@@ -93,19 +148,14 @@ def restat(session):
 
 
 def talent_effects(session):
-    """The learned talents' rank spells' attribute effects (passives, as bot_talents does)."""
+    """The learned talents' passive rank spells' attribute effects (bot_talents.passive_spells:
+    stances and shouts are cast, not always on)."""
     game = getattr(session, 'gameplay', None)
     talents = getattr(game, 'talents', None) if game is not None else None
     if talents is None or not talents.learned:
         return []
-    out = []
-    for talent, rank in talents.learned.items():
-        t = talents.book.talents.get(talent)
-        ranks = t['ranks'] if t else ()
-        spell = talents.book.get(ranks[min(rank, len(ranks)) - 1]) if ranks else None
-        if spell is not None:
-            out.extend(stat_effects(spell.effects))
-    return out
+    from .bot_talents import passive_spells
+    return [e for s in passive_spells(talents.book, talents.learned) for e in stat_effects(s.effects)]
 
 
 def active(session):
@@ -174,4 +224,89 @@ def describe(session):
             codes = ', '.join(f'{e.type}/{e.misc} {e.base:+d}' for e in effects)
             out.append(f'{name} ({int(expiry - now)} s): {codes}')
     return out
+
+
+# -- persistence and icons -----------------------------------------------------------------
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS character_buffs (
+    character_guid INTEGER NOT NULL REFERENCES characters(guid),
+    spell INTEGER NOT NULL,
+    ends REAL NOT NULL,
+    PRIMARY KEY (character_guid, spell)
+);
+"""
+
+
+def _table(db):
+    if not getattr(db, '_buffs_ready', False):
+        with db._lock:
+            db.conn.executescript(SCHEMA)
+            db.conn.commit()
+        db._buffs_ready = True
+
+
+def save(session):
+    """Logout / disconnect: keep the running buffs with their wall-clock end."""
+    if session.selected_guid is None or getattr(session, '_buffs_loaded', None) != session.selected_guid:
+        return
+    db = session.db
+    _table(db)
+    now, wall = time.monotonic(), time.time()
+    rows = [(session.selected_guid, spell_id, wall + expiry - now)
+            for spell_id, (expiry, _effects) in buffs(session).items() if expiry > now]
+    with db._lock:
+        db.conn.execute("DELETE FROM character_buffs WHERE character_guid = ?", (session.selected_guid,))
+        db.conn.executemany("INSERT INTO character_buffs VALUES (?, ?, ?)", rows)
+        db.conn.commit()
+
+
+def load(session, book):
+    """First world entry of a character: its saved buffs that have not ended yet."""
+    if getattr(session, '_buffs_loaded', None) == session.selected_guid:
+        return
+    session._buffs_loaded = session.selected_guid
+    session.hero_buffs = {}
+    if book is None:
+        return
+    db = session.db
+    _table(db)
+    with db._lock:
+        rows = db.conn.execute("SELECT spell, ends FROM character_buffs WHERE character_guid = ?",
+                               (session.selected_guid,)).fetchall()
+    wall, now = time.time(), time.monotonic()
+    loop = getattr(session.server, 'loop', None)
+    for spell_id, ends in rows:
+        spell = book.get(spell_id)
+        effects = stat_effects(spell.effects) if spell is not None else []
+        if ends > wall and effects:
+            expiry = now + ends - wall
+            session.hero_buffs[spell_id] = (expiry, effects)
+            if loop is not None:
+                loop.call_later(ends - wall, expire, session, spell_id, expiry)
+
+
+def entered(session):
+    """World entry: load saved buffs (first entry), restat if any, and show their icons again."""
+    game = getattr(session, 'gameplay', None)
+    book = getattr(game, 'book', None) if game is not None else None
+    first = getattr(session, '_buffs_loaded', None) != session.selected_guid
+    load(session, book)
+    if first and buffs(session):
+        restat(session)
+    loop = getattr(session.server, 'loop', None)
+    if loop is not None and buffs(session):
+        loop.call_later(0.5, icons, session, book)
+
+
+def icons(session, book):
+    if not session.world_ready or getattr(session, 'closed', False) or session.selected_guid is None:
+        return
+    from .protocol import character as ch, spell as wire
+    hero = ch.wire_guid(session.selected_guid)
+    now = time.monotonic()
+    for spell_id, (expiry, _effects) in buffs(session).items():
+        spell = book.get(spell_id) if book is not None else None
+        left = int((expiry - now) * 1000)
+        if spell is not None and left > 0:
+            session.send(0x02b6, wire.build_aura_add(hero, hero, spell_id, spell.visual, left, left, False))
 

@@ -177,6 +177,8 @@ class WorldSession:
                 log.warning("%s malformed %s: %s; payload=%s", self.peer, c2s_name(opcode), exc, payload.hex())
 
     def close(self):
+        from . import hero_buffs
+        hero_buffs.save(self)
         self.social.leave()
         self._leave_party()
         self.save_character()
@@ -208,6 +210,9 @@ class WorldSession:
 
     def leave_world(self):
         """Save, then drop the per-character world state so another character can be selected."""
+        from . import hero_buffs
+        hero_buffs.save(self)
+        self.hero_buffs, self._buffs_loaded = {}, None
         self.social.leave()
         self._leave_party()
         self.save_character()
@@ -434,6 +439,8 @@ class WorldSession:
             guilds.of(self).entered()                       # the bots' guild name tags
             services.entered(self)                          # daily login bonus (0x0A01)
             dungeon_mode.entered(self)                      # dungeon mode, finder state
+            from . import hero_buffs
+            hero_buffs.entered(self)                        # saved buffs, their icons again
         self.send(0x0056, world.build_first_push_to_world(1))
         if self.gameplay:
             self.server.loop.call_soon(self.gameplay.enter)
@@ -518,9 +525,12 @@ class WorldSession:
         extra = [pair for r in worn for pair in (self.item_prefix(r) or (0, ()))[1]]
         # [I] timed buffs (scrolls, food, buff spells) and passive talents: hero_buffs.py
         from . import hero_buffs
+        book = getattr(self.gameplay, 'book', None) if self.gameplay else None
+        self.set_spells = hero_buffs.set_bonus_spells(book, equipped.values())    # item set bonuses
+        effects = hero_buffs.active(self) + [e for s in self.set_spells for e in hero_buffs.stat_effects(s.effects)]
         stats, self.hero_extras = hero_buffs.compute(
             self.selected_row["class"], level, equipped, server_tables.start_stats(
-                self.server, self.selected_row["race"], self.selected_row["class"]), extra, hero_buffs.active(self))
+                self.server, self.selected_row["race"], self.selected_row["class"]), extra, effects)
         return stats
 
     def item_prefix(self, row):

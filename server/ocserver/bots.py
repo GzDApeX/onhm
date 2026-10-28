@@ -59,6 +59,7 @@ import struct
 import time
 
 from . import bot_brain as brain
+from . import hero_buffs
 from . import bot_rotation, bot_spells, bot_talents
 from . import groups as gr
 from . import hero_stats, server_tables
@@ -232,10 +233,12 @@ class Bot(gr.Member):
         # its spell modifiers change the bot's spells, its attribute auras its stats
         self.role = bot_talents.role_of(self.klass)
         self.talents = bot_talents.spec(book, self.klass, self.level, self.role) if book else {}
-        self.talent_mods = bot_talents.modifiers(book, self.talents) if book else []
+        # item set bonuses (hero_buffs.set_bonus_spells): passives like the talents'
+        sets = hero_buffs.set_bonus_spells(book, [raw for _, raw in self.worn.values()])
+        self.talent_mods = (bot_talents.modifiers(book, self.talents) if book else []) + hero_buffs.set_modifiers(sets)
         self.stats['level'] = self.level
         self.talent_extra = bot_talents.apply_stats(
-            self.stats, bot_talents.attribute_effects(bot_talents.passive_spells(book, self.talents)) if book else [])
+            self.stats, bot_talents.attribute_effects(bot_talents.passive_spells(book, self.talents) + sets) if book else [])
         self.base_stats = {k: (list(v) if k == 'attributes' else v) for k, v in self.stats.items()}
         self.buffs = {}
         self.shield = 0

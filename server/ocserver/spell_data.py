@@ -113,6 +113,9 @@ def build_skill_data(assets):
         if int(item.get('1') or 0) == 0 and use in spells:
             item_spells[str(item['id'])] = use
             wanted.add(use)
+    # Set bonus spells (item_set cols 1, 3 .. 19 [C data]): hero_buffs.py applies them by pieces worn.
+    for row in table('item_set'):
+        wanted.update(row[str(c)] for c in range(1, 20, 2) if row.get(str(c)) in spells)
     # Spells named by trigger effects (Lightning Shield's periodic bolt, Cyclone's knock-up).
     frontier = set(wanted)
     while frontier:

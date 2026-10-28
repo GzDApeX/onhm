@@ -418,6 +418,7 @@ class Gameplay:
         mob = self.creatures[guid]
         mob['rank'] = int(raw.get('3', 0) or 0)
         mob['dmg'] = creature_damage(self.damage_curve(), stats, level, native)
+        mob['armor'] = int(stats['raw'].get('22', 0) or 0)       # combat.armor_cut (legend: the twin's)
         swing = stats['raw'].get('12')
         mob['swing'] = max(0.5, int(swing) / 1000) if swing else SWING_SECONDS
         tier = dungeon_mode.legend_tier(self.s)

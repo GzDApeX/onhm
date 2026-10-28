@@ -77,7 +77,8 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    HP/MP/ratings/armour follow WoW 2.x conversions (the item budgets match it) on bases fitted to
    creature_proto, the XP curve is fitted to quest and finder XP, loot checked per rank (no change).
    No per-level hero or XP table exists in either client, so those bases stay [I]. Still [I]:
-   prices of rune items in emblems, creature armour (col 22) unused, potion/food sizes [U].
+   prices of rune items in emblems, potion/food sizes [U]. Creature armour (col 22) is used
+   since 2026-10-28 (`combat.armor_cut`), item set bonuses too (not their procs).
    Stat buffs (scrolls, food, elixirs, blessings, passive talents) now change stats, done
    2026-10-28 (`hero_buffs.py`).
 6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds

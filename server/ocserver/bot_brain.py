@@ -22,7 +22,7 @@ Sets: from level 60 a bot wears a whole epic set [C data: items col 105 = item_s
   5-piece sets from the world raid bosses, Haughty Wrath of Heaven...), the one that scores best
   for its class and role, or another within SET_SPREAD of it picked by the bot's name, so a party
   shows different dungeons' sets [I]. PvP "Combatant" sets are left to arena players. The other
-  slots keep the best single items. Set bonuses (item_set col 1..19 spells) are not applied yet.
+  slots keep the best single items. Set bonuses apply as for heroes (hero_buffs.set_bonus_spells).
 Scanner weapons: at 70 each class holds its weapons from the Scanner quests [C data: legend
   Lendoerl drops the Scanner, which summons Qiu Yuelan; quests 1279/1283/1290/1295/1300/1305/1310
   pay a "Covenant: <weapon>"]: warrior Axe of Phoenix-Killing + Shield of the Ghost-King, mage Fan

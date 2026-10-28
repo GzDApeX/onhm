@@ -1330,3 +1330,18 @@ critical spell chance by 5 %" = 4/18, 4/20, 4/90:
 They last as long as the aura (0x02b8 ends them) and are lost on logout [I]; recasting refreshes
 the timer. `.stats` lists the buffed numbers and every running buff.
 
+### Item set bonuses, buffs over logouts, creature armour (2026-10-28)
+- Sets [C data: item_set -> data/catalog/item_sets.json, `game_data.build_item_sets`; items col
+  105 = the set]: 65 sets, bonus spells in cols 1, 3 .. 19, the one in col c needs c + 1 pieces
+  (2/4/6, the 10-piece Field Trial set 2..10, 4-piece sets only col 3). Worn by a hero or a bot,
+  their attribute auras change stats (Strong Defender 2 pieces: +30 Stamina) and their spell
+  modifiers join the talents' (Vanishing Magician 4: Fireball / Frost Bolt +45; Healer of God 6:
+  Prayer of Pure Faith -20 s). A flat value bonus (op 11) always adds: the data stores 8 of the 10
+  as negative numbers while every text says "Increase". Bonus procs (aura 15) are not done.
+  skills.json now carries the bonus spells (spell_data.py, 131 more spells, no others changed).
+- Buffs are saved on logout (table character_buffs, wall-clock end, the timer runs offline) and
+  come back on login; every world entry resends their icons (0x02b6 with the time left).
+- Creature armour: creature_proto col 22 cuts physical damage (school 0 and weapon effects) from
+  heroes and bots with the hero's armour curve at the attacker's level (`combat.armor_cut`):
+  ~6-11 % on normal creatures, up to ~14 % on bosses; magic ignores it.
+

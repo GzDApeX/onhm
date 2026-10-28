@@ -306,3 +306,16 @@ class PackTests(unittest.TestCase):
         ai.g, ai.s = g, type('Sess', (), {'server': server, 'instance': None})()
         self.assertEqual(sorted(x & 0xff for x in ai.pack((0x40a << 32) | 1)), [2, 3])   # linked + 3 m away
         self.assertEqual(ai.pack((0x40a << 32) | 4), [])
+
+
+class ArmorTests(unittest.TestCase):
+    def test_armour_cuts_physical_damage_only(self):
+        from ocserver import combat, spells as sp
+        mob = {'armor': 636}
+        self.assertEqual(combat.armor_cut(mob, 1000, 70), round(1000 * (1 - 636 / (636 + 467.5 * 70 - 22167.5))))
+        self.assertEqual(combat.armor_cut({'armor': 0}, 1000, 70), 1000)
+        self.assertEqual(combat.armor_cut(None, 1000, 70), 1000)
+        self.assertEqual(combat.armor_cut({'armor': 99999}, 4, 1), 1)          # at least 1
+        self.assertTrue(combat.physical(sp.Effect(1, 1, 0, 0, 23, 0, 10, 0, 0)))  # weapon strike
+        self.assertFalse(combat.physical(sp.Effect(1, 1, 0, 0, 1, 1, 10, 0, 0)))  # Fireball (fire)
+

@@ -907,6 +907,21 @@ def build_dungeon_rewards(assets):
             for r in sorted(rows, key=lambda r: r['id'])]
 
 
+def build_item_sets(assets):
+    """item_sets.json (hero_buffs.py set bonuses): [C data] item_set col 20 the set's String_Item
+    name, cols 21..40 its pieces (items col 105 names the set), cols 1, 3 .. 19 its bonus spells;
+    the bonus in col c needs c + 1 pieces worn (6-piece sets: 2 / 4 / 6, the Field Trial 10-piece
+    set 2 .. 10, 4-piece sets only col 3) [I from the layouts]."""
+    rows = parse_ftable(read_gbmp_zip_entry(Path(assets) / 'tables.bin', 'tables/item_set.tbl'))[1]
+    out = []
+    for r in sorted(rows, key=lambda r: r['id']):
+        pieces = [r.get(str(c), 0) for c in range(21, 41) if r.get(str(c), 0)]
+        bonuses = [[c + 1, r.get(str(c), 0)] for c in range(1, 20, 2) if r.get(str(c), 0)]
+        if pieces and bonuses:
+            out.append(dict(id=r['id'], name=r.get('20', 0), pieces=pieces, bonuses=bonuses))
+    return out
+
+
 def write_json(out, data):
     out.parent.mkdir(parents=True, exist_ok=True)
     temporary = out.with_suffix('.tmp')
@@ -928,6 +943,7 @@ def main():
     write_json(out.with_name('quests.json'), build_quest_data(args.assets))
     write_json(out.with_name('storage_upgrade.json'), build_storage_upgrades(args.assets))
     write_json(out.with_name('dungeon_rewards.json'), build_dungeon_rewards(args.assets))
+    write_json(out.with_name('item_sets.json'), build_item_sets(args.assets))
     def ios(name):
         return parse_ftable(read_gbmp_zip_entry(Path(args.assets) / 'tables.bin', 'tables/' + name + '.tbl'))[1]
     from .services import build_daily_bonus

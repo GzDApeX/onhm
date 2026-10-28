@@ -133,7 +133,8 @@ class AutoAttack:
             crit = self.rng.random() < crit_chance
             result = sp.DAMAGE_CRIT if crit else sp.DAMAGE_HIT
             amount = max(1, round(hs_buffs.scaled(self.s, 'damage_done', amount * (CRIT_MULTIPLIER if crit else 1))))
-            amount = min(amount, mob['hp'])
+            from .combat import armor_cut
+            amount = min(armor_cut(mob, amount, self.s.hero_fields.get(ch.F_LEVEL, 1)), mob['hp'])
         self.send_both(wire.MELEE_RESULT, wire.build_melee_result(hero, target, result, amount))
         if amount:
             self.g.hit(AUTO_ATTACK, target, amount, result, log_damage=False)
