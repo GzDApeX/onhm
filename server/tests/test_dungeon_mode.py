@@ -140,5 +140,14 @@ class ModeFlowTests(test_groups.World):
         self.assertEqual(await self.a.until(dq.RESULT), dq.build_result(dq.ERR_LEVEL))
 
 
+    async def test_mode_and_exhaustion_survive_a_restart(self):
+        s = self.session(self.a)
+        dm.set_mode(s, True)
+        dm.tire(s)
+        dm.DungeonModes.of(self.server).modes.clear()      # a restart drops what was in memory
+        self.assertTrue(dm.chosen(s))
+        self.assertEqual(dm.exhaustion_fields(s)[72], dm.LEGEND_EXHAUSTION)
+
+
 if __name__ == '__main__':
     unittest.main()

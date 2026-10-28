@@ -106,7 +106,6 @@ class DungeonModes:
         self.server = server
         self.modes = {}          # Instances.key(...) -> bool
         self.done = {}           # (character guid, day) -> set of map ids
-        self.exhaustion = {}     # (character guid, day) -> exhaustion used
         self._bosses = {}        # map id -> set of boss entries
         self._hp = None          # level -> median HP of normal creatures
         self._by_name = None     # creature name -> hostile/passive templates (legend twins)
@@ -183,7 +182,13 @@ def key(session):
 
 
 def chosen(session):
-    return DungeonModes.of(session.server).modes.get(mode_key(session), False)
+    """The mode: the group's while grouped, else the character's own (stored, so it survives a
+    relog or a server restart)."""
+    k = mode_key(session)
+    modes = DungeonModes.of(session.server).modes
+    if k not in modes and k[0] == 'hero':
+        modes[k] = bool(stored(session)[0])
+    return modes.get(k, False)
 
 
 def wanted(session, dungeon):
@@ -205,18 +210,55 @@ MAX_EXHAUSTION = 100            # [I] a day's legend runs: 4 at LEGEND_EXHAUSTIO
 LEGEND_EXHAUSTION = 25
 
 
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS character_dungeon (
+    character_guid INTEGER PRIMARY KEY REFERENCES characters(guid),
+    legend INTEGER NOT NULL DEFAULT 0,
+    day INTEGER NOT NULL DEFAULT 0,
+    exhaustion INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+def stored(session):
+    """(legend, day, exhaustion) kept for the character across logins and server restarts."""
+    db = session.db
+    if not getattr(db, '_dungeon_ready', False):
+        with db._lock:
+            db.conn.executescript(SCHEMA)
+            db.conn.commit()
+        db._dungeon_ready = True
+    with db._lock:
+        row = db.conn.execute("SELECT legend, day, exhaustion FROM character_dungeon WHERE character_guid = ?",
+                              (session.selected_guid,)).fetchone()
+    return tuple(row) if row else (0, 0, 0)
+
+
+def store(session, **values):
+    legend, day, exhaustion = stored(session)
+    legend = int(values.get('legend', legend))
+    day = values.get('day', day)
+    exhaustion = values.get('exhaustion', exhaustion)
+    with session.db._lock:
+        session.db.conn.execute("INSERT OR REPLACE INTO character_dungeon VALUES (?, ?, ?, ?)",
+                                (session.selected_guid, legend, day, exhaustion))
+        session.db.conn.commit()
+
+
+def exhaustion_used(session):
+    legend, day, used = stored(session)
+    return used if day == today() else 0
+
+
 def exhaustion_fields(session):
     """Hero fields 72/73 (character.F_EXHAUSTION / F_MAX_EXHAUSTION): exhaustion used today
-    (UTC, in memory) out of MAX_EXHAUSTION. Without a max the client never lets a legend queue
-    start."""
-    used = DungeonModes.of(session.server).exhaustion.get((session.selected_guid, today()), 0)
-    return {ch.F_EXHAUSTION: min(used, MAX_EXHAUSTION), ch.F_MAX_EXHAUSTION: MAX_EXHAUSTION}
+    (UTC, stored per character) out of MAX_EXHAUSTION. Without a max the client never lets a
+    legend queue start."""
+    return {ch.F_EXHAUSTION: min(exhaustion_used(session), MAX_EXHAUSTION), ch.F_MAX_EXHAUSTION: MAX_EXHAUSTION}
 
 
 def tire(session, amount=LEGEND_EXHAUSTION):
-    modes = DungeonModes.of(session.server)
-    k = (session.selected_guid, today())
-    modes.exhaustion[k] = min(MAX_EXHAUSTION, modes.exhaustion.get(k, 0) + amount)
+    store(session, day=today(), exhaustion=min(MAX_EXHAUSTION, exhaustion_used(session) + amount))
     session.gm.set_fields(exhaustion_fields(session))
 
 
@@ -253,6 +295,7 @@ def after_entry(session):
 def set_mode(session, legend):
     from .groups import Groups
     DungeonModes.of(session.server).modes[mode_key(session)] = bool(legend)
+    store(session, legend=bool(legend))
     group = Groups.of(session.server).group_of(ch.wire_guid(session.selected_guid))
     if group is not None:
         me = ch.wire_guid(session.selected_guid)
