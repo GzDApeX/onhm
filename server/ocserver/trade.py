@@ -114,9 +114,12 @@ class PlayerTrade:
         flag = bool(r.u8()) if action == CONFIRM and r.remaining() else False
         other = online(self.s.server, partner)
         me = self.me()
+        from . import bot_gear
+        if bot_gear.on_status(self.s, partner, action, flag):   # a party bot: gear for it (bot_gear.py)
+            return
         if action == REQUEST:
             from .bot_menu import on_trade
-            if on_trade(self.s, partner):            # a party bot: its orders menu (bot_menu.py)
+            if on_trade(self.s, partner):            # someone else's bot: nothing to trade
                 return
             if other is None or other is self.s or me in self.trades.by_guid or partner in self.trades.by_guid \
                     or other.map_id != self.s.map_id or math.dist(other.hero_pos, self.s.hero_pos) > TRADE_RANGE:
@@ -159,6 +162,9 @@ class PlayerTrade:
 
     def on_update(self, payload):
         if self.s.selected_guid is None:
+            return
+        from . import bot_gear
+        if bot_gear.on_update(self.s, payload):
             return
         trade = self.trades.by_guid.get(self.me())
         if trade is None:

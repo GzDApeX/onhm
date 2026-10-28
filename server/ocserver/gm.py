@@ -478,7 +478,7 @@ class GMCommands:
         self.reply(f"Travelling to {data.spots[spot]['name']}.", t)
 
     def cmd_bot(self, args, t):
-        """.bot party | .bot auto on|off | .bot clear | .bot stop | .bot follow | .bot stay | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list | .bot talents [name] - party bots"""
+        """.bot party | .bot auto on|off | .bot clear | .bot stop | .bot follow | .bot stay | .bot add <warrior|mage|ranger|monk> [name] | .bot remove [name|all] | .bot list | .bot talents [name] | .bot gear [name] [reset] | .bot gear reset - party bots"""
         from .bots import Bots, CLASSES
         bots = Bots.of(self.s.server)
         sub = args[0].lower() if args else 'list'
@@ -521,6 +521,18 @@ class GMCommands:
                 self.reply(f"{b.name} ({b.role}, level {b.level}, {sum(b.talents.values())} points): "
                            + ', '.join(bot_talents.describe(book, b.talents)), t)
                 self.reply(f"{b.name} casts: " + ', '.join(kit), t)
+        elif sub == 'gear':
+            from . import bot_gear
+            if len(args) == 3 and args[2].lower() == 'reset':
+                return self.reply(bot_gear.reset(self.s, args[1]), t)
+            if len(args) == 2 and args[1].lower() == 'reset':          # every bot's gifts
+                for row in bot_gear.kept(self.s.db, self.s.selected_guid):
+                    self.reply(bot_gear.reset(self.s, row['name']), t)
+                return
+            if len(args) > 2:
+                raise ValueError
+            for line in bot_gear.describe(self.s, args[1] if len(args) == 2 else None):
+                self.reply(line, t)
         elif sub == 'list':
             mine = bots.mine(self.s)
             self.reply(', '.join(f"{b.name} (level {b.level}, class {b.klass})" for b in mine) or
