@@ -56,6 +56,12 @@ class Config:
     # up to 122 NPC spawns lie within 120 units of one another (Bellshoal-size towns).
     gameplay_max_npcs: int = 64
     bots_auto_fill: bool = True         # bots.py: dungeons fill a short group with party bots
+    # world_bots.py: roaming bots in every open-world zone (`.worldbots on|off|count N` at runtime);
+    # they only think near a hero, so the cost grows with the heroes online, not the population.
+    # Off by default (tests count packets); config.windows.json and local_server.sh turn it on.
+    world_bots_enabled: bool = False
+    world_bots_per_zone: int = 4         # at least this many per zone
+    world_bots_density: float = 0.12     # bots per hunting spot (starter spots count 3x)
     # [I policy] Vendor stock. No shipped table links a vendor to a sell program, so the
     # stock is local configuration: {"<creature entry>": [program id, ...]} (one tab each,
     # programs from creature_machant_sell_program). Unlisted vendors open with an empty list.

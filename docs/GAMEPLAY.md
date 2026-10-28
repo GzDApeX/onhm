@@ -701,6 +701,48 @@ logout handlers and the session's `send`/`close`), tests `test_visibility.py`.
   `--account ann --create 1 Ann walk:3:7:57.5 duel:bot wait:8 cast:10258:20a00000001 wait:2`
   (`duel:bot` picks the other player once seen; play.py prints other players' 0x0094 and moves).
 
+### World bots: roaming players in every zone
+
+Code: `world_bots.py` (wraps 0x004E, `send` and `close` in `session.py`, before visibility), data
+`data/catalog/world_zones.json` (`python3 scripts/build_world_zones.py`), GM `.worldbots`, tests
+`test_world_bots.py`.
+
+- [C data] Zones: the client's `zones` table, top-level rows (col 2 parent -1) of the open-world maps
+  1, 4, 6, 7, 13, 20, 23 with their x/z box (col 4/6/8/10) and name (String_Zones_en). 13 zones have
+  wildlife: Tear Coast 10-20, Swamp of Wyrms 20-33, Arcadian Forest 2-70 (Fallen Leaf start area up to
+  the level-70 Arcadian spots), The Great Desert 41-58, Sinskaald Rift 50-60, The Whispering Islands
+  30-70, Camp of Awakening 3-4, Under Realm 60-70, Mendel Village 1-3, Tanned Land 1-6, Greenmont 1-70,
+  Hanging Gardens 56-59, Eternal Frostlund 65-70. Range = 10th..90th percentile of the zone's creature
+  levels (creature_proto col 4; no NPCs, bosses or script templates), widened by its quest givers'
+  quest levels. Hunting spots: 70 m cells with 3+ creatures, at their median level; hubs: quest
+  givers and vendors (creature_proto col 55) within 45 m of one another. Every point is on the navmesh.
+- [I] Population: per zone 0.12 x its hunting spots (spots of level 12 or less count 3x), at least 4
+  (`world_bots_density`, `world_bots_per_zone`; `world_bots_enabled` is off in `Config` and on in
+  `config.windows.json` and `local_server.sh`): 222 bots, the four classes in turn, any race and gender,
+  player-like names (never a real hero's). Level: a hunting spot's level -2..+1. The zones fill one per
+  tick after the first hero enters a map (that hero's map first).
+- [I] A world bot is a `bots.Bot` (gear by level incl. the epic sets, hero stats, the class spellbook,
+  MoveInfo runs, casts, potions, sitting, death) whose master is a `Crowd`: its sends go to every hero
+  within 100 m (gone past 120 m, on a map load or logout), as visibility.py shows heroes. Its guid is a
+  bot guid, so invites, trades and the bot menus ignore it: it never joins a group.
+- [I] Life: hunting spots near its level (nearer ones likelier), quest hubs, a vendor town now and then
+  or after 25 kills; mounted (a horse-speed mount, 0x0900/0x0901) from level 20 on trips over 150 m;
+  sits to rest under half HP/mana; drinks a healing potion under 30 %; revives 20-40 s after dying;
+  logs out after 30-90 min (while unseen) for a new one. Unseen bots coast every 5 s: no packets, no
+  path search.
+- [I] Fighting: creatures are per hero here, so the bot fights the copies of one creature in every
+  watching hero's world: they get ai `world` (CreatureAI leaves them be), run at the bot once hit,
+  swing at it (0x013E), lose HP (0x009E) to its spells and die (0x0507, removed 6 s later, back after
+  their respawn time). No XP, loot or quest credit for anyone. The bot only takes an idle, full-HP
+  creature 4 below to 2 above its level, more than 30 m from every hero, not a hero's target, not a
+  kill objective of a watching hero and not dropping a quest item one needs; a hero who hits it takes
+  it over; a creature the bot gives up or dies to evades home. A hero's world holds its 12 nearest
+  creatures, so a hunting bot with nothing free sometimes brings in a free spawn point's creature near
+  itself (same rules; never rare or quest spawns).
+- Headless (local server, play.py): a new level-1 hero at the Fallen Leaf start sees level 2-6 bots
+  run about, cast at Goblin Miners and Prairie Wolves, take their swings and kill them; at level 25 in
+  Swamp of Wyrms the nearest bots are 20-28. Not checked in the client yet.
+
 ### Character services and daily systems
 `services.py`, wire `protocol/services.py` (every layout with its [C] address; the cached decompiles
 are in `re/data/dec/`), tests `test_services.py`. Message texts are string.bin `strings/en.bar`

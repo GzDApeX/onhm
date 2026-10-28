@@ -145,6 +145,9 @@ class WorldSession:
         # dungeon bosses and events (wraps Gameplay.hit/refresh/reset, the AI tick and evade)
         from . import dungeon_scripts
         self.handlers.update(dungeon_scripts.handlers(self, self.handlers))
+        # roaming world bots (wraps 0x004E, send and close)
+        from . import world_bots
+        self.handlers.update(world_bots.handlers(self, self.handlers))
         # players see each other (last: wraps the movement/map/logout handlers, send and close)
         from . import visibility
         self.handlers.update(visibility.handlers(self, self.handlers))

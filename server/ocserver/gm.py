@@ -510,6 +510,34 @@ class GMCommands:
         else:
             raise ValueError
 
+    def cmd_worldbots(self, args, t):
+        """.worldbots [on|off|count <0-50>|density <0-1>|near] - roaming world bots (world_bots.py)"""
+        import math
+        from .world_bots import WorldBots
+        wb = WorldBots.of(self.s.server)
+        sub = args[0].lower() if args else ''
+        if sub in ('on', 'off'):
+            wb.set_enabled(sub == 'on')
+            wb.entered(self.s)
+        elif sub == 'count' and len(args) == 2:
+            wb.set_count(int(args[1]))                       # exactly N per zone
+            wb.entered(self.s)
+        elif sub == 'density' and len(args) == 2:
+            wb.set_count(wb.per_zone, float(args[1]))       # bots per hunting spot
+            wb.entered(self.s)
+        elif sub == 'near':
+            near = sorted(((math.dist(b.pos, self.s.hero_pos), b) for b in wb.bots if b.map_id == self.s.map_id),
+                          key=lambda p: p[0])[:8]
+            names = {1: 'warrior', 2: 'mage', 3: 'ranger', 4: 'monk'}
+            return self.reply('; '.join(f"{b.name} {b.level} {names[b.klass]} {d:.0f} m {(b.goal or ('',))[0]}"
+                                        for d, b in near) or 'No world bots on this map.', t)
+        elif sub:
+            raise ValueError
+        zones = {id(b.zone) for b in wb.bots}
+        seen = sum(1 for b in wb.bots if b.viewers)
+        self.reply(f"World bots {'on' if wb.enabled else 'off'}: {len(wb.bots)} in {len(zones)} zones "
+                   f"(at least {wb.per_zone} per zone, {wb.density:g} per hunting spot), {seen} near heroes.", t)
+
     def cmd_guild(self, args, t):
         """.guild | .guild create <name> | .guild leave - guilds (create needs no Guild Stone here)"""
         from . import guilds
