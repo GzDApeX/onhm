@@ -61,6 +61,15 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
    client has none: "air autorun" (0x0AE0..2) is jump/fall telemetry with no reply, now accepted
    (`airborne.py`). Still approximations: festival mini-games that only ran from scripts (Run
    Quickly, Wisdom Questions, Boss Rush), mounts' own skills, the [U] fields of 0x0900.
+   ~~Boss mechanics and dungeon events~~ done 2026-10-28 (headless; docs/GAMEPLAY.md "Dungeon
+   scripts", `dungeon_scripts.py` + `dungeon_bosses.py`): all 14 dungeons of the public field guide
+   have scripted bosses (timed abilities with the client's own boss spell lines, HP phases, adds,
+   enrage stacks, shields) and events (gates, Relic's Key escort and ritual waves, Sayiddy, the
+   random Ziggurat door, the sleepers and crystals, Lendoerl, the Flame chases, Khalin's lords, trial
+   mentors); a scripted dungeon finishes on its final boss. Not done, with reasons: Lamiyt and Qiu
+   Yuelan (quest-gated legend secrets), the Abyss gear puzzle (no lever packet), Roku's harp puzzle
+   (no Roku spawn), the healer trial (needs NPC team-mates), Eristar's cursed path (no area data).
+   Numbers (damage multiples, radii, add counts, unspawned positions) are [I].
 5. ~~Many numbers are local policy [I]~~ balance pass done 2026-10-23 (docs/GAMEPLAY.md "Balance"):
    creature damage from creature_proto col 14/15 and money from col 53/54 (the 2026-10-22 build had
    them swapped; the boss cap is gone), legend dungeons use the data's own level-60/70 twins, hero
