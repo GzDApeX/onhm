@@ -55,6 +55,11 @@ SCENARIOS = [
                        'wait:3', 'say:.stats'], [r'0x02B6', r'0x0099', r'HP (\d+)/\1(.|\n)*HP (?!\1/)\d+/']),
     ('death-release', 1, ['say:.mob 975', 'say:.mob 975', 'say:.mob 975', 'attack:@975', 'wait:40', 'release',
                           'wait:3', 'say:.gps'], [r'0x0507 UnitDead', r'0x050[2-4]']),
+    # a world boss (Gelinu) loots through the client's personal-loot window (personal_loot.py)
+    ('personal-loot', 1, ['say:.level 70', 'say:.hp 2000000', 'say:.mob 3832 1', 'attack:@3832', 'wait:6',
+                          'ploot:@3832', 'say:.bag'],
+     [r'0x0507 UnitDead', r'0x0B11 .*type 0 status 0', r'type 3 status 0 eligible 1 state 1',
+      r'type 4 status 0 eligible 1 state 1 .* view 2', r'type 5 status 0 eligible 1 state 2']),
     ('mount', 1, ['say:.level 30', 'say:.mount all', 'say:.mount list'], [r'0x0257 SpellLearn', r'GM: ']),
     ('talents', 2, ['say:.level 40', 'say:.talents', 'say:.talentreset'], [r'Unspent talent points: \d+']),
     ('bot-party-dungeon', 1, ['say:.level 20', 'say:.bot party', 'wait:2', 'say:.dungeon 14', 'wait:60'],
@@ -62,6 +67,12 @@ SCENARIOS = [
     ('bot-orders', 4, ['say:.level 20', 'say:.bot add warrior', 'say:.bot add mage', 'say:.bot stay',
                        'say:.bot follow', 'say:.bot list', 'say:.bot talents', 'say:.bot remove all'],
      [r'0x0410 TeamCreate', r'joined your group']),
+    # gear to a bot through the trade window (bot_gear.py): plate refused, the hood worn and kept
+    ('bot-gear', 2, ['say:.level 20', 'say:.bot add mage', 'say:.spawn 3567 1', 'say:.spawn 3543 1', 'wait:1',
+                     'give:3567', 'give:3543', 'say:.bot gear', 'say:.bot remove all', 'say:.bot add mage',
+                     'say:.bot gear', 'say:.bot gear reset', 'give:', 'wait:1'],
+     [r"made for my class|armour", r"wearing Neutral Wisdom Hood", r"GM: '\w+: Neutral Wisdom Hood'",
+      r'gave back 1 item', r'0x0517']),
     ('legend-70', 2, ['say:.level 70', 'say:.bot party', 'raw:0x0690:01', 'say:.dungeon 25', 'wait:20',
                       'say:.dungeon leave'], [r'0x0691', r'map 25']),
     ('dungeon-queue', 1, ['say:.level 20', 'raw:0x0A07:0000000000000000', 'wait:4', 'raw:0x0A0C:01', 'wait:6'],
@@ -88,6 +99,20 @@ SCENARIOS = [
                           'wait:4', 'raw:0x0516:6c4c00000a040000', 'say:.tele Franky', 'wait:4',
                           'qfinish:0x40a0007f9bd:500002:1'],
      [r'System: .Go! You have 120 seconds', r'0x044E(.|\n)*0x044E(.|\n)*0x044E', r'0x044F', r'0x0458 QuestComplete']),
+]
+
+
+# Two players at once: name, (name A, class, actions, expect), (name B, class, actions, expect).
+# Both log in at the same start point together; waits order who acts first.
+PAIRS = [
+    ('pair-see-each-other', ('SmkSeeA', 1, ['wait:3', 'walk:12:7:60', 'wait:3'], []),
+     ('SmkSeeB', 2, ['wait:8'], [r'0x022[34] PlayerMovement +\d+B player 0x20a0+[0-9a-f]+ moves to \(12\.0'])),
+    ('pair-party', ('SmkPartyA', 1, ['wait:3', 'invite:SmkPartyB', 'wait:5'], [r'0x0410 TeamCreate.*SmkPartyB']),
+     ('SmkPartyB', 4, ['wait:5', 'accept', 'wait:3'], [r'0x0410 TeamCreate.*SmkPartyA'])),
+    ('pair-whisper', ('SmkWhispA', 1, ['wait:3', 'whisper:SmkWhispB:psst'], []),
+     ('SmkWhispB', 3, ['wait:6'], [r"type 2 SmkWhispA.*'psst'"])),
+    ('pair-mail', ('SmkMailA', 1, ['say:.money 100000', 'wait:2', 'mail:SmkMailB:Hello:Have some coin:500'], [r'0x050']),
+     ('SmkMailB', 2, ['wait:6', 'mails', 'take:last', 'mails'], [r'0x050F Mail +\d+B 1 letters'])),
 ]
 
 
@@ -137,6 +162,21 @@ def run_scenario(port, i, scenario, outdir):
     return name, ok, took, why
 
 
+def run_pair(port, i, pair, outdir):
+    name, a, b = pair
+    with cf.ThreadPoolExecutor(2) as pool:
+        futs = [pool.submit(play, port, f'pair{i}{k}', who, klass, actions)
+                for k, (who, klass, actions, _expect) in enumerate((a, b))]
+        results = [f.result() for f in futs]
+    why, took = [], max(t for _, _, t in results)
+    for (who, _klass, _actions, expect), (out, code, _t) in zip((a, b), results):
+        (outdir / f'{name}-{who}.txt').write_text(out)
+        missing = [p for p in expect if not re.search(p, out)]
+        if code or missing:
+            why.append(f'{who}: ' + (f'exit {code}' if code else f'missing {missing}'))
+    return name, not why, took, '; '.join(why)
+
+
 def load_test(port, n, outdir):
     """n clients at once: log in, walk, fight a goblin, chat; all must finish."""
     acts = ['say:.level 10', 'walk:5:7:60', 'say:.mob 975', 'target:last', 'raw:0x0137:', 'wait:15',
@@ -165,11 +205,13 @@ def main():
     outdir = tmp / 'clients'
     outdir.mkdir()
     chosen = [s for s in SCENARIOS if not a.only or any(w in s[0] for w in a.only)]
+    pairs = [s for s in PAIRS if not a.only or any(w in s[0] for w in a.only)]
     proc = start_server(tmp, a.port)
     failed = 0
     try:
         with cf.ThreadPoolExecutor(a.jobs) as pool:
             futs = [pool.submit(run_scenario, a.port, i, s, outdir) for i, s in enumerate(chosen)]
+            futs += [pool.submit(run_pair, a.port, i, s, outdir) for i, s in enumerate(pairs)]
             for f in cf.as_completed(futs):
                 name, ok, took, why = f.result()
                 failed += not ok
@@ -195,9 +237,9 @@ def main():
         start = log.rfind('\n', 0, max(0, at - 300)) + 1
         print('--- server traceback ---\n' + log[start:at + 1500].split('\n\n')[0][:1800])
     failed += bool(tracebacks)
-    print(f'\n{len(chosen) - (failed - bool(tracebacks))}/{len(chosen)} scenarios ok, '
+    print(f'\n{len(chosen) + len(pairs) - (failed - bool(tracebacks))}/{len(chosen) + len(pairs)} scenarios ok, '
           f'{len(tracebacks)} server tracebacks; output in {tmp}' if a.keep or failed else
-          f'\nall {len(chosen)} scenarios ok, no server tracebacks')
+          f'\nall {len(chosen) + len(pairs)} scenarios ok, no server tracebacks')
     if not (a.keep or failed):
         shutil.rmtree(tmp, ignore_errors=True)
     sys.exit(1 if failed else 0)

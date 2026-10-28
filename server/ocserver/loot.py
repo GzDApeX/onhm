@@ -18,6 +18,9 @@ money and a 35% chance of one common item near their level [I].
 Group members near the killer share the corpse (groups.py): their copy of the creature dies too
 and every copy points at the same `loot` dict, so whoever takes an item or the money first gets
 it [I, free for all], except for items the group's loot method rules (group_loot.py).
+The four level-70 world bosses the client loots through its personal-loot window
+(protocol/personal_loot.py) are the exception: every member's copy rolls its own loot, taken
+with that window's claim (personal_loot.py) or, when the client has it off, through 0x0300 as usual.
 """
 import logging
 import math
@@ -29,6 +32,7 @@ from . import server_tables
 from .protocol import character as ch
 from .protocol import combat as wire
 from .protocol import loot as proto
+from .protocol import personal_loot as personal_proto
 from .protocol.item import build_inventory_init, build_item_object_create, build_object_remove
 
 log = logging.getLogger(__name__)
@@ -123,6 +127,16 @@ class Corpses:
     def on_kill(self, guid, mob, lifetime=None):
         """Keep the dead creature as a lootable corpse instead of removing it, for CORPSE_SECONDS
         or `lifetime` (the creature's respawn time) when that is shorter."""
+        self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
+        seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
+        timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
+        self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), timer=timer,
+                                  lifetime=seconds, loot=self.roll(guid, mob),
+                                  personal=mob.get('entry') in personal_proto.WORLD_BOSSES)
+        return self.corpses[guid]
+
+    def roll(self, guid, mob):
+        """The corpse's loot dict for this hero (quest items only while their quests need them)."""
         catalog = getattr(self.s.server, 'item_catalog', {})
         level = mob.get('level', 1)
         template = getattr(self.g, 'templates', {}).get(mob.get('entry'))
@@ -162,14 +176,7 @@ class Corpses:
         log.info('%s %s (%#x, entry %s, level %d) loot [%s]: money %d, items %s', self.s.peer,
                  mob.get('name', ''), guid, mob.get('entry'), level, source, money,
                  [(e, c, p) if p else (e, c) for e, c, p in zip(items, counts, prefixes + [0] * len(items))])
-        self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
-        seconds = min(CORPSE_SECONDS, lifetime) if lifetime else CORPSE_SECONDS
-        timer = self.s.server.loop.call_later(seconds, self.despawn, guid)
-        self.corpses[guid] = dict(pos=mob['pos'], name=mob.get('name', ''), timer=timer,
-                                  lifetime=seconds, loot=dict(money=money, items=list(items),
-                                                              counts=list(counts),
-                                                              prefixes=prefixes or [0] * len(items)))
-        return self.corpses[guid]
+        return dict(money=money, items=list(items), counts=list(counts), prefixes=prefixes or [0] * len(items))
 
     def share(self, guid, corpse):
         """A group member killed this creature: our copy dies and shows their corpse's loot."""
@@ -181,6 +188,8 @@ class Corpses:
         self.s.send(wire.UNIT_DEAD, wire.build_unit_dead(guid, mob['pos']))
         timer = self.s.server.loop.call_later(corpse['lifetime'], self.despawn, guid)
         self.corpses[guid] = dict(corpse, pos=mob['pos'], timer=timer)
+        if corpse.get('personal'):          # personal loot: every member rolls their own
+            self.corpses[guid]['loot'] = self.roll(guid, mob)
         if mob.get('respawn'):
             self.g.dead_until[guid] = time.monotonic() + mob['respawn']
 
@@ -236,6 +245,21 @@ class Corpses:
         self.s.send(proto.LOOT_PRIZES, proto.build_loot_prizes(guid, loot['money'], self.contents(corpse),
                                                                slots=slots))
 
+    def give(self, entry, count, prefix=0):
+        """Put a looted stack in the bag (0x0094 item create); False when it does not fit."""
+        raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
+        try:
+            item = self.s.db.add_item(self.s.selected_guid, entry, count, prefix=prefix)
+        except (OverflowError, ValueError) as exc:
+            log.info('%s loot pickup failed: %s', self.s.peer, exc)
+            return False
+        if not self.s.inventory_initialized:
+            self.s.send(0x0ac8, self.s.inventory_header())
+            self.s.inventory_initialized = True
+        self.s.send(0x0094, build_item_object_create(item['guid'], entry, count, item['slot'], raw=raw,
+                                                     prefix=self._prefix(prefix, raw)))
+        return True
+
     def pickup(self, guid, slot):
         """Slot proto.MONEY_SLOT (-1, DlgLoot::PickMoney) takes the money [C]; other slots outside
         the item list are treated the same way [I]."""
@@ -251,17 +275,8 @@ class Corpses:
             entry = loot['items'][slot]
             count = (loot.get('counts') or [1] * len(loot['items']))[slot]
             prefix = (loot.get('prefixes') or [0] * len(loot['items']))[slot]
-            raw = (getattr(self.s.server, 'item_catalog', {}).get(entry) or {}).get('raw') or {}
-            try:
-                item = self.s.db.add_item(self.s.selected_guid, entry, count, prefix=prefix)
-            except (OverflowError, ValueError) as exc:
-                log.info('%s loot pickup failed: %s', self.s.peer, exc)
+            if not self.give(entry, count, prefix):
                 return
-            if not self.s.inventory_initialized:
-                self.s.send(0x0ac8, self.s.inventory_header())
-                self.s.inventory_initialized = True
-            self.s.send(0x0094, build_item_object_create(item['guid'], entry, count, item['slot'], raw=raw,
-                                                         prefix=self._prefix(prefix, raw)))
             loot['items'][slot] = None
             self.s.send(proto.LOOT_ITEM_REMOVE, proto.build_loot_item_remove(guid, slot, self._looter()))
             log.info('%s looted entry %d x%d from %#x', self.s.peer, entry, count, guid)
@@ -302,4 +317,5 @@ def handlers(session) -> dict:
         if target is not None:
             target.pickup(guid, slot)
 
-    return {proto.LOOT_BODY: body, proto.PICKUP_ITEM: pickup}
+    from . import personal_loot
+    return {proto.LOOT_BODY: body, proto.PICKUP_ITEM: pickup, **personal_loot.handlers(session)}

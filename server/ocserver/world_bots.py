@@ -190,7 +190,9 @@ class WorldBot(bt.Bot):
         self.shown = True
         self.race = race                # bots.look picked one of the race's side; keep this one
         self.map_id = zone['map']
-        self.pos = tuple(spot['pos'])
+        x, y, z = spot['pos']
+        a, r = rng.uniform(0, 2 * math.pi), SPREAD * math.sqrt(rng.random())
+        self.pos = (x + r * math.cos(a), y, z + r * math.sin(a))     # not all on the spot's point
         self.goal = None                # (kind, pos) of the trip under way or the place it is at
         self.stay_until = 0.0
         self.arrive_at = 0.0            # coasting: when the trip is over
@@ -308,6 +310,11 @@ class WorldBot(bt.Bot):
     def travel(self, goal):
         if goal is not self.goal and self.viewers:
             goal = (goal[0], self.near(goal[1], SPREAD))
+        elif goal is not self.goal:
+            # unseen: a plain offset (no navmesh), so bots that reach a hub while nobody looks
+            # do not all stand on its one point when a hero arrives
+            a, r = self.rng.uniform(0, 2 * math.pi), SPREAD * math.sqrt(self.rng.random())
+            goal = (goal[0], (goal[1][0] + r * math.cos(a), goal[1][1], goal[1][2] + r * math.sin(a)))
         self.goal = goal
         self.sit(False)
         far = math.dist(self.pos, goal[1]) > MOUNT_TRIP

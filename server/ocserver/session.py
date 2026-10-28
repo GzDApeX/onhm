@@ -516,13 +516,29 @@ class WorldSession:
             self.travel.moved()
 
     # -- hero stats ---------------------------------------------------------
+    STATS_CACHE_SECONDS = 1.0       # [I] combat reads the hero's stats every swing and cast
+
     def _hero_stats(self, level: int | None = None) -> dict:
-        from .protocol import item as it
+        """The hero's stats (gear, prefixes, sets, buffs, talents). Kept for STATS_CACHE_SECONDS;
+        refresh_hero_stats (every gear, level, buff and talent change) recomputes at once."""
         if level is None:
             level = self.hero_fields.get(character.F_LEVEL, self.selected_row["level"])
+        cached = getattr(self, '_stats_cache', None)
+        now = time.monotonic()
+        if cached is not None and cached[0] == (self.selected_guid, level) and now - cached[1] < self.STATS_CACHE_SECONDS:
+            stats = cached[2]
+            return dict(stats, attributes=list(stats['attributes']))
+        stats = self._compute_hero_stats(level)
+        self._stats_cache = ((self.selected_guid, level), now, stats)
+        return dict(stats, attributes=list(stats['attributes']))
+
+    def _compute_hero_stats(self, level: int) -> dict:
+        from .protocol import item as it
         worn = [r for r in self.db.list_items(self.selected_guid) if it.EQUIP_START <= r["slot"] < it.EQUIP_END]
         equipped = {r["slot"]: self._raw(r["entry_id"]) for r in worn}
         extra = [pair for r in worn for pair in (self.item_prefix(r) or (0, ()))[1]]
+        from . import gems
+        extra += [pair for r in worn for pair in gems.gem_stats(self, r)]       # embedded gems
         # [I] timed buffs (scrolls, food, buff spells) and passive talents: hero_buffs.py
         from . import hero_buffs
         book = getattr(self.gameplay, 'book', None) if self.gameplay else None
@@ -546,6 +562,7 @@ class WorldSession:
         (unless the caller sends the block itself in 0x315/0x31A) 0x0099 with the attributes.
         [I] current HP/resource stay put, clamped to the new maximum; full stays full, and
         refill (level-up) fills both."""
+        self._stats_cache = None
         stats = self._hero_stats()
         values = {}
         for cur_f, max_f, new_max in ((character.F_HP, character.F_MAX_HP, stats["max_hp"]),

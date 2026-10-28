@@ -3,8 +3,8 @@
 C2S 0x0300 SendLootBody @0x10004a780: u64 corpse guid, u8 open (1) / close (0).
     Hero::StartInteractive @0x1001126f8 sends it (via PersonalLoot::Interact @0x100051d58) when
     the tapped unit is dead (vtable +0x240 IsDead) and within the hero's interaction range; it
-    needs no loot-state flag. A few creature types (+0x760 in 0xef8..0xf04) use the separate
-    personal-loot flow (0x0B10/0x0B11) instead; it is not implemented.
+    needs no loot-state flag. Once the personal-loot hello is answered, the four world bosses
+    (entries 3832, 3835, 3843, 3844) use that flow (0x0B10/0x0B11, protocol/personal_loot.py) instead.
 C2S 0x0301 SendPickupItem @0x10004ab5c: u64 corpse guid, i32 slot.
 S2C 0x0304 HandleLootPrizes @0x10004d32c: u64 corpse guid, u32 money, u8 item count (<= 9),
     then per item: u64 skipped, Item::LoadFromCreatePacket body (the same 22-u32 body as vendor

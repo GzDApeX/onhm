@@ -1,5 +1,5 @@
-"""Hero Emblems as the rune price, the account shop balance, Nick's shop, VIP, the gift bag and
-the personal-loot hello. Wire layouts below are [C] from the client functions cited.
+"""Hero Emblems as the rune price, the account shop balance, Nick's shop, VIP and the gift bag.
+Wire layouts below are [C] from the client functions cited.
 
 No runes (owner rule, 2026-10-20: no pay-to-win). Whatever the client prices in runes (rune
 stones, DlgStore::s_heroStone) is paid in Hero Emblems, item 10946, one emblem per rune [I],
@@ -45,15 +45,7 @@ Gift bag: C2S 0x005B SendRequestReceiveGiftBag (u64 character guid, DlgCreatePla
   HandleReceiveGiftBag @0x100045170 (no payload) says "First charge gift box has been sent to your
   mailbox". There are no top-ups here, so every account gets it once [I].
 
-Personal loot (an iOS-only window, docs/APK_2.5.1.md): C2S 0x0B10 SendPersonalLoot
-  @0x100051520: u8 version (5, after 10 s unanswered 4), u8 type (0 hello, 1..7 corpse requests),
-  u64, u64, u32 request id, u32, u64, u16, u8 language, u8 0. S2C 0x0B11 PersonalLoot::Receive
-  @0x100052a68 / parser FUN_100053110: u8 version, u8 type, u8 status (<= 15), u8 (<= 1),
-  u8 (<= 2), u64 corpse, u64 offer, u8 (<= 2), u8 (<= 1), u32 request id, u32, u8 (<= 3), u8 (<= 1),
-  u8, u8, u32, u32, u16 n (<= 64), n x 17 bytes; version 5 adds u8, u8, u8 (<= 5), u8 (<= 2),
-  u8 (= 1), u32 (= 30), u8 (0: no catalog). A hello answered with a non-zero status leaves the
-  feature off (PersonalLoot::Enabled false: every corpse uses 0x0300 SendLootBody) and stops the
-  retries [I: the server has no personal-loot offers].
+Personal loot (0x0B10/0x0B11): personal_loot.py.
 """
 import logging
 import struct
@@ -247,21 +239,6 @@ def parse_nick_buy(payload):
                 version=version, currency=currency, qcount=qcount, price=price, quote=quote)
 
 
-# -- personal loot -------------------------------------------------------------------------
-def parse_personal_loot(payload):
-    version, kind = payload[0], payload[1]
-    (request_id,) = struct.unpack_from('<I', payload, 18) if len(payload) >= 22 else (0,)
-    return version, kind, request_id
-
-
-def build_personal_loot_reply(version, kind, request_id, status=1):
-    body = struct.pack('<5BQQ2BII4BIIH', version, kind, status, 0, 0, 0, 0, 0, 0, request_id, 0,
-                       0, 0, 0, 0, 0, 0, 0)
-    if version == 5:
-        body += struct.pack('<5BIB', 0, 0, 0, 0, 1, 30, 0)
-    return body
-
-
 class Economy:
     def __init__(self, session):
         self.s = session
@@ -355,14 +332,6 @@ class Economy:
         self.s.send(0x005C)
         log.info('%s gift bag mailed to %s', self.s.peer, row['name'])
 
-    # 0x0B10
-    def on_personal_loot(self, payload):
-        if len(payload) < 2:
-            return
-        version, kind, request_id = parse_personal_loot(payload)
-        if kind == 0 and version in (4, 5):
-            self.s.send(0x0B11, build_personal_loot_reply(version, kind, request_id))
-
 
 def of(session):
     if getattr(session, '_economy', None) is None:
@@ -396,5 +365,4 @@ def handlers(session, previous) -> dict:
         0x032E: lambda p: session.send(0x032F, struct.pack('<IB', npc_proto.RESULT_FAILED, 0)),
         0x0058: lambda p: of(session).on_subscribe_vip(p),
         0x005B: lambda p: of(session).on_gift_bag(p),
-        0x0B10: lambda p: of(session).on_personal_loot(p),
     }
