@@ -104,6 +104,14 @@ class ScrollFlowTests(tq.QuestFlowTests):
         finally:
             hb._sets = None
 
+    async def test_gear_spells_on_hit_and_on_equip(self):
+        book = self.game.book
+        book.spells[9002] = sp.Spell(9002, 'Ice Crown', effects=[sp.Effect(1, 1, 0, 1, 15, 0, 50, 0, 9003)])
+        axe = {'1': 2, '58': 9002, '59': 2}                    # a weapon whose spell fires on hit
+        potion = {'1': 0, '58': 9002, '59': 0}                 # a consumable: its use spell, not passive
+        self.assertEqual([s.id for s in hb.gear_spells(book, [axe, potion])], [9002])
+        self.assertEqual([s.id for s in hb.worn_passives(book, [axe])], [9002])
+
     async def test_xp_blessing_scales_kill_xp(self):
         self.session.hero_extras = {'xp': 50}
         self.assertEqual(hb.scaled(self.session, 'xp', 100), 150)

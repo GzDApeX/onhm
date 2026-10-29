@@ -30,7 +30,7 @@ import time
 
 from . import spells as sp
 from . import hero_buffs, power, procs
-from .combat import HERO_MELEE_REACH, armor_cut, physical
+from .combat import HERO_MELEE_REACH, armor_cut, hasted, physical
 from .protocol import character as ch, spell as wire
 
 log = logging.getLogger(__name__)
@@ -127,7 +127,8 @@ class SpellCaster:
 
     # -- procs (procs.py) ------------------------------------------------------------
     def procs(self):
-        """The hero's procs: worn set bonuses and Legendary gems, learned passive talents, running proc buffs."""
+        """The hero's procs: worn set bonuses, gear spells and Legendary gems, learned passive talents,
+        running proc buffs."""
         passive = list(getattr(self.s, 'set_spells', ())) + list(getattr(self.s, 'gem_spells', ()))
         talents = self.g.talents
         if talents is not None and talents.learned:
@@ -229,7 +230,8 @@ class SpellCaster:
         cost = 0 if item else max(0, round(sp.modified(spell.cost, spell, mods, sp.OP_COST)))
         if cost > self.s.hero_fields.get(ch.F_RESOURCE, 0):
             return self.fail(entry, NO_POWER_ERROR.get(spell.power, wire.NO_MANA))
-        cast_ms = max(0, min(10000, round(sp.modified(spell.cast, spell, mods, sp.OP_CAST_TIME))))
+        cast_ms = sp.modified(spell.cast, spell, mods, sp.OP_CAST_TIME)
+        cast_ms = max(0, min(10000, round(hasted(cast_ms, spell, self.attributes()))))
         hero = self.hero()
         self.s.send(0x024a, wire.build_spell_start(hero, entry, cast_ms, spell.visual, target, point))
         g.casting = True

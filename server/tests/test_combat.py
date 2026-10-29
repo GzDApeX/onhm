@@ -108,7 +108,7 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         dummy = await self.asyncSetUpGame(2, name='Training Dummy')
         self.ai.tick()
         self.game.hit(5233, dummy, 5)
-        self.assertEqual([op for op, _ in await self.frames()], [0x9e, 0x256])
+        self.assertEqual([op for op, _ in await self.frames()], [0x256])        # a dummy: just the number
         self.assertIsNone(self.game.creatures[dummy].get('ai'))
         x, y, z = self.session.hero_pos
         wolf = self.game.add_creature(7, (x + 4, y, z))
@@ -306,6 +306,20 @@ class PackTests(unittest.TestCase):
         ai.g, ai.s = g, type('Sess', (), {'server': server, 'instance': None})()
         self.assertEqual(sorted(x & 0xff for x in ai.pack((0x40a << 32) | 1)), [2, 3])   # linked + 3 m away
         self.assertEqual(ai.pack((0x40a << 32) | 4), [])
+
+
+class HasteTests(unittest.TestCase):
+    def test_haste_shortens_casts_and_swings(self):
+        from ocserver import combat, hero_stats as hs, spells as sp
+        a = [0] * hs.ATTR_U32
+        a[hs.HASTE_RATIO], a[hs.SPELL_HASTE_RATIO] = 0.25, 0.5
+        shot = sp.Spell(1, 'Rapid Shot', cast=1000, effects=[sp.Effect(1, 1, 0, 0, 28, 7, 10, 0, 0)])
+        bolt = sp.Spell(2, 'Fireball', cast=1500, effects=[sp.Effect(1, 1, 0, 0, 2, 1, 10, 0, 0)])
+        self.assertAlmostEqual(combat.hasted(1000, shot, a), 800)        # weapon skill: haste
+        self.assertAlmostEqual(combat.hasted(1500, bolt, a), 1000)       # magic: spell haste
+        self.assertAlmostEqual(combat.hasted(2000, None, a), 1600)       # a swing
+        self.assertEqual(combat.hasted(0, bolt, a), 0)
+        self.assertEqual(combat.hasted(1000, shot, None), 1000)
 
 
 class ArmorTests(unittest.TestCase):

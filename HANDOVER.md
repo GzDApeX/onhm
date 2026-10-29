@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-29, cleanup and organisation: dead code removed (unused functions such as the bot try_heal / try_attack wrappers, Guilds.session_named, old login builders, SpellBook.line_of; unused policy constants; 18 unused imports), stale module docstrings fixed, `docs/ARCHITECTURE.md` rewritten as a module map, README rewritten with a doc index, old root notes moved to `docs/` or `docs/history/`, the HANDOVER history split into `docs/CHANGELOG.md`, and `docs/TODO.md` started as the one list of open work; CLAUDE.md's merge rule updated. Tests 671, smoke 36 pass.
+Last update: 2026-10-29, dummies, haste and gear procs (owner: casting time off, dummy damage capped at 66, item procs): training dummies have unlimited health and show every hit in full (before, hits were clamped to a level-1 dummy's 66 HP); haste now shortens casts and swings (`combat.hasted`: weapon skills and swings by the haste ratio, magic by spell haste; before, a ranger with 16 % haste cast at the base time); worn gear's own spells (items col 58 with col 59 = 1 on equip / 2 on hit, 77 weapons and trinkets: Scanner and Lava weapons, the dungeon bosses' trinkets) work for heroes and bots through `hero_buffs.worn_passives` (stats, modifiers, procs; skills.json carries their spells). Checked headless: the Axe of Phoenix-Killing procs Flame Saint every 10 s on a dummy.
 
 Earlier changes, newest first: `docs/CHANGELOG.md`. Open work: `docs/TODO.md`.
 

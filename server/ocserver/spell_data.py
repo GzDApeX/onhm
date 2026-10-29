@@ -114,10 +114,12 @@ def build_skill_data(assets):
         if int(item.get('1') or 0) == 0 and use in spells:
             item_spells[str(item['id'])] = use
             wanted.add(use)
-    # Legendary gems' Gear Mastery procs (gems, items col 1 == 3, col 58 [C data]: "T2 Bow Trigger").
+    # Gear's own spells (weapons, armour, gems: items col 1 = 2 / 4 / 3) with col 59 = 1 (on equip)
+    # or 2 (chance on hit) [C data: WoW's item spell triggers, col 58 the spell]: the Legendary gems'
+    # Gear Mastery, the Scanner and Lava weapons, the dungeon bosses' trinkets.
     for item in table('items'):
         use = int(item.get('58') or 0)
-        if int(item.get('1') or 0) == 3 and use in spells:
+        if int(item.get('1') or 0) in (2, 3, 4) and int(item.get('59') or 0) in (1, 2) and use in spells:
             wanted.add(use)
     # Set bonus spells (item_set cols 1, 3 .. 19 [C data]): hero_buffs.py applies them by pieces worn.
     for row in table('item_set'):

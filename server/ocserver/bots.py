@@ -233,8 +233,8 @@ class Bot(gr.Member):
         # its spell modifiers change the bot's spells, its attribute auras its stats
         self.role = bot_talents.role_of(self.klass)
         self.talents = bot_talents.spec(book, self.klass, self.level, self.role) if book else {}
-        # item set bonuses (hero_buffs.set_bonus_spells): passives like the talents'
-        sets = hero_buffs.set_bonus_spells(book, [raw for _, raw in self.worn.values()])
+        # set bonuses and the gear's own spells (hero_buffs.worn_passives): passives like the talents'
+        sets = hero_buffs.worn_passives(book, [raw for _, raw in self.worn.values()])
         self.talent_mods = (bot_talents.modifiers(book, self.talents) if book else []) + hero_buffs.set_modifiers(sets)
         self.stats['level'] = self.level
         passive = bot_talents.passive_spells(book, self.talents) + sets if book else []

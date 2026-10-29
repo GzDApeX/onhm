@@ -135,6 +135,18 @@ def physical(effect):
     return effect.school == 0 or effect.type in sp.WEAPON_EFFECTS
 
 
+def hasted(ms, spell, attributes):
+    """A cast time (or swing) after haste: the client's tip "Haste Level and Spell Haste Level can
+    increase your attack and casting speeds" [C data: loading tip]. Weapon skills and swings
+    (spell None) use the haste ratio, magic spells the spell haste ratio (hero_stats)."""
+    from . import hero_stats as hs
+    if not ms or attributes is None:
+        return ms
+    weapon = spell is None or any(physical(e) for e in spell.effects)
+    ratio = attributes[hs.HASTE_RATIO if weapon else hs.SPELL_HASTE_RATIO]
+    return ms / (1 + max(0.0, ratio))
+
+
 def creature_damage(curve, template, level, native=None):
     """(min, max) per swing for a creature of `template` at `level` (a legend creature is
     raised from `native` along the curve)."""

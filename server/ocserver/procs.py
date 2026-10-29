@@ -1,5 +1,6 @@
-"""Procs: item set bonuses and talents that cast another spell when something happens ("Your
-Fireball and Frost Bolt spells will trigger the Flame and Frost effect on you").
+"""Procs: item set bonuses, gear spells, Legendary gems and talents that cast another spell when
+something happens ("Your Fireball and Frost Bolt spells will trigger the Flame and Frost effect
+on you").
 
 Data [C data: spell_new / spell_effect]: an aura 15 "Trigger Spell" effect on a passive spell (a
 worn set's bonus spell, a learned talent's rank spell) or on a running buff (Counter Stance,
@@ -44,6 +45,10 @@ TRIGGERS = {
     7112: ('hurt', False, 'spell', True),    # Balance: "hit by a skill attack or spell attack"
     7110: ('hurt', False, 'spell', True),    # Salvation: the same
     7106: ('hurt', False, 'cc', False),      # Resurrection: "damage in a stun, sleep or slow condition"
+    # gear's own spells (items col 58 / 59 = 2, hero_buffs.gear_spells)
+    2749: ('hurt', False, '', False),        # Barstikar's Honor: "When you take any damage"
+    6065: ('hurt', False, 'low', False),     # Tear of Soul: "When you are attacked and your HP is below 25%"
+    11966: ('hurt', False, '', True),        # Shield of the Ghost-King: Flame Essence (Stamina, Block Value), as the Lava Guardian gem
     # talents (String_Talent_en)
     10079: ('cast', True, '', False),        # Elemental Phantom: "When your Fireball ... Critical Hit"
     10202: ('cast', True, '', False),        # Condense: Frost Bolt crit

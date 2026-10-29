@@ -113,7 +113,7 @@ class AutoAttack:
             return self.stop()
         attributes = self.attributes()
         lo, hi, speed, reach, ap_dps = self.weapon(attributes) if attributes else (1, 2, DEFAULT_SWING_MS, MELEE_REACH, 0)
-        delay = max(500, int(speed)) / 1000
+        delay = max(500, int(combat.hasted(speed, None, attributes))) / 1000      # haste: faster swings
         if math.dist(self.s.hero_pos, mob['pos']) <= reach:
             self.hit(mob, lo, hi, speed, ap_dps, attributes)
         else:
@@ -134,7 +134,9 @@ class AutoAttack:
             result = sp.DAMAGE_CRIT if crit else sp.DAMAGE_HIT
             amount = max(1, round(hs_buffs.scaled(self.s, 'damage_done', amount * (CRIT_MULTIPLIER if crit else 1))))
             from .combat import armor_cut
-            amount = min(armor_cut(mob, amount, self.s.hero_fields.get(ch.F_LEVEL, 1)), mob['hp'])
+            amount = armor_cut(mob, amount, self.s.hero_fields.get(ch.F_LEVEL, 1))
+            if not self.g.is_dummy(mob):                   # dummies show every hit in full
+                amount = min(amount, mob['hp'])
         self.send_both(wire.MELEE_RESULT, wire.build_melee_result(hero, target, result, amount))
         if amount:
             self.g.hit(AUTO_ATTACK, target, amount, result, log_damage=False)

@@ -73,6 +73,32 @@ def set_bonus_spells(book, raws):
     return out
 
 
+GEAR_TRIGGERS = (1, 2)        # items col 59: 1 on equip, 2 chance on hit [C data, WoW's item spell triggers]
+
+
+def gear_spells(book, raws):
+    """The spells worn gear carries itself (items col 58 with col 59 = 1 / 2 on weapons and armour,
+    col 1 = 2 / 4): the Scanner and Lava weapons' flame procs ("Fire Wing", "Ice Crown"...), the
+    dungeon bosses' trinkets (Ultanjin's Wisdom: Entropy), on-equip stat auras."""
+    if book is None:
+        return []
+    out = []
+    for r in raws:
+        r = r or {}
+        if int(r.get('1') or 0) in (2, 4) and int(r.get('59') or 0) in GEAR_TRIGGERS:
+            spell = book.get(int(r.get('58') or 0))
+            if spell is not None:
+                out.append(spell)
+    return out
+
+
+def worn_passives(book, raws):
+    """Every always-on spell of the worn gear: set bonuses and the items' own spells. Their stat
+    auras go into the stats, their modifiers join the talents', their procs fire (procs.py)."""
+    raws = list(raws)
+    return set_bonus_spells(book, raws) + gear_spells(book, raws)
+
+
 def set_modifiers(spells):
     """The set bonuses' spell modifiers. [C data, sign read from the texts] a flat value modifier
     (op 11) always adds: "Increase your Fireball and Frost Bolt spells damage by 45 points" is

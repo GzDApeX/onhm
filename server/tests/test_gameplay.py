@@ -366,24 +366,18 @@ class GameplayFlowTests(unittest.IsolatedAsyncioTestCase):
         for mob in game.creatures.values():
             self.assertAlmostEqual(math.dist((x, y, z), mob['pos']), 8.0, places=3)
 
-    async def test_dummy_bottoms_at_one_hp_then_refills_instead_of_dying(self):
-        import ocserver.gameplay as gp
+    async def test_dummy_has_unlimited_health_and_shows_full_hits(self):
         game = self.session.gameplay
         self.add_dummy_templates(game, (784,))
         guid = game.add_creature(784)
         await read_frame(self.reader)
-        game.creatures[guid]['hp'] = 1
-        old, gp.DUMMY_REFILL_SECONDS = gp.DUMMY_REFILL_SECONDS, 0.05
-        try:
-            self.send(0x247, struct.pack('<IQ', 5233, guid))
-            self.assertEqual([(await read_frame(self.reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x256])
-            self.assertEqual(game.creatures[guid]['hp'], 1)          # bar shows a sliver first
-            op, body = await read_frame(self.reader)                 # then the refill
-        finally:
-            gp.DUMMY_REFILL_SECONDS = old
-        self.assertEqual(op, 0x9e)
-        self.assertEqual(struct.unpack_from('<I', body, len(body) - 4)[0], 30)
-        self.assertEqual(game.creatures[guid]['hp'], game.creatures[guid]['max_hp'])
+        top = game.creatures[guid]['max_hp']
+        game.hit(5233, guid, top * 10)                               # far more than its HP pool
+        op, body = await read_frame(self.reader)
+        self.assertEqual(op, 0x256)                                  # just the number: no HP update
+        self.assertIn(struct.pack('<I', top * 10), body)
+        self.assertEqual(game.creatures[guid]['hp'], top)            # the bar stays full, it never dies
+        self.assertIn(guid, game.creatures)
 
     async def test_creature_hp_keeps_large_template_values(self):
         game = self.session.gameplay

@@ -29,7 +29,7 @@ import time
 from . import bot_brain as brain
 from . import power
 from . import procs
-from .combat import armor_cut, physical
+from .combat import armor_cut, hasted, physical
 from . import hero_stats as hs
 from . import spells as spl
 from .protocol import character as ch, spell as wire
@@ -55,7 +55,10 @@ def cost_of(bot, spell):
 
 
 def cast_ms_of(bot, spell):
-    return max(0, min(10000, round(modified(bot, spell, spell.cast, spl.OP_CAST_TIME)))) if spell.cast else 0
+    if not spell.cast:
+        return 0
+    ms = hasted(modified(bot, spell, spell.cast, spl.OP_CAST_TIME), spell, (getattr(bot, 'stats', None) or {}).get('attributes'))
+    return max(0, min(10000, round(ms)))
 
 
 def cooldown_of(bot, spell):

@@ -62,7 +62,6 @@ DUMMY = re.compile(r'dummy', re.I)
 # (invisible judges, bug pillars, crystals) named like these. Energy balls / cores and the sleeping
 # survivors are real parts of their dungeons now (dungeon_scripts.py).
 SCRIPTED = re.compile(r'judgment|summon_|crystal$', re.I)
-DUMMY_REFILL_SECONDS = 3.0
 # [C data] creature_proto col 7 HP reaches 500000 (dummy 4275); keep a sanity cap above that.
 MAX_CREATURE_HP = 10_000_000
 # [I data] creature_proto col 19 (= col 20 on all but 21 rows) as the respawn time in seconds:
@@ -444,14 +443,6 @@ class Gameplay:
             curve = self._damage_curve = damage_curve(self.templates)
         return curve
 
-    def refill_dummy(self, guid):
-        mob = self.creatures.get(guid)
-        if self.closed or not self.s.world_ready or mob is None:
-            return
-        mob['refilling'] = False
-        mob['hp'] = mob['max_hp']
-        self.s.send(0x009e, world.build_value_update(guid, {ch.F_HP: mob['hp']}))
-
     def award_kill(self, mob):
         """[I] kill XP (progression.kill_xp); dummies never reach HP 0 so never pay out.
         Persists level+XP, then 0x9E fields 3/57/58 before 0xA1 so HandleGetExp
@@ -595,20 +586,21 @@ class Gameplay:
             from .pvp import struck
             return struck(self.s, mob, entry, amount, result, attacker)
         hero = ch.wire_guid(self.s.selected_guid)
-        dummy = DUMMY.search(mob['name'])
-        # [C] DlgHUD::Update draws a special frame at HP < 1 that looks like a full bar,
-        # so a dummy bottoms out at 1 HP (a sliver), then refills.
+        if DUMMY.search(mob['name']):
+            # Training dummies have unlimited health (owner, 2026-10-29): every hit shows its full
+            # number and the bar stays full. Before, hits were clamped to the dummy's small HP
+            # pool (a level-1 dummy showed at most 66) and it refilled after 3 s.
+            if log_damage:
+                self.s.send(0x0256, spell.build_spell_damage_log(attacker or hero, target, entry, result, amount, hero))
+            return
         before = mob['hp']
-        mob['hp'] = max(1 if dummy else 0, mob['hp'] - amount)
+        mob['hp'] = max(0, mob['hp'] - amount)
         self.s.send(0x009e, world.build_value_update(target, {ch.F_HP: mob['hp']}))
         # Floating damage number (HandleSpellDamageLog); the hero is the source.
         if log_damage:
             self.s.send(0x0256, spell.build_spell_damage_log(
                 attacker or hero, target, entry, result, before - mob['hp'], hero))
-        if dummy and mob['hp'] == 1 and not mob.get('refilling'):
-            mob['refilling'] = True
-            self.s.server.loop.call_later(DUMMY_REFILL_SECONDS, self.refill_dummy, target)
-        elif mob['hp'] == 0:
+        if mob['hp'] == 0:
             # The creature becomes a lootable corpse (loot.py); it leaves the live creature list
             # so AI and visibility refresh ignore it, and is removed after its corpse timer.
             # Spawn-point creatures come back after their respawn time; the corpse never outlasts it

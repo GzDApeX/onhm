@@ -14,7 +14,8 @@ Everything below works headless (tests, `scripts/smoke.py`), but nobody has seen
 - [ ] Melee reach 3.5 m: auto attack and melee spells only land when close (`combat.HERO_MELEE_REACH`).
 - [ ] Character sheet after a stat scroll, cake, set bonus and an embedded gem (0x0099).
 - [ ] Gem sockets: all open, inlay and removal free, the "only one Legendary Unique Gem" message.
-- [ ] Legendary gem and set bonus procs: the triggered effect and its icon.
+- [ ] Legendary gem, set bonus and gear procs (Scanner weapons, boss trinkets): the triggered effect and its icon.
+- [ ] Cast bars shortened by haste; training dummies taking full hits without dying.
 - [ ] Opening boxes from the bag (gift packs, chests, Mysterious Heart Box).
 - [ ] Festival games: quiz dialogs, race timer, QiXi escort, Boss Rush, festival box Use button.
 - [ ] Giving a party bot gear by trade; its new look; taking the gear back.

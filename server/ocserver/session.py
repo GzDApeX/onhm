@@ -539,7 +539,7 @@ class WorldSession:
         # [I] timed buffs (scrolls, food, buff spells) and passive talents: hero_buffs.py
         from . import hero_buffs
         book = getattr(self.gameplay, 'book', None) if self.gameplay else None
-        self.set_spells = hero_buffs.set_bonus_spells(book, equipped.values())    # item set bonuses
+        self.set_spells = hero_buffs.worn_passives(book, equipped.values())    # set bonuses, gear spells
         self.gem_spells = gems.proc_spells(self, worn, book)                     # Legendary gem procs
         effects = hero_buffs.active(self) + [e for s in self.set_spells for e in hero_buffs.stat_effects(s.effects)]
         stats, self.hero_extras = hero_buffs.compute(

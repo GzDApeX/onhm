@@ -207,7 +207,7 @@ class XpFlowTests(unittest.IsolatedAsyncioTestCase):
         await read_frame(reader)
         game.creatures[guid]['hp'] = 1
         self.send(writer, enc, 0x247, struct.pack('<IQ', 5233, guid))
-        self.assertEqual([(await read_frame(reader))[0] for _ in range(4)], [0x24a, 0x24b, 0x9e, 0x256])
+        self.assertEqual([(await read_frame(reader))[0] for _ in range(3)], [0x24a, 0x24b, 0x256])   # a dummy: no HP change
         self.assertIn(guid, game.creatures)
         self.assertEqual(self.db.get_character(self.guid & 0xffffffff)['xp'], 0)
         self.assertEqual(session.hero_fields[ch.F_XP], 0)
