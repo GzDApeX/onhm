@@ -59,7 +59,7 @@ import struct
 import time
 
 from . import bot_brain as brain
-from . import hero_buffs
+from . import hero_buffs, power
 from . import bot_rotation, bot_spells, bot_talents
 from . import groups as gr
 from . import bot_gear, hero_stats, server_tables
@@ -134,13 +134,12 @@ THREAT_MULT = {1: 3.0}              # [I] warrior bots hold aggro
 HEAL_THREAT = 0.5                   # [I] threat per point healed, on every creature in the fight
 REVIVE_AFTER = 10.0                 # [I] seconds out of combat before a dead bot gets up
 # Mana and resting [I]: costs as the hero's spells (col 41 in the spell's power type); regen as the
-# hero's (spellcast.py: mana 2 % of max per 2 s, morale 2 and vigor 5 per 2 s). After a fight a
+# hero's (power.py: vigor, morale from fighting, mana by combat state). After a fight a
 # bot under REST_HP / REST_MANA sits down (0x0503 stand state SIT) and gets REST_RATE of its max
 # back per second until REST_UNTIL, standing up early when its master walks on.
 REST_HP, REST_MANA, REST_UNTIL, REST_RATE = 0.5, 0.4, 0.95, 0.05
 REST_LEAVE = 8.0                    # metres the master may walk away before a resting bot follows
 SIT, STAND = 1, 0                   # stand states [I values]
-REGEN_PER_SECOND = {1: 1.0, 3: 2.5}    # morale / vigor points; mana classes: 1 % of max
 UPDATE_EVERY = 2.0                  # seconds between resource updates to the client
 # Potions [I]: in a fight a bot under POTION_HP drinks its best healing potion (bot_brain.
 # best_potion), a caster under POTION_MANA its best mana potion; POTION_COOLDOWN between drinks.
@@ -932,14 +931,17 @@ class Bot(gr.Member):
             self.set_hp(self.hp + max(1, round(REST_RATE * self.max_hp * dt)))
             gain = REST_RATE * self.max_mana * dt
         else:
-            gain = REGEN_PER_SECOND.get(self.klass, 0.01 * self.max_mana) * dt
+            restore = self.stats['attributes'][hero_stats.RESOURCE_REGEN] if self.stats else 0
+            game = self.master.gameplay
+            fight = bool(game is not None and (game.combat.hero_in_combat or self.fighting(game)))
+            gain = power.regen(self.klass, self.max_mana, dt, fight, restore)
         if self.mana < self.max_mana:
             now = self.master.server.loop.time()
             self.set_mana(self.mana + gain, send=self.resting or now - self.mana_sent >= UPDATE_EVERY
                           or self.mana + gain >= self.max_mana)
 
     def uses_mana(self):
-        return self.klass not in REGEN_PER_SECOND
+        return power.uses_mana(self.klass)
 
     def low(self):
         return self.hp < REST_HP * self.max_hp or (self.uses_mana() and self.mana < REST_MANA * self.max_mana)
@@ -1015,6 +1017,7 @@ class Bot(gr.Member):
         if self.hp == 0:
             self.die(mob_guid)
         else:
+            self.set_mana(self.mana + power.on_hit_taken(self.klass))      # warriors: morale
             bot_spells.hurt(self, mob_guid, 'melee')
 
     def take_spell(self, caster, spell_id, amount, rng=None):

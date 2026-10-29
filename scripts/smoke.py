@@ -30,7 +30,7 @@ PLAY = ROOT / 'scripts' / 'play.py'
 PORT = 7121                       # not local_server.sh's 7111, so both can run
 
 # name, class (1 warrior, 2 mage, 3 ranger, 4 monk), actions, patterns the output must contain
-KILL5 = ['say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'attack:@756', 'wait:10', 'loot:@756']   # 7 Prairie Wolves for the 5 kills (a wolf can outlive its 10 s)
+KILL5 = ['say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756', 'say:.mob 756', 'approach:@756', 'attack:@756', 'wait:10', 'loot:@756']   # 7 Prairie Wolves for the 5 kills (a wolf can outlive its 10 s)
 SCENARIOS = [
     ('login-warrior', 1, ['say:.gps'], [r'in world as', r'GM: .*map 1']),
     ('login-mage', 2, ['say:.stats'], [r'level 1; HP \d+/\d+, MP \d+/\d+']),
@@ -41,10 +41,10 @@ SCENARIOS = [
     # the first quests a human plays: talk quest 19 (771 -> 772), kill quest 6 (745: 5 Prairie Wolves)
     ('quest-chain', 1, ['say:.level 10', 'talk:@771', 'qaccept:@771:19', 'talk:@772:19', 'qfinish:@772:19',
                         'say:.tele 27 3 -30', 'wait:2', 'talk:@745', 'qaccept:@745:6', *KILL5,
-                        'talk:@745:6', 'qfinish:@745:6', 'equip:3087', 'say:.gear'],
+                        'say:.tele 27 3 -30', 'wait:1', 'talk:@745:6', 'qfinish:@745:6', 'equip:3087', 'say:.gear'],
      [r'0x0456 QuestAccept', r'0x044C', r'0x044F', r'0x0458 QuestComplete(.|\n)*0x0458 QuestComplete',
       r'0x00A1 GetExp', r'0x031A']),
-    ('autoattack-kill', 1, ['say:.level 10', 'say:.mob 975', 'attack:@975', 'wait:20', 'loot:@975'],
+    ('autoattack-kill', 1, ['say:.level 10', 'say:.mob 975', 'approach:@975', 'attack:@975', 'wait:20', 'loot:@975'],
      [r'0x013B', r'0x013E', r'0x0507 UnitDead']),
     ('spell-kill', 2, ['say:.level 10', 'say:.mob 975', 'target:@975', *['cast:10012:@975', 'wait:3'] * 6],
      [r'0x024A SpellStart.*spell 10012', r'0x0507 UnitDead']),
@@ -60,7 +60,7 @@ SCENARIOS = [
                  'raw:0x0A7B:0d00000003000000'],
      [r'0x0A7E EmbedItemGem +16B', r'0x0A7E EmbedItemGem +4B', r'0x0A7F RemoveItemGem +12B', r'crit 7\.4%']),
     ('loot-box', 1, ['say:.spawn 10722', 'use:10722', 'say:.bag'], [r'You open Mysterious Heart Box']),
-    ('death-release', 1, ['say:.mob 975', 'say:.mob 975', 'say:.mob 975', 'attack:@975', 'wait:40', 'release',
+    ('death-release', 1, ['say:.mob 975', 'say:.mob 975', 'say:.mob 975', 'approach:@975', 'attack:@975', 'wait:40', 'release',
                           'wait:3', 'say:.gps'], [r'0x0507 UnitDead', r'0x050[2-4]']),
     # a world boss (Gelinu) loots through the client's personal-loot window (personal_loot.py)
     ('personal-loot', 1, ['say:.level 70', 'say:.hp 2000000', 'say:.mob 3832 1', 'attack:@3832', 'wait:6',

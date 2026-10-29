@@ -13,6 +13,7 @@ Actions (run in order; after each, frames are printed until the server goes quie
   target:GUID       select a target (C2S 0x0138); GUID may be 'last' or '@ENTRY' (the last
                     creature of that entry shown), here and in cast/attack/loot/talk/q*
   attack[:GUID]     target and start the auto attack (0x0138 + 0x0137)
+  approach[:GUID]   walk to 1.5 m short of a creature (0x0224 MoveInfo): melee reach
   loot[:GUID]       open a corpse (0x0300), take its money and items (0x0301), close it
   ploot[:GUID]      personal loot (world bosses): hello, roll, view, claim (0x0B10 types 0/3/4/5)
   talk:GUID[:QUEST] a quest giver's list or one quest (0x0442); qaccept:GUID:QUEST (0x0446),
@@ -100,6 +101,7 @@ class Client:
         self.hero = 0
         self.last_unit = 0
         self.units = {}          # creature entry -> guid of the last one shown (@ENTRY in actions)
+        self.unit_pos = {}       # creature guid -> position when it was shown
         self.prizes = {}         # corpse guid -> item slots of the last 0x0304 loot window
         self.ploot = {}          # corpse guid -> (loot id, revision) of the last 0x0B11 record
         self.create = 0
@@ -177,6 +179,7 @@ class Client:
             self.last_unit = struct.unpack_from('<Q', body)[0]      # creature guid high word 0x40a
             if len(body) >= 275:                                    # protocol/creature.py: entry at 271
                 self.units[struct.unpack_from('<I', body, 271)[0]] = self.last_unit
+                self.unit_pos[self.last_unit] = struct.unpack_from('<3f', body, 20)    # x, y, z at 20
         elif op == 0x304 and len(body) >= 13:                       # loot window: u64 corpse, u32 money, u8 n
             self.prizes[struct.unpack_from('<Q', body)[0]] = list(range(body[12]))
         elif op == plp.PERSONAL_LOOT_REPLY and len(body) >= plp.HEADER.size:   # u64 corpse, loot id, revision
@@ -612,6 +615,13 @@ class Client:
                 self.send(ap.C_BID, ap.build_bid(aid, amount))
             else:
                 self.send(ap.C_BUYOUT if kind == 'ahbuy' else ap.C_CANCEL_REQ, ap.build_id(aid))
+        elif kind == 'approach':                # walk up to a creature (1.5 m short), as the client does
+            guid = self.unit(arg or 'last')
+            if guid not in self.unit_pos:
+                print(f'   no position for {guid:#x}')
+                return
+            x, y, z = self.unit_pos[guid]
+            self.send(0x224, struct.pack('<Qfff', self.hero, x - 1.5, y, z) + bytes(16))
         elif kind == 'walk':
             x, y, z = (float(v) for v in arg.split(':'))
             self.send(0x224, struct.pack('<Qfff', self.hero, x, y, z) + bytes(16))

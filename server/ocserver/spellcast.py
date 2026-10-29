@@ -20,8 +20,8 @@ Server rules are [I] local policy (the client ships no damage formulas):
     are always the hero (there are no parties).
   - periodic auras tick every col 32 ms for col 31 ms; stun/sleep/root-like states stop the
     creature AI for their duration; other states are shown (aura icon) but have no effect.
-  - resource: costs are paid when the spell goes off; mana regenerates 2 % of max every 2 s,
-    vigor 5 and morale 2 per 2 s.
+  - resource: costs are paid when the spell goes off; regeneration is power.py's (shared with
+    the party bots).
 """
 import logging
 import math
@@ -29,13 +29,14 @@ import random
 import time
 
 from . import spells as sp
-from . import hero_buffs, procs
-from .combat import armor_cut, physical
+from . import hero_buffs, power, procs
+from .combat import HERO_MELEE_REACH, armor_cut, physical
 from .protocol import character as ch, spell as wire, world
 
 log = logging.getLogger(__name__)
 
-MELEE_RANGE = 6.0            # [I] range of col-21 == 0 spells (melee), as the first prototype
+MELEE_RANGE = HERO_MELEE_REACH  # range of col-21 == 0 spells (melee): combat.HERO_MELEE_REACH
+AREA_RADIUS = 6.0            # [I] an area effect without a radius (col 5 == 0)
 RANGE_SLACK = 3.0            # [I] CanCast adds the target's bounding radius to col 21
 MAX_FLIGHT = 3.0             # seconds
 LEGACY_GCD = 0.5             # [I] spells without col 28 data
@@ -294,7 +295,7 @@ class SpellCaster:
         affect = effect.affect
         if affect in sp.FRIEND_AFFECTS:
             return [hero]
-        radius = sp.modified(effect.radius, spell, mods, sp.OP_RADIUS) or MELEE_RANGE
+        radius = sp.modified(effect.radius, spell, mods, sp.OP_RADIUS) or AREA_RADIUS
         if affect in sp.ENEMY_AREAS or (affect in sp.TARGET_AREAS and not target):
             centre = self.s.hero_pos
         elif affect in sp.TARGET_AREAS:
@@ -498,6 +499,11 @@ class SpellCaster:
         if unit == self.hero() or unit in self.g.creatures:
             self.s.send(0x02b8, wire.build_aura_remove(unit, spell.id, spell.visual, self.hero()))
 
+    def gain_power(self, amount):
+        """Morale from fighting (power.on_swing / on_hit_taken); no message, the bar moves."""
+        if amount > 0 and not self.g.combat.hero_dead:
+            self.restore(amount)
+
     def restore(self, amount):
         f = self.s.hero_fields
         cur, top = f.get(ch.F_RESOURCE, 0), f.get(ch.F_MAX_RESOURCE, 0)
@@ -515,10 +521,9 @@ class SpellCaster:
         from . import hero_stats as hs
         if cur < top and not self.g.combat.hero_dead:
             klass = self.s.selected_row['class'] if self.s.selected_row else 0
-            # mana: 1 % of max + the "Restore" stat (per 8 s: wisdom and mana-regen items) [I]
-            regen = attributes[hs.RESOURCE_REGEN] / 4 if attributes is not None else 0
-            gain = {1: 2, 3: 5}.get(klass, max(1, round(top / 100 + regen)))
-            self.s.gm.set_fields({ch.F_RESOURCE: min(top, cur + gain)})
+            restore = attributes[hs.RESOURCE_REGEN] if attributes is not None else 0
+            gain = power.regen(klass, top, REGEN_SECONDS, self.g.combat.hero_in_combat, restore)
+            self.s.gm.set_fields({ch.F_RESOURCE: min(top, cur + max(1, round(gain)))})
         hp, top_hp = f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 0)
         if 0 < hp < top_hp and not self.g.combat.hero_dead and not self.g.combat.hero_in_combat:
             extra = attributes[hs.HP_REGEN] / 4 if attributes is not None else 0

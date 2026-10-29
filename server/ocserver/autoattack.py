@@ -23,13 +23,13 @@ import math
 import random
 import struct
 
-from . import hero_buffs as hs_buffs, hero_stats as hs
+from . import combat, hero_buffs as hs_buffs, hero_stats as hs, power
 from .protocol import character as ch, combat as wire, spell as sp
 
 log = logging.getLogger(__name__)
 
 START_ATTACK = 0x013B
-MELEE_REACH = 6.0               # [I] as spellcast.MELEE_RANGE (+ the client's approach slack)
+MELEE_REACH = combat.HERO_MELEE_REACH  # [I] combat.py; melee spells use the same
 RANGED_REACH = 30.0             # [I] bow / gun range
 DEFAULT_SWING_MS = 2000
 CRIT_MULTIPLIER = 1.5
@@ -138,6 +138,8 @@ class AutoAttack:
         self.send_both(wire.MELEE_RESULT, wire.build_melee_result(hero, target, result, amount))
         if amount:
             self.g.hit(AUTO_ATTACK, target, amount, result, log_damage=False)
+            klass = self.s.selected_row['class'] if self.s.selected_row else 0
+            self.g.caster.gain_power(power.on_swing(klass))          # warriors: morale
             self.g.caster.proc('melee', target=target, crit=result == sp.DAMAGE_CRIT,   # procs.py
                                detail=('ranged',) if attributes and attributes[hs.RANGED_SPEED] else ('melee',))
         else:

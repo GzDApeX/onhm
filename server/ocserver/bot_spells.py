@@ -27,6 +27,7 @@ import random
 import time
 
 from . import bot_brain as brain
+from . import power
 from . import procs
 from .combat import armor_cut, physical
 from . import hero_stats as hs
@@ -158,6 +159,8 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
                     value = armor_cut(game.creatures.get(unit), value, bot.level)
                 game.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if hit else wire.DAMAGE_HIT,
                          attacker=bot.guid)
+                if e.type in spl.WEAPON_EFFECTS:
+                    bot.set_mana(bot.mana + power.on_swing(bot.klass), send=False)    # warriors: morale
                 if e.type in spl.WEAPON_EFFECTS:
                     enchant_proc(bot, game, unit, rng)
         elif e.type == spl.E_HEAL:

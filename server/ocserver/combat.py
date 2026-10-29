@@ -41,6 +41,11 @@ from .protocol import character as ch, combat as wire, spell, world
 TICK_SECONDS = 0.5
 AGGRO_RADIUS = 6.0          # proximity pull
 MELEE_RANGE = 3.0           # stop and swing inside this
+# [I] the hero's melee reach (auto attack, melee spells: col 21 == 0). Hero::CanCast @0x10011477c
+# allows max(spell range, own radius + target bounding radius x scale (fields 50 x 51)), so melee is
+# the two bodies touching; 3.5 m = creatures' MELEE_RANGE + slack for MoveInfo lag. It was 6 m,
+# which let a hero hit from several metres away (owner, 2026-10-29).
+HERO_MELEE_REACH = 3.5
 LEASH_RADIUS = 40.0         # from the creature's spawn point, or hero distance
 CHASE_SPEED = 5.0           # hero walk/run is 7.0 by default, so the hero can escape
 EVADE_SPEED = 8.0
@@ -513,6 +518,9 @@ class CreatureAI:
         if before - amount <= 0:
             self.hero_died(guid)
         elif caster is not None:
+            from . import power
+            klass = self.s.selected_row['class'] if self.s.selected_row else 0
+            caster.gain_power(power.on_hit_taken(klass))           # warriors: morale
             caster.hurt(guid, amount, 'melee')
 
     def hero_died(self, killer=0):
