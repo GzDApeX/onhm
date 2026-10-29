@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-29, dummies, haste and gear procs (owner: casting time off, dummy damage capped at 66, item procs): training dummies have unlimited health and show every hit in full (before, hits were clamped to a level-1 dummy's 66 HP); haste now shortens casts and swings (`combat.hasted`: weapon skills and swings by the haste ratio, magic by spell haste; before, a ranger with 16 % haste cast at the base time); worn gear's own spells (items col 58 with col 59 = 1 on equip / 2 on hit, 77 weapons and trinkets: Scanner and Lava weapons, the dungeon bosses' trinkets) work for heroes and bots through `hero_buffs.worn_passives` (stats, modifiers, procs; skills.json carries their spells). Checked headless: the Axe of Phoenix-Killing procs Flame Saint every 10 s on a dummy.
+Last update: 2026-10-29, ranged auto attack (owner: auto attack sometimes animates melee instead of the bow): the server picks the weapon by distance (melee within 3.5 m with a main hand, else a shot at 4-25 m, Auto Shoot's range) and tells the client which: 0x013C Unit::StartRangeAttack(visual 81 "BOW ARROW EFFECT", 15 for wands) for the ranged stance, 0x013F Unit::RangeAttackLaunch per shot (missile at Auto Shoot's speed 10, the hit lands on arrival), 0x013B only for melee (before, every hero got 0x013B, so a bow animated a melee swing). Facts cross-checked with the ubiquitous-server docs (range 25, visual 81); no code taken.
 
 Earlier changes, newest first: `docs/CHANGELOG.md`. Open work: `docs/TODO.md`.
 

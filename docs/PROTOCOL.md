@@ -14,7 +14,7 @@ constant in `server/ocserver` (it may still be a fixed/canned payload); C2S "han
 `WorldSession.handlers` has the opcode.
 
 Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
-(205 sent by the server); 524/524 entries have a documented payload.
+(207 sent by the server); 524/524 entries have a documented payload.
 
 
 ## Login, account, characters, purchases
@@ -526,9 +526,10 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - See also: `autoattack.py`, `session.py`
 
 #### 0x013C S→C ObjectCombat
-`CGameSession::HandleObjectCombat` @0x100024ab8 · server: **not sent**
+`CGameSession::HandleObjectCombat` @0x100024ab8 · server: sent (autoattack.py)
 - Payload: u64 unit guid, u64 target guid, u32 attack param
 - Drives: Sets the target and calls vfunc +0x1d8(param) (attack with a given swing/weapon [I]).
+- See also: `autoattack.py`
 
 #### 0x013D S→C ObjectCombat
 `CGameSession::HandleObjectCombat` @0x100024ab8 · server: sent (protocol/combat.py)
@@ -541,9 +542,10 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - See also: `autoattack.py`, `gameplay.py`, `protocol/combat.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x013F S→C ObjectCombat
-`CGameSession::HandleObjectCombat` @0x100024ab8 · server: **not sent**
+`CGameSession::HandleObjectCombat` @0x100024ab8 · server: sent (autoattack.py)
 - Payload: u64 unit guid, u64 target guid, u32 a, u32 b (low byte used)
 - Drives: vfunc +0x1e0(b, unit, target, a) [U] (special attack state).
+- See also: `autoattack.py`
 
 #### 0x0140 S→C ObjectCombat
 `CGameSession::HandleObjectCombat` @0x100024ab8 · server: **not sent**

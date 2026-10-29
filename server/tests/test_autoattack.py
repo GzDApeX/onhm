@@ -53,3 +53,35 @@ class AutoAttackTests(tq.QuestFlowTests):
         self.assertEqual(self.game.creatures[wolf]['hp'], hp)
         self.assertTrue(autoattack.of(self.game).active)       # still on: swings once in reach
         autoattack.of(self.game).stop()
+
+    def ranger_attributes(self):
+        from ocserver import hero_stats as hs
+        a = [0] * hs.ATTR_U32
+        a[hs.MH_MIN], a[hs.MH_MAX], a[hs.MH_SPEED] = 10, 12, 2000
+        a[hs.RANGED_MIN], a[hs.RANGED_MAX], a[hs.RANGED_SPEED] = 20, 24, 2000
+        return a
+
+    async def test_a_bow_shoots_from_range_and_melee_up_close(self):
+        x, y, z = self.session.hero_pos
+        wolf = self.game.add_creature(tq.WOLF, pos=(x + 10, y, z))
+        await self.frames()
+        swing = autoattack.of(self.game)
+        swing.attributes = self.ranger_attributes
+        swing.rng = type('R', (), {'random': lambda s: 0.5, 'randint': lambda s, a, b: b})()
+        self.send(0x138, struct.pack('<Q', wolf))
+        self.send(0x137, struct.pack('<I', 0))
+        frames = await self.frames()
+        ops = [op for op, _ in frames]
+        self.assertIn((autoattack.START_RANGED, autoattack.build_start_ranged(self.guid, wolf, autoattack.BOW_VISUAL)), frames)
+        self.assertNotIn(autoattack.START_ATTACK, ops)                 # not the melee stance
+        launch = next(b for op, b in frames if op == autoattack.RANGED_LAUNCH)
+        self.assertEqual(struct.unpack('<QQIf', launch), (self.guid, wolf, autoattack.BOW_VISUAL, autoattack.SHOT_SPEED))
+        self.assertNotIn(wire.MELEE_RESULT, ops)                       # the arrow is still flying
+        import asyncio
+        await asyncio.sleep(10 / autoattack.SHOT_SPEED + 0.1)
+        self.assertIn(wire.MELEE_RESULT, [op for op, _ in await self.frames()])    # it landed
+        self.game.creatures[wolf]['pos'] = (x + 2, y, z)               # the wolf comes close
+        swing.timer.cancel()
+        swing.swing()
+        self.assertIn((autoattack.START_ATTACK, struct.pack('<QQ', self.guid, wolf)), await self.frames())
+        swing.stop()

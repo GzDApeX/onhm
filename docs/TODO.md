@@ -15,6 +15,7 @@ Everything below works headless (tests, `scripts/smoke.py`), but nobody has seen
 - [ ] Character sheet after a stat scroll, cake, set bonus and an embedded gem (0x0099).
 - [ ] Gem sockets: all open, inlay and removal free, the "only one Legendary Unique Gem" message.
 - [ ] Legendary gem, set bonus and gear procs (Scanner weapons, boss trinkets): the triggered effect and its icon.
+- [ ] Ranged auto attack: the bow stance and arrow (0x013C / 0x013F), switching to melee up close.
 - [ ] Cast bars shortened by haste; training dummies taking full hits without dying.
 - [ ] Opening boxes from the bag (gift packs, chests, Mysterious Heart Box).
 - [ ] Festival games: quiz dialogs, race timer, QiXi escort, Boss Rush, festival box Use button.
