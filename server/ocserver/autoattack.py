@@ -21,7 +21,7 @@ Policy [I]:
   - A shot flies at SHOT_SPEED (Auto Shoot col 39 [C data]) and its record and damage land when it
     arrives; bows and guns use visual 81, wands (items col 2 == 20) the wand missile 15 [I].
   - Damage = a weapon roll + attack power DPS x speed; HIT_CHANCE / CRIT_CHANCE from hero_stats
-    (crit x CRIT_MULTIPLIER); haste shortens the swing (combat.hasted).
+    (a crit doubles, combat.PHYSICAL_CRIT); haste shortens the swing (combat.hasted).
   - The loop follows the hero's target (0x0138): a new live creature target is attacked next
     swing, no target / a dead one / the hero's death / a map change stops it (0x013D).
 """
@@ -42,7 +42,6 @@ SHOT_SPEED = 10.0               # [C data] Auto Shoot col 39
 BOW_VISUAL, WAND_VISUAL = 81, 15   # [C data] c_spellvisual "BOW ARROW EFFECT", "Wand_01_red"
 WAND_SUBCLASS = 20              # [C data] items col 2; Auto Shoot(Magic) takes item subclass mask bit 20
 DEFAULT_SWING_MS = 2000
-CRIT_MULTIPLIER = 1.5
 AUTO_ATTACK = 5                 # spell id the HP/kill path is booked under (no spell log sent)
 MELEE, RANGED = 'melee', 'ranged'
 
@@ -204,7 +203,7 @@ class AutoAttack:
             amount = self.rng.randint(int(min(lo, hi)), int(max(lo, hi))) + ap_dps * speed / 1000
             crit = self.rng.random() < crit_chance
             result = sp.DAMAGE_CRIT if crit else sp.DAMAGE_HIT
-            amount = max(1, round(hs_buffs.scaled(self.s, 'damage_done', amount * (CRIT_MULTIPLIER if crit else 1))))
+            amount = max(1, round(hs_buffs.scaled(self.s, 'damage_done', amount * (combat.PHYSICAL_CRIT if crit else 1))))
             from .combat import armor_cut
             amount = armor_cut(mob, amount, self.s.hero_fields.get(ch.F_LEVEL, 1))
             if not self.g.is_dummy(mob):                   # dummies show every hit in full
@@ -212,8 +211,10 @@ class AutoAttack:
         self.send_both(wire.MELEE_RESULT, wire.build_melee_result(hero, target, result, amount))
         if amount:
             self.g.hit(AUTO_ATTACK, target, amount, result, log_damage=False)
-            klass = self.s.selected_row['class'] if self.s.selected_row else 0
-            self.g.caster.gain_power(power.on_swing(klass))          # warriors: morale
+            if self.mode != RANGED:                                  # warriors: morale (power.py)
+                klass = self.s.selected_row['class'] if self.s.selected_row else 0
+                level = self.s.hero_fields.get(ch.F_LEVEL, 1)
+                self.g.caster.gain_power(power.on_swing(klass, amount, level, speed, result == sp.DAMAGE_CRIT))
             self.g.caster.proc('melee', target=target, crit=result == sp.DAMAGE_CRIT,   # procs.py
                                detail=('ranged',) if self.mode == RANGED else ('melee',))
         else:

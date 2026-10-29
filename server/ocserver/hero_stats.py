@@ -242,7 +242,9 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
     a[STRENGTH], a[AGILITY], a[STAMINA], a[WISDOM] = strength, agility, stamina, wisdom
     a[ARMOR] = bonus.get('armor', 0) + b(IT_ARMOR) + 2 * agility          # [I] +2 per Agility
     a[HP_REGEN] = hp_regen(klass, stamina) + b(IT_HP_REGEN)                  # per 8 s
-    a[RESOURCE_REGEN] = (0 if klass in RESOURCE_NAMES else 2 + wisdom // 5) + b(IT_MANA_REGEN)  # [I]
+    # per 8 s: the live tick from Wisdom (power.mana_tick, readings) + items' mana regen
+    from .power import mana_tick
+    a[RESOURCE_REGEN] = (0 if klass in RESOURCE_NAMES else mana_tick(klass, wisdom) + b(IT_MANA_REGEN))
 
     main = _weapon(equipped.get(MAIN_HAND)) or UNARMED
     a[MH_MIN], a[MH_MAX], a[MH_SPEED] = main
@@ -256,7 +258,8 @@ def compute(klass: int, level: int, equipped: dict[int, dict] | None = None, sta
     # [I] attack power: 2 per Strength (melee) / Agility (ranged); 14 AP = 1 DPS.
     a[ATTACK_POWER] = attack_power(klass, level, strength, agility) + b(IT_AP)
     a[AP_DPS] = a[ATTACK_POWER] / 14
-    a[RANGED_AP] = (attack_power(3, level, strength, agility) if klass == 3 else 2 * agility) + b(IT_RANGED_AP)
+    # "+Attack Power" on gear counts for ranged too; "+Ranged Attack Power" only for ranged [I, WoW]
+    a[RANGED_AP] = (attack_power(3, level, strength, agility) if klass == 3 else 2 * agility) + b(IT_AP) + b(IT_RANGED_AP)
     a[RANGED_AP_DPS] = a[RANGED_AP] / 14
     a[HIT], a[CRIT], a[HASTE] = b(IT_HIT), b(IT_CRIT), b(IT_HASTE)
     a[HIT_CHANCE] = a[RANGED_HIT_CHANCE] = rating_chance(a[HIT], level, kind='hit')

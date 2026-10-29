@@ -1421,3 +1421,16 @@ these show their icon only. Stacks are not kept over a relog (the buff comes bac
 - Not done: the client's 25 other personal-loot "candidates" (dungeon bosses 4202.., 3535..,
   4644.., 4426.., 4808..) keep the normal window; the client would add a personal button to it
   only for records the server pushes, and none are. `.mob ENTRY HP` spawns one at low HP to test.
+
+### Power, health ticks and weapon skills (2026-10-29)
+Power and out-of-combat health follow the live game's readings, published as facts in the
+ubiquitous-server project's docs/POWER_READINGS.md (credit to that project; no code taken), in
+`power.py`: vigor +10 every second, -0.667 x damage / level per hit taken (at least 1, never below
+20); morale rests at 20, drifts 2 a second toward it out of combat, gains damage / level x 1.2 per
+hit taken, damage / level + 3.5 x swing seconds (halved unless a crit, at least 5) per hit landed,
++4 per dodge or parry; mana every 8 s from Wisdom (mage (5 + sqrt W) x W x 0.07 + 10, monk (8 + sqrt
+W) x W x 0.08 + 14), halved in combat; health every 8 s out of combat from Stamina. Weapon skills
+(`combat.weapon_damage`) are the weapon roll + attack power / 14 x weapon speed, times the
+effect's weapon %, plus its base; ranged attack power counts gear "+Attack Power"; physical crits
+x2, spell crits x1.5 [I, WoW]. The global cooldown runs from the press.
+

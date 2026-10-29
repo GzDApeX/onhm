@@ -10,7 +10,8 @@ decision or action; **[data]** the client data doesn't say, so the server's numb
 ## 1. Check in the real client
 Everything below works headless (tests, `scripts/smoke.py`), but nobody has seen it in the client yet.
 
-- [ ] Power regen feel: Vigor 10/s, Morale from fighting, mana in and out of combat (`power.py`).
+- [ ] Power from the live readings: Vigor 10/s, Morale resting at 20 and built by fighting, mana and health 8 s ticks (`power.py`).
+- [ ] Skill numbers with attack power, double physical crits, the global cooldown from the press.
 - [ ] Melee reach 3.5 m: auto attack and melee spells only land when close (`combat.HERO_MELEE_REACH`).
 - [ ] Character sheet after a stat scroll, cake, set bonus and an embedded gem (0x0099).
 - [ ] Gem sockets: all open, inlay and removal free, the "only one Legendary Unique Gem" message.
@@ -40,7 +41,7 @@ Everything below works headless (tests, `scripts/smoke.py`), but nobody has seen
 
 ## 3. Numbers that are our own [data]
 The client data has no table for these; they are tuned by hand and marked [I] in the code.
-- [ ] Power regen rates (`power.py`) and the 3.5 m melee reach.
+- [ ] The 3.5 m melee reach; the weapon-skill attack power formula and crit multipliers (WoW rules).
 - [ ] Hero HP/MP/ratings beyond the live readings' level 60 (61-70 are extended).
 - [ ] Creature melee for templates without damage columns (rank factors in `combat.py`).
 - [ ] Festival drop chances, the Dragon Boat zongzi drop, the "latest five" legend dungeons for quest 400002.

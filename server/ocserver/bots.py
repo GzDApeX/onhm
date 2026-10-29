@@ -246,7 +246,8 @@ class Bot(gr.Member):
         self.proc_ready = {}
         self.shield = 0
         self.max_hp = self.hp = self.stats['max_hp']
-        self.max_mana = self.mana = max(1, self.stats.get('max_resource', 100))
+        self.max_mana = max(1, self.stats.get('max_resource', 100))
+        self.mana = power.start_value(self.klass, self.max_mana)       # morale starts at 20
         a = self.stats['attributes']
         weapon = (a[hero_stats.MH_MIN] + a[hero_stats.MH_MAX]) / 2 or brain.WEAPON_GUESS
         self.book = brain.sort_spells(book, self.klass, self.level, self.talents, self.role, weapon)
@@ -510,8 +511,8 @@ class Bot(gr.Member):
         total = 0
         for e in spell.effects:
             if e.aura == 0 and e.type in spl.WEAPON_EFFECTS:
-                lo, hi = a[hero_stats.MH_MIN], a[hero_stats.MH_MAX]
-                total += rng.randint(min(lo, hi), max(lo, hi)) * (e.misc or 100) / 100 + e.base
+                from .combat import weapon_damage
+                total += weapon_damage(e, a, rng)
             elif e.aura == 0 and e.type == spl.E_AP_DAMAGE:
                 total += a[hero_stats.ATTACK_POWER] * e.base / 100
             elif (e.aura == 0 and e.type in brain.DAMAGE_TYPES) or brain.is_heal(e):
@@ -922,11 +923,13 @@ class Bot(gr.Member):
             self.set_hp(self.hp + max(1, round(REST_RATE * self.max_hp * dt)))
             gain = REST_RATE * self.max_mana * dt
         else:
-            restore = self.stats['attributes'][hero_stats.RESOURCE_REGEN] if self.stats else 0
             game = self.master.gameplay
             fight = bool(game is not None and (game.combat.hero_in_combat or self.fighting(game)))
-            gain = power.regen(self.klass, self.max_mana, dt, fight, restore)
-        if self.mana < self.max_mana:
+            gain = power.passive(self.klass, self.mana, dt, fight)       # vigor, morale drift (power.py)
+            if power.uses_mana(self.klass):                              # the hero's 8 s mana tick, spread
+                restore = self.stats['attributes'][hero_stats.RESOURCE_REGEN] if self.stats else 0
+                gain += power.mana_per_tick(restore, fight) * dt / power.TICK_SECONDS
+        if gain and (self.mana < self.max_mana or gain < 0):
             now = self.master.server.loop.time()
             self.set_mana(self.mana + gain, send=self.resting or now - self.mana_sent >= UPDATE_EVERY
                           or self.mana + gain >= self.max_mana)
@@ -1008,7 +1011,7 @@ class Bot(gr.Member):
         if self.hp == 0:
             self.die(mob_guid)
         else:
-            self.set_mana(self.mana + power.on_hit_taken(self.klass))      # warriors: morale
+            self.set_mana(power.after_hit_taken(self.klass, self.mana, amount, self.level))   # morale up, vigor down
             bot_spells.hurt(self, mob_guid, 'melee')
 
     def take_spell(self, caster, spell_id, amount, rng=None):

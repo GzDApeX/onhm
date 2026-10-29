@@ -96,7 +96,7 @@ class CreatureCombatTests(unittest.IsolatedAsyncioTestCase):
         self.game.creatures[guid]['next_swing'] = 0
         self.ai.tick(0.5)
         ops = await self.frames()
-        self.assertEqual([op for op, _ in ops], [0x13e, 0x9e])
+        self.assertEqual([op for op, _ in ops][:2], [0x13e, 0x9e])         # the swing, HP (a warrior: then morale)
         damage = combat.melee_damage(1)
         full = self.session.hero_fields[character.F_MAX_HP]          # hero_stats.py [I] max HP
         self.assertEqual(ops[0][1], struct.pack('<QQQQIIIi', guid, guid, self.hero, guid, spell.DAMAGE_HIT, damage, 0, 0))
@@ -306,6 +306,27 @@ class PackTests(unittest.TestCase):
         ai.g, ai.s = g, type('Sess', (), {'server': server, 'instance': None})()
         self.assertEqual(sorted(x & 0xff for x in ai.pack((0x40a << 32) | 1)), [2, 3])   # linked + 3 m away
         self.assertEqual(ai.pack((0x40a << 32) | 4), [])
+
+
+class WeaponDamageTests(unittest.TestCase):
+    def test_weapon_skills_add_attack_power_and_crits(self):
+        import random
+        from ocserver import hero_stats as hs, spells as sp
+        a = [0] * hs.ATTR_U32
+        a[hs.RANGED_MIN] = a[hs.RANGED_MAX] = 250
+        a[hs.RANGED_SPEED], a[hs.RANGED_AP_DPS] = 2000, 1400 / 14
+        a[hs.MH_MIN] = a[hs.MH_MAX] = 100
+        a[hs.MH_SPEED], a[hs.AP_DPS] = 3000, 700 / 14
+        shot = sp.Effect(1, 1, 0, 0, sp.E_RANGED_WEAPON, 7, 224, 0, 0)               # Rapid Shot
+        snipe = sp.Effect(1, 1, 0, 0, sp.E_RANGED_WEAPON, 7, 936, 0, 210)             # 210 % weapon
+        rng = random.Random(1)
+        self.assertEqual(combat.weapon_damage(shot, a, rng), 250 + 200 + 224)        # roll + AP/14 x 2 s + base
+        self.assertEqual(combat.weapon_damage(snipe, a, rng), (250 + 200) * 2.1 + 936)
+        strike = sp.Effect(1, 1, 0, 0, 23, 0, 50, 0, 0)                               # a melee strike
+        self.assertEqual(combat.weapon_damage(strike, a, rng), 100 + 150 + 50)
+        self.assertEqual(combat.crit_multiplier(shot), 2.0)
+        self.assertEqual(combat.crit_multiplier(None), 2.0)                           # a swing
+        self.assertEqual(combat.crit_multiplier(sp.Effect(1, 1, 0, 0, 2, 1, 10, 0, 0)), 1.5)   # Fireball
 
 
 class HasteTests(unittest.TestCase):

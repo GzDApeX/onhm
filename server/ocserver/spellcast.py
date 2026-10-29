@@ -30,7 +30,7 @@ import time
 
 from . import spells as sp
 from . import hero_buffs, power, procs
-from .combat import HERO_MELEE_REACH, armor_cut, hasted, physical
+from .combat import HERO_MELEE_REACH, SPELL_CRIT, armor_cut, crit_multiplier, hasted, physical, weapon_damage
 from .protocol import character as ch, spell as wire
 
 log = logging.getLogger(__name__)
@@ -40,11 +40,11 @@ AREA_RADIUS = 6.0            # [I] an area effect without a radius (col 5 == 0)
 RANGE_SLACK = 3.0            # [I] CanCast adds the target's bounding radius to col 21
 MAX_FLIGHT = 3.0             # seconds
 LEGACY_GCD = 0.5             # [I] spells without col 28 data
-REGEN_SECONDS = 2.0
+REGEN_SECONDS = 1.0           # power.py: vigor / morale every second, mana and health every 8 s
+PROC_TICK_SECONDS = 2.0       # aura 37 passive talents (procs.py 'tick')
 # [I] Spell power / healing power add to a spell's damage / heal by a WoW-like coefficient:
 # cast time / 3.5 s (instant spells count 1.5 s); a periodic aura spreads it over its ticks.
 POWER_CAST_FLOOR, POWER_CAST_REF = 1500, 3500
-HP_REGEN_SHARE = 0.02          # [I] out of combat the hero gets 2 % of max HP per 2 s back
 
 
 def power_bonus(spell, effect, attributes, ticks=1):
@@ -61,7 +61,6 @@ def power_bonus(spell, effect, attributes, ticks=1):
         return 0.0
     coef = max(POWER_CAST_FLOOR, spell.cast or 0) / POWER_CAST_REF
     return power * coef / max(1, ticks)
-CRIT_MULTIPLIER = 1.5
 CHAIN_EXTRA = 3
 CONTROL_AURAS = {sp.A_STUN, sp.A_SLEEP, 44, 45}      # stun, sleep, fear, charm
 E_REMOVE_AURA, E_RESET_COOLDOWN, E_HEAL_PCT, E_POWER_PCT = 12, 15, 26, 32   # [C data] effect labels
@@ -235,6 +234,11 @@ class SpellCaster:
         hero = self.hero()
         self.s.send(0x024a, wire.build_spell_start(hero, entry, cast_ms, spell.visual, target, point))
         g.casting = True
+        # The global cooldown runs from the press, alongside the cast bar [I, as WoW-style clients]:
+        # before 2026-10-29 it started when the cast finished, adding 1 s after every cast.
+        if spell.gcd:
+            self.s.send(0x024f, wire.build_spell_cooldown(wire.CD_GLOBAL, 0, spell.gcd))
+        g.ready_at = time.monotonic() + (spell.gcd / 1000 if spell.gcd else LEGACY_GCD)
 
         def complete():
             g.cast_timer = None
@@ -268,9 +272,6 @@ class SpellCaster:
         if cooldown:
             self.cooldowns[spell.id] = time.monotonic() + cooldown / 1000
             self.s.send(0x024f, wire.build_spell_cooldown(wire.CD_SPELL, spell.id, cooldown))
-        if spell.gcd:
-            self.s.send(0x024f, wire.build_spell_cooldown(wire.CD_GLOBAL, 0, spell.gcd))
-        g.ready_at = time.monotonic() + (spell.gcd / 1000 if spell.gcd else LEGACY_GCD)
         if cost:
             have = self.s.hero_fields.get(ch.F_RESOURCE, 0)
             self.s.gm.set_fields({ch.F_RESOURCE: max(0, have - cost)})
@@ -338,8 +339,7 @@ class SpellCaster:
 
     def amount(self, spell, effect, mods, attributes):
         if effect.type in sp.WEAPON_EFFECTS:
-            lo, hi = self.weapon(effect, attributes)
-            value = self.rng.randint(min(lo, hi), max(lo, hi)) * (effect.misc or 100) / 100 + effect.base
+            value = weapon_damage(effect, attributes, self.rng)          # roll + AP, combat.py
         elif effect.type == sp.E_AP_DAMAGE and attributes is not None:
             from .hero_stats import ATTACK_POWER
             value = attributes[ATTACK_POWER] * effect.base / 100
@@ -378,7 +378,7 @@ class SpellCaster:
                     crits = crits or crit
                     melee = melee or e.type in sp.WEAPON_EFFECTS
                     ranged = ranged or e.type == sp.E_RANGED_WEAPON
-                    value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
+                    value = self.amount(spell, e, mods, attributes) * (crit_multiplier(e) if crit else 1)
                     value = hero_buffs.scaled(self.s, 'damage_done', value)
                     if physical(e):
                         value = armor_cut(self.g.creatures[unit], value, self.s.hero_fields.get(ch.F_LEVEL, 1))
@@ -386,7 +386,7 @@ class SpellCaster:
             elif e.type == sp.E_HEAL:
                 crit = self.crit(spell, e, mods, attributes)
                 crits = crits or crit
-                value = self.amount(spell, e, mods, attributes) * (CRIT_MULTIPLIER if crit else 1)
+                value = self.amount(spell, e, mods, attributes) * (SPELL_CRIT if crit else 1)
                 self.g.heal_hero(spell.id, max(1, round(value)), crit)
             elif e.type == sp.E_POWER:
                 if e.affect not in (sp.AFFECT_ENEMY, sp.AFFECT_CHAIN):    # not Thunder Void's burn on the target
@@ -502,9 +502,15 @@ class SpellCaster:
             self.s.send(0x02b8, wire.build_aura_remove(unit, spell.id, spell.visual, self.hero()))
 
     def gain_power(self, amount):
-        """Morale from fighting (power.on_swing / on_hit_taken); no message, the bar moves."""
+        """Morale from fighting (power.on_swing / on_avoid); no message, the bar moves."""
         if amount > 0 and not self.g.combat.hero_dead:
             self.restore(amount)
+
+    def set_power(self, value):
+        f = self.s.hero_fields
+        value = max(0, min(f.get(ch.F_MAX_RESOURCE, 0), int(value)))
+        if value != f.get(ch.F_RESOURCE, 0):
+            self.s.gm.set_fields({ch.F_RESOURCE: value})
 
     def restore(self, amount):
         f = self.s.hero_fields
@@ -514,22 +520,27 @@ class SpellCaster:
 
     # -- resource regeneration ---------------------------------------------------------
     def _regen(self):
+        """Every second: vigor and morale (power.passive); every TICK_SECONDS: mana and, out of
+        combat, health (hero_stats RESOURCE_REGEN / HP_REGEN: the live game's per-8 s ticks)."""
         self.regen_timer = None
         if self.g.closed or not self.s.world_ready:
             return
-        f = self.s.hero_fields
-        cur, top = f.get(ch.F_RESOURCE, 0), f.get(ch.F_MAX_RESOURCE, 0)
-        attributes = self.attributes()
         from . import hero_stats as hs
-        if cur < top and not self.g.combat.hero_dead:
+        f, combat = self.s.hero_fields, self.g.combat
+        self.regen_clock = getattr(self, 'regen_clock', 0) + 1
+        tick = self.regen_clock % round(power.TICK_SECONDS / REGEN_SECONDS) == 0
+        if not combat.hero_dead:
             klass = self.s.selected_row['class'] if self.s.selected_row else 0
-            restore = attributes[hs.RESOURCE_REGEN] if attributes is not None else 0
-            gain = power.regen(klass, top, REGEN_SECONDS, self.g.combat.hero_in_combat, restore)
-            self.s.gm.set_fields({ch.F_RESOURCE: min(top, cur + max(1, round(gain)))})
-        hp, top_hp = f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 0)
-        if 0 < hp < top_hp and not self.g.combat.hero_dead and not self.g.combat.hero_in_combat:
-            extra = attributes[hs.HP_REGEN] / 4 if attributes is not None else 0
-            self.s.gm.set_fields({ch.F_HP: min(top_hp, hp + max(1, round(top_hp * HP_REGEN_SHARE + extra)))})
-        if self.g.combat.hero_in_combat:
+            cur = f.get(ch.F_RESOURCE, 0)
+            change = power.passive(klass, cur, REGEN_SECONDS, combat.hero_in_combat)
+            attributes = self.attributes() if tick else None
+            if tick and power.uses_mana(klass) and attributes is not None:
+                change += power.mana_per_tick(attributes[hs.RESOURCE_REGEN], combat.hero_in_combat)
+            if change:
+                self.set_power(cur + change)
+            hp, top_hp = f.get(ch.F_HP, 0), f.get(ch.F_MAX_HP, 0)
+            if tick and 0 < hp < top_hp and not combat.hero_in_combat and attributes is not None:
+                self.s.gm.set_fields({ch.F_HP: min(top_hp, hp + max(1, attributes[hs.HP_REGEN]))})
+        if combat.hero_in_combat and self.regen_clock % round(PROC_TICK_SECONDS / REGEN_SECONDS) == 0:
             self.proc('tick')                        # aura 37 passive talents (Martial Master)
         self.regen_timer = self.s.server.loop.call_later(REGEN_SECONDS, self._regen)

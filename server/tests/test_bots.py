@@ -397,10 +397,10 @@ class UpkeepTests(tq.QuestFlowTests):
         self.assertEqual(bot.mana, 70)
         self.assertIn((0x9e, world.build_value_update(bot.guid, {ch.F_RESOURCE: 70})), await self.frames())
         before = bot.mana
-        bot.regen(1.0)                                         # out of a fight: power.MANA_REST
+        bot.regen(1.0)                                         # out of a fight: the 8 s mana tick, spread
         from ocserver import hero_stats, power
         restore = bot.stats['attributes'][hero_stats.RESOURCE_REGEN]
-        self.assertAlmostEqual(bot.mana, min(bot.max_mana, before + power.regen(bot.klass, bot.max_mana, 1.0, False, restore)))
+        self.assertAlmostEqual(bot.mana, min(bot.max_mana, before + restore / power.TICK_SECONDS))
 
     async def test_low_bot_sits_down_and_stands_when_full(self):
         bot = await self.bot()

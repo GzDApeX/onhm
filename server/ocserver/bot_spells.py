@@ -29,7 +29,7 @@ import time
 from . import bot_brain as brain
 from . import power
 from . import procs
-from .combat import armor_cut, hasted, physical
+from .combat import SPELL_CRIT, armor_cut, crit_multiplier, hasted, physical, weapon_damage
 from . import hero_stats as hs
 from . import spells as spl
 from .protocol import character as ch, spell as wire
@@ -40,7 +40,6 @@ TAUNT_OVER = 1.3            # the bots.py taunt rule
 CHAIN_FRIENDS = 2           # [I] a chain heal also heals the 2 most hurt friends near its target
 CHAIN_ENEMIES = 3           # the hero's chain rule (spellcast.CHAIN_EXTRA)
 MAX_DEPTH = 2
-CRIT_MULTIPLIER = 1.5
 DASH_SPEED = 4.0            # [I] a teleport-to-target spell dashes at 4 x run speed
 MELEE_RANGE = 6.0
 E_REMOVE_AURA, E_HEAL_PCT = 12, 26      # [C data] effect labels Dispel Spell Aura / heal % of max HP
@@ -75,11 +74,7 @@ def amount(bot, spell, e, rng=random, ticks=1):
     from .spellcast import power_bonus
     a = bot.stats['attributes']
     if e.aura == 0 and e.type in spl.WEAPON_EFFECTS:
-        lo, hi = {spl.E_OFF_WEAPON: (hs.OH_MIN, hs.OH_MAX), spl.E_RANGED_WEAPON: (hs.RANGED_MIN, hs.RANGED_MAX)}.get(
-            e.type, (hs.MH_MIN, hs.MH_MAX))
-        if not a[hi]:
-            lo, hi = hs.MH_MIN, hs.MH_MAX
-        value = rng.randint(min(a[lo], a[hi]), max(a[lo], a[hi])) * (e.misc or 100) / 100 + e.base
+        value = weapon_damage(e, a, rng)                     # roll + AP, as the hero's
     elif e.aura == 0 and e.type == spl.E_AP_DAMAGE:
         value = a[hs.ATTACK_POWER] * e.base / 100
     elif e.aura == 0 and e.type == brain.E_DAMAGE_BY_POWER:
@@ -157,20 +152,21 @@ def land(bot, game, spell, target, point, depth=0, rng=random):
                 crits = crits or hit
                 melee = melee or e.type in spl.WEAPON_EFFECTS
                 ranged = ranged or e.type == spl.E_RANGED_WEAPON
-                value = amount(bot, spell, e, rng) * (CRIT_MULTIPLIER if hit else 1)
+                value = amount(bot, spell, e, rng) * (crit_multiplier(e) if hit else 1)
                 if physical(e):
                     value = armor_cut(game.creatures.get(unit), value, bot.level)
                 game.hit(spell.id, unit, max(1, round(value)), wire.DAMAGE_CRIT if hit else wire.DAMAGE_HIT,
                          attacker=bot.guid)
                 if e.type in spl.WEAPON_EFFECTS:
-                    bot.set_mana(bot.mana + power.on_swing(bot.klass), send=False)    # warriors: morale
+                    gain = power.on_swing(bot.klass, round(value), bot.level, bot.stats['attributes'][hs.MH_SPEED], hit)
+                    bot.set_mana(bot.mana + gain, send=False)        # warriors: morale
                 if e.type in spl.WEAPON_EFFECTS:
                     enchant_proc(bot, game, unit, rng)
         elif e.type == spl.E_HEAL:
             for p in friends(bot, e, spell, target, point, radius):
                 hit = crit(bot, spell, e, rng)
                 crits = crits or hit
-                bot.heal_unit(game, spell, p[0], max(1, round(amount(bot, spell, e, rng) * (CRIT_MULTIPLIER if hit else 1))))
+                bot.heal_unit(game, spell, p[0], max(1, round(amount(bot, spell, e, rng) * (SPELL_CRIT if hit else 1))))
         elif e.type == spl.E_POWER and friendly:
             for p in friends(bot, e, spell, target, point, radius):
                 restore(bot, p, e.base)

@@ -135,6 +135,36 @@ def physical(effect):
     return effect.school == 0 or effect.type in sp.WEAPON_EFFECTS
 
 
+PHYSICAL_CRIT, SPELL_CRIT = 2.0, 1.5     # [I, WoW] melee / ranged / weapon crits double, spells x1.5
+
+
+def crit_multiplier(effect=None):
+    """A crit's multiplier: weapon and physical hits (swings: effect None) x2, magic x1.5."""
+    return PHYSICAL_CRIT if effect is None or physical(effect) else SPELL_CRIT
+
+
+def weapon_damage(effect, attributes, rng):
+    """A weapon skill's hit (Rapid Shot, Snipe, Swift Strike...: effect types sp.WEAPON_EFFECTS):
+    the weapon's roll x the effect's weapon % (misc, 100 when 0) + its flat base + attack power /
+    14 x the weapon's speed, as an auto attack swing (autoattack.py) [I, WoW's weapon damage]. The
+    ranged weapon uses ranged attack power, the off hand half the main hand's. No ranged or off-hand
+    weapon: the main hand. Before 2026-10-29 attack power was left out (a level-70 ranger's Rapid
+    Shot hit for its bow roll + 224)."""
+    from . import hero_stats as hs
+    from . import spells as sp
+    a = attributes
+    if a is None:
+        return effect.base + rng.randint(1, 2)
+    if effect.type == sp.E_RANGED_WEAPON and a[hs.RANGED_MAX]:
+        lo, hi, speed, ap_dps = a[hs.RANGED_MIN], a[hs.RANGED_MAX], a[hs.RANGED_SPEED], a[hs.RANGED_AP_DPS]
+    elif effect.type == sp.E_OFF_WEAPON and a[hs.OH_MAX]:
+        lo, hi, speed, ap_dps = a[hs.OH_MIN], a[hs.OH_MAX], a[hs.OH_SPEED], a[hs.AP_DPS] / 2
+    else:
+        lo, hi, speed, ap_dps = a[hs.MH_MIN], a[hs.MH_MAX], a[hs.MH_SPEED], a[hs.AP_DPS]
+    roll = rng.randint(int(min(lo, hi)), int(max(lo, hi))) if hi else 1
+    return (roll + ap_dps * (speed or 2000) / 1000) * (effect.misc or 100) / 100 + effect.base
+
+
 def hasted(ms, spell, attributes):
     """A cast time (or swing) after haste: the client's tip "Haste Level and Spell Haste Level can
     increase your attack and casting speeds" [C data: loading tip]. Weapon skills and swings
@@ -523,15 +553,18 @@ class CreatureAI:
         caster = getattr(self.g, 'caster', None)
         if caster is not None and result in AVOIDED:
             caster.proc(AVOIDED[result], target=guid)        # Warpath, Riposte (procs.py)
+            from . import power
+            caster.gain_power(power.on_avoid(self.s.selected_row['class'] if self.s.selected_row else 0))
         if amount == 0:
             return
         self.s.gm.set_fields({ch.F_HP: before - amount})
         if before - amount <= 0:
             self.hero_died(guid)
         elif caster is not None:
-            from . import power
+            from . import power                            # morale up, vigor down (power.py)
             klass = self.s.selected_row['class'] if self.s.selected_row else 0
-            caster.gain_power(power.on_hit_taken(klass))           # warriors: morale
+            level = self.s.hero_fields.get(ch.F_LEVEL, 1)
+            caster.set_power(power.after_hit_taken(klass, self.s.hero_fields.get(ch.F_RESOURCE, 0), amount, level))
             caster.hurt(guid, amount, 'melee')
 
     def hero_died(self, killer=0):

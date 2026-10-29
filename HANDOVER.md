@@ -2,7 +2,7 @@
 
 Updated on every merge into main (see CLAUDE.md). Newest state first; keep it short.
 
-Last update: 2026-10-29, ranged auto attack (owner: auto attack sometimes animates melee instead of the bow): the server picks the weapon by distance (melee within 3.5 m with a main hand, else a shot at 4-25 m, Auto Shoot's range) and tells the client which: 0x013C Unit::StartRangeAttack(visual 81 "BOW ARROW EFFECT", 15 for wands) for the ranged stance, 0x013F Unit::RangeAttackLaunch per shot (missile at Auto Shoot's speed 10, the hit lands on arrival), 0x013B only for melee (before, every hero got 0x013B, so a bow animated a melee swing). Facts cross-checked with the ubiquitous-server docs (range 25, visual 81); no code taken.
+Last update: 2026-10-29, skills, power and numbers checked against a live session (owner: ranger skills and cast times off, numbers too low): the global cooldown now runs from the press alongside the cast (it started when the cast ended, so every cast took 1 s longer and the next skill was refused "casting"); weapon skills add attack power / 14 x weapon speed (Rapid Shot 465 -> ~680, Snipe 1450 -> ~1890 for NoTo) and ranged attack power counts gear "+Attack Power"; physical and weapon crits double (spells x1.5). Power and out-of-combat health follow the live readings (ubiquitous-server docs/POWER_READINGS.md, facts only): vigor +10/s and -0.667 x damage / level per hit taken (floor 20), morale rests at 20, drifts 2/s out of combat, gains from hits taken / landed / avoided; mana ticks every 8 s from Wisdom (mage / monk formulas), halved in combat; health every 8 s out of combat from Stamina.
 
 Earlier changes, newest first: `docs/CHANGELOG.md`. Open work: `docs/TODO.md`.
 

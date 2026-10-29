@@ -180,7 +180,7 @@ class PartyTests(World):
         self.assertEqual((leader, method, quality), (self.a.guid, 0, 3))
         self.assertEqual([m[:2] for m in members], [(self.b.guid, "Bob")])
         self.assertEqual([m[:2] for m in theirs[3]], [(self.a.guid, "Ann")])
-        self.assertEqual(theirs[3][0][2:], (self.session(self.a).map_id, 0, 1, 100, 100, 1))
+        self.assertEqual(theirs[3][0][2:], (self.session(self.a).map_id, 0, 1, 100, 20, 1))   # morale starts at 20
 
     async def test_decline_and_errors(self):
         self.a.invite("bob")

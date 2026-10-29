@@ -198,12 +198,12 @@ class SpellFlowTests(unittest.IsolatedAsyncioTestCase):
         self.send(0x247, struct.pack('<IQ', STRIKE, wolf))
         frames = await self.frames()
         ops = [op for op, _ in frames]
-        self.assertEqual(ops[:4], [0x24a, 0x24b, 0x24f, 0x24f])
+        self.assertEqual(ops[:4], [0x24a, 0x24f, 0x24b, 0x24f])        # start, GCD from the press, go, cooldown
         go = dict(frames)[0x24b]
         self.assertEqual(go[-10:], b'\1' + struct.pack('<Q', wolf) + b'\0')       # one hit, no misses
         cooldowns = [b for op, b in frames if op == 0x24f]
-        self.assertEqual(cooldowns, [wire.build_spell_cooldown(wire.CD_SPELL, STRIKE, 6000),
-                                     wire.build_spell_cooldown(wire.CD_GLOBAL, 0, 1000)])
+        self.assertEqual(cooldowns, [wire.build_spell_cooldown(wire.CD_GLOBAL, 0, 1000),
+                                     wire.build_spell_cooldown(wire.CD_SPELL, STRIKE, 6000)])
         log = [b for op, b in frames if op == 0x256]
         dealt = first_hit = struct.unpack('<QQIiiQ', log[0])[4]
         # 10 from the spell + the hero's spell power x 1.5 s / 3.5 s (spellcast.power_bonus)

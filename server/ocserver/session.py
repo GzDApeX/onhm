@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from . import (auction, channels, dungeon_mode, gm, groups, guilds, hero_stats, instances, loot, mail, menu_replies,
-               npcs, progression, quests, server_tables, services, social, talents, titles, travel)
+               npcs, power, progression, quests, server_tables, services, social, talents, titles, travel)
 from .protocol import chat, character, spell, world, messages as msg
 from .protocol.framing import FrameDecoder, encode_s2c
 from .protocol.opcodes import c2s_name, s2c_name
@@ -392,7 +392,8 @@ class WorldSession:
                       character.F_XP: progression.clamp_xp(r["level"], r["xp"], self.level_cap),
                       character.F_REQUIRED_XP: progression.required_xp(r["level"], self.level_cap),
                       character.F_HP: stats["max_hp"], character.F_MAX_HP: stats["max_hp"],
-                      character.F_RESOURCE: stats["max_resource"],
+                      # morale enters at its rest value 20, the other bars full (power.py)
+                      character.F_RESOURCE: power.start_value(r["class"], stats["max_resource"]),
                       character.F_MAX_RESOURCE: stats["max_resource"],
                       # [I] typical walk/run speeds; 0 means the hero cannot move.
                       character.F_WALK_SPEED: character.f32_bits(self.cfg.walk_speed),
