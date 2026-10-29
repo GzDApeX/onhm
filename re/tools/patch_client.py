@@ -17,7 +17,7 @@ Not handled here: the OpenSSL-pinned anchor (embedded PEM at vaddr 0x100f892d6).
 NOT needed for login -- the /auth/login leg uses NSURLSession default trust and is
 re-keyed to http://localhost, and the world leg is plain TCP. The anchor only guards
 the legacy /ope/* web API over TLS; re-key that PEM separately if you ever need it
-(see FINDINGS.md / PATCHING.md).
+(see docs/FINDINGS.md / docs/PATCHING.md).
 
 Usage:
     python3 -I re/tools/patch_client.py <in_binary> <patch_spec.json> <out_binary>

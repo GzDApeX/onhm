@@ -22,7 +22,6 @@ import logging
 import struct
 from pathlib import Path
 
-from .protocol import character as ch
 from .protocol.item import BAG_START, BAG_END, build_item_swap_slot
 
 log = logging.getLogger(__name__)

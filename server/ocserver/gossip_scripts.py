@@ -18,7 +18,6 @@ its name (game_data.gossip_script) [I data]:
 """
 import logging
 import math
-import time
 
 from .protocol import quest as qproto
 
@@ -127,5 +126,3 @@ def summon(session, npc, qid):
     return bool(targets)
 
 
-def hidden_until(npcs, guid):
-    return npcs.hidden.get(guid, 0) > time.monotonic()

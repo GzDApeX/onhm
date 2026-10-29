@@ -37,7 +37,6 @@ from . import hero_stats as hs
 from . import spells as sp
 from .talents import points_for_level
 
-ROLES = ('tank', 'healer', 'dps')
 ROLE_OF_CLASS = {1: 'tank', 2: 'dps', 3: 'dps', 4: 'healer'}
 A_MOD_ATTR, A_MOD_ATTR_PCT, A_CONVERT = 4, 14, 30
 A_RESIST, A_PROC, A_MOVE_PROC = 42, 15, 39

@@ -1,3 +1,5 @@
+"""The world server: the asyncio TCP listener that gives every client connection a WorldSession
+(session.py), plus the server-wide state the sessions share (game data, item catalog)."""
 import asyncio
 import logging
 import json

@@ -27,12 +27,10 @@ lands the spells). One decision per combat step, first match wins [I]:
 Interrupts and dodging run before all of this (creature_spells.bot_react).
 """
 import math
-import time
 
 from . import bot_brain as brain
 from . import bot_spells as bs
 from . import spells as spl
-from .protocol import character as ch
 
 CRITICAL, LOW, MEDIUM, ALMOST_FULL = 0.25, 0.45, 0.65, 0.85   # mod-playerbots numbers (bots.py)
 SAVE_HP, TANK_SAVE_HP = 0.35, 0.5       # [I] a hit bot under this uses its defensive cooldowns

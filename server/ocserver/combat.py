@@ -269,7 +269,6 @@ class CreatureAI:
 
     # -- threat -------------------------------------------------------------------------
     def bots(self):
-        from .bots import Bots
         bots = getattr(self.s.server, 'bots', None)
         return {b.guid: b for b in bots.mine(self.s)} if bots is not None else {}
 

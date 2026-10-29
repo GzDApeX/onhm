@@ -24,26 +24,26 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - Payload: 0x0018 first, empty. Then 0x0004: str16 account, str16 token, u32 protocol 0x79, str16 MD5 of the MAC address, str16 checksum of it (key "cccccccccc"), str16 session string (this+0x678), str16 GLLive server version, u8 cheat-enable, u32 account level, u32 (Game vfunc +0x88), u8 has-WiFi, u32 physics CRC, u32 CRC chunk index, u32 chunk CRC, u32 6 (platform), str16 IDFA, str16 IDFV.
 - Drives: Login after the TCP connect and on reconnect (ReconnectMgr).
 - Called from: CGameSession::OnConnect, ReconnectMgr::OnReConenectResp
-- See also: `protocol/messages.py`, `session.py`, `PROTOCOL.md`
+- See also: `protocol/messages.py`, `session.py`
 
 #### 0x0005 S→C LoginResp
 `CGameSession::HandleLoginResp` @0x10001dbf8 · server: sent (session.py)
 - Payload: u32 code: 0x4001 OK followed by u32 account level (client then sends 0x0033, 0x002D, 0x004B, or auto-selects with 0x0043); 0x4009 credentials invalidated; 0x4012 DlgLogin::AbortInteractiveLoginWithError; other codes: GetSafeErrorMessage warning and back to login. Detail: ../PROTOCOL.md "Login".
 - Drives: Login result.
-- See also: `protocol/messages.py`, `session.py`, `PROTOCOL.md`
+- See also: `protocol/messages.py`, `session.py`
 
 #### 0x0006 C→S SendLogout
 `CGameSession::SendLogout(unsigned long long)` @0x10001c8d0 · server: handled (visibility.py)
 - Payload: u64 account/character guid
 - Drives: Exit game / switch account (Game::ExitGameCallBack, PopupMenuOption).
 - Called from: DlgLimitedAccount::Update, Game::DoFrame, Game::ExitGameCallBack, PopupMenuOption::Update
-- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0007 S→C LogoutResp
 `CGameSession::HandleLogoutResp` @0x10001fc6c · server: sent (session.py)
 - Payload: empty
 - Drives: Game::SetLogout (back to the login screen), drops the reconnect manager; also clears arena ready and talent indicator state.
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x0009 S→C LoginQueueUpdate
 `CGameSession::HandleLoginQueueUpdate` @0x10001e484 · server: **not sent**
@@ -102,13 +102,13 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - Payload: 0x0018 first, empty. Then 0x0004: str16 account, str16 token, u32 protocol 0x79, str16 MD5 of the MAC address, str16 checksum of it (key "cccccccccc"), str16 session string (this+0x678), str16 GLLive server version, u8 cheat-enable, u32 account level, u32 (Game vfunc +0x88), u8 has-WiFi, u32 physics CRC, u32 CRC chunk index, u32 chunk CRC, u32 6 (platform), str16 IDFA, str16 IDFV.
 - Drives: Login after the TCP connect and on reconnect (ReconnectMgr).
 - Called from: CGameSession::OnConnect, ReconnectMgr::OnReConenectResp
-- See also: `protocol/messages.py`, `session.py`, `PROTOCOL.md`
+- See also: `protocol/messages.py`, `session.py`
 
 #### 0x0019 S→C HelloClient
 `CGameSession::HandleHelloClient` @0x10001da18 · server: **not sent**
 - Payload: str16 (server name/version, session+0x11918), u32 (+0x11930), u8 lotto enabled (DlgStore::s_bHasLottoFunc), u8 subscription enabled (s_bHasSubscriFunc)
 - Drives: Hello after connect: store feature switches, reconnect OK (ReconnectMgr::SetGameServerOk).
-- See also: `protocol/messages.py`, `PROTOCOL.md`
+- See also: `protocol/messages.py`
 
 #### 0x001B S→C MacChecksum
 `CGameSession::HandleMacChecksum` @0x100029244 · server: **not sent**
@@ -232,33 +232,33 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 `CGameSession::HandleLoginResp(INetPacket&)` @0x10001dbf8 · server: handled (visibility.py)
 - Payload: 0x0043 SelectCharacter (u64 guid) sent automatically after a successful login response.
 - Called from: (auto-select after S2C 0x0005)
-- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0043 C→S SendSelectCharacter
 `CGameSession::SendSelectCharacter(unsigned long long)` @0x10001cac0 · server: handled (visibility.py)
 - Payload: u64 character guid
 - Drives: Character select "Enter"; also sent by HandleLoginResp to auto-select. Only while __canPlay.
 - Called from: DlgCreatePlayer::NetCheckCallback, ReconnectMgr::DoReConnect, ReconnectMgr::Update
-- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0044 S→C CharacterLoginResp
 `CGameSession::HandleCharacterLoginResp` @0x10001e728 · server: sent (session.py)
 - Payload: [C shape] u32, u64, u32, u32, u32, str16, u64, str16, u32, u32, u32, str16 (map server host/port and token). Detail: ../PROTOCOL.md "0x0043 SelectCharacter".
 - Drives: Character login: connect to the map server and load the world.
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x0045 C→S SendLogoutCharacter
 `CGameSession::SendLogoutCharacter(unsigned long long)` @0x10001c9bc · server: handled (visibility.py)
 - Payload: u64 character guid
 - Drives: Back to character select (also clears the arena ready state first).
 - Called from: ChangeOutward::ShowReloginMsg, PopupMenuOption::Update
-- See also: `session.py`, `visibility.py`, `PROTOCOL.md`
+- See also: `session.py`, `visibility.py`
 
 #### 0x0046 S→C CharacterLogoutResp
 `CGameSession::HandleCharacterLogoutResp` @0x10001fc18 · server: sent (session.py)
 - Payload: empty
 - Drives: Back to character select (Game::SetLogoutCharacter when a logout is pending).
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x0047 C→S SendCreateCharacter
 `CGameSession::SendCreateCharacter(char const*, unsigned char, unsigned char, unsigned short, unsigned char, unsigned char, unsigned char, unsigned char, unsigned char)` @0x10001cd60 · server: handled (session.py)
@@ -266,56 +266,55 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 - Drives: DlgInputName "Create".
 - Called from: CGameSession::HandleLoginResp, DlgInputName::RequestCreate
 - Note: The server's parser: protocol/character.py.
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x0048 S→C CharacterCreate
 `CGameSession::HandleCharacterCreate` @0x10001fcb8 · server: sent (session.py)
 - Payload: u32 code (server sends 0x4001 for success)
 - Drives: Create character result (DlgCreatePlayer).
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x0049 C→S SendDeleteCharacter
 `CGameSession::SendDeleteCharacter(unsigned long long, char const*)` @0x10001d180 · server: handled (session.py)
 - Payload: u64 character guid, str16 typed confirmation (only sent when the guid's high word is 0x20a and the text is non-empty)
 - Drives: DlgCreatePlayer delete confirmation box.
 - Called from: DlgCreatePlayer::MessageBoxCallbackP0, DlgCreatePlayer::MsgBoxCallbackDelete
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x004A S→C CharacterDelete
 `CGameSession::HandleCharacterDelete` @0x10001fd60 · server: **not sent**
 - Payload: u32 code, i32 count: code 0x5002 with count > 0 = deleted (refreshes the character list); otherwise re-enables play
 - Drives: Delete character result.
-- See also: `PROTOCOL.md`
 
 #### 0x004B C→S SendReqListCharacter
 `CGameSession::SendReqListCharacter()` @0x10001cbbc · server: handled (session.py)
 - Payload: empty
 - Drives: Character list refresh; starts a 30 s UIWait (DlgCreatePlayer::CallbackRequestCharacterListOutTime).
 - Called from: CGameSession::HandleLoginResp, CGameSession::HandleWorldCharacterList, CGameSession::RefreshCharacterList, DlgCreatePlayer::ChangeCharacterNameResult, DlgCreatePlayer::ChangeServerChangeNameResult, DlgCreatePlayer::RefreshCharacterList, Game::_HandlerLogoutCharacter
-- See also: `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x004C S→C CharacterListResp
 `CGameSession::HandleCharacterListResp` @0x10001e504 · server: sent (session.py)
 - Payload: u32 n, n x { u64 guid, Player::LoadFromCharacterListPacket body }, then (client flag) u32 f, if f: u64 guid. Detail: ../PROTOCOL.md "0x004C CharacterListResp".
 - Drives: Character select list.
-- See also: `protocol/messages.py`, `session.py`, `PROTOCOL.md`
+- See also: `session.py`
 
 #### 0x004D S→C CharacterLoadMap
 `CGameSession::HandleCharacterLoadMap` @0x10001f734 · server: sent (instances.py, mounts.py, session.py, visibility.py)
 - Payload: from the server code (`protocol/world.py`): 0x004D CharacterLoadMap [C shape]: u64 (client skips it; [U] guid), u16 map, f32 x,y,z. map_id must be a row of tables/map_info.tbl or the client's MapInfo lookup fails silently.
-- See also: `instances.py`, `mounts.py`, `protocol/world.py`, `session.py`, `visibility.py`, `PROTOCOL.md`, `docs/GAMEPLAY.md`
+- See also: `instances.py`, `mounts.py`, `protocol/world.py`, `session.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x004E C→S SendLoadMapFinish
 `CGameSession::SendLoadMapFinish()` @0x10001d41c · server: handled (visibility.py)
 - Payload: u16 map load id (Game+0x160, low 16 bits)
 - Drives: Sent when the map has loaded (GS_GamePlay::UpdateLoad, HandleCharacterLoadMap).
 - Called from: GS_GamePlay::UpdateLoad
-- See also: `achievements.py`, `festivals.py`, `instances.py`, `session.py`, `talent_presets.py`, `visibility.py`, `PROTOCOL.md`, `docs/GAMEPLAY.md`
+- See also: `achievements.py`, `festivals.py`, `instances.py`, `session.py`, `talent_presets.py`, `visibility.py`, `docs/GAMEPLAY.md`
 
 #### 0x004F S→C CharacterEnterMapResp
 `CGameSession::HandleCharacterEnterMapResp` @0x10001f21c · server: sent (session.py)
 - Payload: from the server code (`protocol/world.py`): 0x004F CharacterEnterMapResp [C shape]: u64 guid, u32 map (compared to the loaded map), f32 x, f32 y, f32 z (authority relocation position).
-- See also: `protocol/world.py`, `session.py`, `PROTOCOL.md`
+- See also: `protocol/world.py`, `session.py`
 
 #### 0x0050 S→C CharacterLeaveMapResp
 `CGameSession::HandleCharacterLeaveMapResp` @0x10001fb78 · server: sent (instances.py)
@@ -353,7 +352,7 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 #### 0x0056 S→C PlayerFirstPushToWorld
 `CGameSession::HandlePlayerFirstPushToWorld` @0x100020f88 · server: sent (session.py)
 - Payload: from the server code (`protocol/world.py`): 0x0056 PlayerFirstPushToWorld [C shape]: u8. [U] meaning (server sends 1).
-- See also: `dungeon_mode.py`, `protocol/world.py`, `session.py`, `PROTOCOL.md`
+- See also: `dungeon_mode.py`, `protocol/world.py`, `session.py`
 
 #### 0x0057 C→S SendCharacterPaymentRename
 `CGameSession::SendCharacterPaymentRename(unsigned long long, char const*)` @0x10001d888 · server: handled (services.py)
@@ -539,7 +538,7 @@ Coverage: 197 C→S send paths (184 handled by the server), 307 S→C handlers
 #### 0x013E S→C ObjectCombat
 `CGameSession::HandleObjectCombat` @0x100024ab8 · server: sent (protocol/combat.py)
 - Payload: from the server code (`protocol/combat.py`): 0x013e u64 unit, u64 attacker, u64 victim, u64 source, u32 result, u32 amount, u32 [U] (CombatLog +0x24), i32 [U]. Plays the attacker's swing (custom state 0x1000, 0x2000 for result 5 = crit) toward the victim and queues a CombatLog that CombatLogMgr::Update @0x10010201c draws over the victim 250 ms later. Only queued when the hero is the attacker, victim or source. Unit::DisplayCombatLog @0x10014f0a4 always draws when the victim is the hero. With the last i32 < 1 and result != -1 the attacker also enters state 0xa8 [U].
-- See also: `autoattack.py`, `gameplay.py`, `protocol/combat.py`, `session.py`, `docs/GAMEPLAY.md`, `docs/GAMEPLAY.md`
+- See also: `autoattack.py`, `gameplay.py`, `protocol/combat.py`, `session.py`, `docs/GAMEPLAY.md`
 
 #### 0x013F S→C ObjectCombat
 `CGameSession::HandleObjectCombat` @0x100024ab8 · server: **not sent**

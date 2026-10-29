@@ -212,9 +212,6 @@ class SpellBook:
                 known.add(got[-1])
         return known
 
-    def line_of(self, spell_id):
-        spell = self.get(spell_id)
-        return self.by_line.get(spell.line) if spell else None
 
     def same_name_in_kit(self, spell_id, kit):
         """Map an older-kit id (5000 series, same English name, e.g. saved bars) to the kit

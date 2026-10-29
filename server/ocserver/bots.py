@@ -1,5 +1,4 @@
-"""Party bots: server-controlled players that join the hero's group, follow and (combat, next
-step) fight beside them. Design ideas from AzerothCore's mod-playerbots (via 0xVe1L/the-lab:
+"""Party bots: server-controlled players that join the hero's group, follow and fight beside them. Design ideas from AzerothCore's mod-playerbots (via 0xVe1L/the-lab:
 pick a slot by role -> class -> level, bots are teleported to their master) and BloogBot (one
 combat routine per class on a shared core); no code is taken from either.
 
@@ -67,8 +66,8 @@ from . import navmesh, procs
 from . import spells as spl
 from .protocol import character as ch, world
 from .protocol import item as it
-from .protocol.combat import (MAX_PATH_POINTS, MELEE_RESULT, UNIT_DEAD, build_creature_move, build_melee_result,
-                              build_player_revive, build_unit_dead)
+from .protocol.combat import (MAX_PATH_POINTS, MELEE_RESULT, UNIT_DEAD, build_melee_result, build_player_revive,
+                              build_unit_dead)
 from .protocol import spell as sp
 from .protocol import team as tp
 
@@ -562,14 +561,6 @@ class Bot(gr.Member):
             if mob.get('ai') == 'chase':
                 game.combat.add_threat(guid, self.guid, amount * HEAL_THREAT)
 
-    def try_heal(self, now, idle=False):
-        """Healer: the heal part of the priority brain (bot_rotation.heal)."""
-        game = self.game()
-        return game is not None and bot_rotation.heal(self, game, now, idle)
-
-    def try_attack(self, game, now):
-        """The attack part of the priority brain (bot_rotation.attack)."""
-        return bot_rotation.attack(self, game, now)
 
     # -- buffs, talents and spell effects (bot_spells.py, bot_talents.py) ----------------
     role = 'dps'

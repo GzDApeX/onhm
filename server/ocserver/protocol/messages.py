@@ -83,16 +83,6 @@ def build_login_resp(code: int, account_level: int = 0) -> bytes:
     return w.bytes()
 
 
-def build_character_list_empty() -> bytes:
-    """S2C 0x004C, CGameSession::HandleCharacterListResp @ 0x10001e504.
-
-    u32 count; count x (u64 guid + Player::LoadFromCharacterListPacket blob [layout TODO]);
-    then, only when a client global flag is set, u32 rename_flag (+ u64 guid if non-zero).
-    The trailing u32 0 is always sent: if the flag is clear the client ignores it,
-    and if it is set a missing value would leave a stale register in the check.
-    """
-    return PacketWriter().u32(0).u32(0).bytes()
-
 
 def build_hello_client(session_str: str, value: int, b1: int = 0, b2: int = 0) -> bytes:
     """S2C 0x0019, CGameSession::HandleHelloClient @ 0x10001da18.

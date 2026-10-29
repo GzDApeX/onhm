@@ -55,7 +55,6 @@ class LoggingHTTPServer(ThreadingHTTPServer):
         return sock, addr
 
 # Keys of the /auth/login request body (cfstrings 0x100f7aec0/ee0/f00/f20). [C]
-LOGIN_REQUEST_KEYS = ("username", "password", "device_id", "language")
 
 
 class AuthService:

@@ -13,7 +13,7 @@ import time
 from .item_service import delete_bag_item
 from .protocol import character as ch
 from .protocol import mail as mp
-from .protocol.item import BAG_START, BAG_END, build_inventory_init, build_item_object_create
+from .protocol.item import BAG_START, BAG_END, build_item_object_create
 
 log = logging.getLogger("ocserver.mail")
 

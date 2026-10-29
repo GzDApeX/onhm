@@ -31,7 +31,7 @@ import time
 from . import spells as sp
 from . import hero_buffs, power, procs
 from .combat import HERO_MELEE_REACH, armor_cut, physical
-from .protocol import character as ch, spell as wire, world
+from .protocol import character as ch, spell as wire
 
 log = logging.getLogger(__name__)
 

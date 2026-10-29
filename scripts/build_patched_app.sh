@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build a re-keyed ONHMClient.app for LOCAL play, from an extracted copy.
-# Never touches the original .ipa. Output is UNSIGNED; you sign it yourself (see PATCHING.md).
+# Never touches the original .ipa. Output is UNSIGNED; you sign it yourself (see docs/PATCHING.md).
 #
 # Usage:
 #   scripts/build_patched_app.sh <path-to-extracted-Payload-dir> [world_host]
@@ -24,5 +24,5 @@ mv "$BIN.patched" "$BIN"
 chmod +x "$BIN"
 echo
 echo "Re-keyed $BIN (world host $HOST, auth $AUTH_URL, local policy key)."
-echo "Next: code-sign the .app and package/install it yourself (PATCHING.md)."
+echo "Next: code-sign the .app and package/install it yourself (docs/PATCHING.md)."
 echo "The private policy key is at $KEYS/policy_ec_private.pem (used by the local auth server)."

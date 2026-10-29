@@ -1,4 +1,6 @@
-"""First local skills/creatures prototype. Wire shapes are cited in protocol modules.
+"""The hero's world: creatures around the hero (spawns, respawns, refresh), hits and heals, kills,
+XP and corpses; it owns the per-hero combat, spellcast, quest and NPC objects. Wire shapes are cited
+in the protocol modules.
 
 [I server policies] starter spell selection, simplified damage/healing, range,
 cast timing from spell_new col16, nearby English-name wildlife selection

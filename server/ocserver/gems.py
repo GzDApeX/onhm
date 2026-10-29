@@ -42,8 +42,6 @@ log = logging.getLogger("ocserver.gems")
 
 LOCKED, OPEN = 1, 0
 DRILLING_CONE, REMOVAL_PLIERS = 10078, 10079
-UNLOCK_COST = ((1_500_000, None), (1, DRILLING_CONE), (3, DRILLING_CONE))   # (amount, item or money)
-REMOVE_COST = (1, 3, 5, 10, 20, 0, 30)
 COMBINE_RATE = (80, 40, 40, 1)
 GEM_CLASS = 3
 OK_UNLOCK, OK_EMBED, OK_REMOVE, OK_COMBINE, FAIL_COMBINE = 1, 4, 10, 0, 1

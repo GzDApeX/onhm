@@ -33,7 +33,6 @@ effects into single-target damage, area damage, single heal and group heal. Stre
 average immediate value of the spell's damage/heal effects per second of cast (+1 s), the same
 numbers the hero's spells use.
 """
-import statistics
 import zlib
 
 from . import spells as sp

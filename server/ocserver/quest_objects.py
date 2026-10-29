@@ -67,9 +67,6 @@ def object_spell(server, quest, obj, i):
     return int(quest.get('object_spells', {}).get(str(i)) or (load_objects(server).get(obj) or {}).get('spell') or 0)
 
 
-def is_object_guid(guid):
-    return guid >> 32 == so.GUID_HIGH and GUID_BASE < guid & 0xffffffff < GUID_BASE * 2
-
 
 class QuestObjects:
     def __init__(self, gameplay, rng=random):

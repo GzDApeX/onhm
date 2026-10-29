@@ -12,7 +12,7 @@ you control. The original `.ipa` is never modified.
 | Whitelist entry 0 world host | `18.167.142.163` | `127.0.0.1` (or LAN IP) | **Yes** (0xc9187b) |
 | World port | `7011` (u64 in table) | unchanged — server uses 7011 | n/a |
 | Policy public key | shipped P-256 SPKI | your P-256 SPKI | **Yes** (0xc91d36) |
-| **Pinned TLS anchor** | embedded anchor cert(s) | your local CA | **NOT located yet** — see ISSUES.md #1 |
+| **Pinned TLS anchor** | embedded anchor cert(s) | your local CA | **NOT located yet** — see docs/history/ISSUES_2026-10-17.md #1 |
 
 All text patches are in place (replacement ≤ original, NUL-terminated), so the binary size and all
 offsets are unchanged.

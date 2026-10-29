@@ -1,3 +1,5 @@
+"""Server configuration: a dataclass of every setting with its default, loaded from a JSON file
+(server/config.json, config.windows.json on the PC). Unknown keys are kept in `extra`."""
 import json
 from dataclasses import dataclass, field, fields
 from pathlib import Path

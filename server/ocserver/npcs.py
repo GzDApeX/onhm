@@ -32,7 +32,7 @@ from pathlib import Path
 from .protocol import character as ch
 from .protocol import npc as proto
 from .protocol.creature import build_creature_create
-from .protocol.item import build_inventory_init, build_item_object_create, build_object_remove
+from .protocol.item import build_item_object_create, build_object_remove
 
 log = logging.getLogger(__name__)
 

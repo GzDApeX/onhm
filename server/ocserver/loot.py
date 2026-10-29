@@ -33,7 +33,7 @@ from .protocol import character as ch
 from .protocol import combat as wire
 from .protocol import loot as proto
 from .protocol import personal_loot as personal_proto
-from .protocol.item import build_inventory_init, build_item_object_create, build_object_remove
+from .protocol.item import build_item_object_create, build_object_remove
 
 log = logging.getLogger(__name__)
 

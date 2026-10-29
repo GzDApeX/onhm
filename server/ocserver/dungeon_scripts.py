@@ -41,7 +41,7 @@ import logging
 import math
 import random
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from . import combat
 from . import spells as sp
@@ -55,7 +55,6 @@ YELL, SAY = 1, 0
 LEGEND_MAPS = {16}
 OBJECT_GUID_BASE = 0x300000             # [I] script objects: above quest_objects' 0x200000 range                     # Swamp Eye Legend: its own map, always legend
 EVENT_SPAWN_BASE = 0x7E000000          # synthetic spawn ids for event creatures [I]
-ADD_LEASH = 60.0
 DOT_PERIOD = 2.0
 WALK_SPEED = 3.0
 ESCORT_SPEED = 2.5

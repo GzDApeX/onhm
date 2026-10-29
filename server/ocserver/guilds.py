@@ -164,9 +164,6 @@ class Guilds:
     def session_of(self, db_guid):
         return next((o for o in self.online() if o.selected_guid == db_guid), None)
 
-    def session_named(self, name):
-        name = name.lower()
-        return next((o for o in self.online() if o.selected_row["name"].lower() == name), None)
 
     def online_members(self, store, guild_id):
         guids = {r["character_guid"] for r in store.members(guild_id)}

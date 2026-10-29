@@ -59,8 +59,6 @@ from .protocol.packet import PacketReader, PacketWriter
 log = logging.getLogger("ocserver.economy")
 
 HERO_EMBLEM = 10946
-EMBLEM_SOURCES = (10948, 10949, 517056, 517057)   # packages/chests of Hero Emblems
-NICK_ENTRY = 0xA34
 NKP1, NKP_VERSION = 0x4E4B5031, 3
 RUNES = 5                     # [C] currency type the client draws as runes
 CHARACTER_SLOTS = 5           # every slot unlocked (authserver.py getconsumedinfo says 5 too)

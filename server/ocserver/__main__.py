@@ -1,3 +1,5 @@
+"""Entry point: `python3 -m ocserver --config server/config.json` starts the world server, the
+HTTP auth endpoint and the admin pages (scripts/run_server.sh, the PC's scheduled task)."""
 import argparse
 import asyncio
 import logging

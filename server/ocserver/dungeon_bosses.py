@@ -10,8 +10,8 @@ positions without a spawn row are this server's choices [I].
 """
 import math
 
-from .dungeon_scripts import (Ability as A, Boss, Dungeon, Obj, Phase, YELL, SAY, adds, make_hostile, mod,
-                              notice, scripts_of, unmod, use, yell)
+from .dungeon_scripts import (Ability as A, Boss, Dungeon, Obj, Phase, SAY, adds, mod, notice, scripts_of, unmod,
+                              use, yell)
 
 NOT_LEGEND = 'You are not in Legend Mode.'          # String_Script 419
 
@@ -1637,7 +1637,6 @@ KHALIN = Dungeon((34,), (PRINCE_BOSS, USNEMOR_BOSS, JAMNYSAE_BOSS, GALAND_BOSS, 
 # ================================================================================================
 # The Field Trials (map 31): one class trial per mentor
 # ================================================================================================
-ARENA_CENTRE = (-860.0, 85.0, 35.0)
 WIZARD, CORRUPTOR = 4441, 4461
 # The Ghost King's trials open with the amulets (items 10213-10219 and their 1-day copies) whose
 # use spells are "open door <class>" 12013-12019 [C data]; each trial is behind the outer door

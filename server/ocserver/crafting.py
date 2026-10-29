@@ -32,7 +32,7 @@ import logging
 
 from .item_service import delete_bag_item
 from .protocol import character as ch, spell
-from .protocol.item import BAG_END, BAG_START, build_inventory_init, build_item_object_create
+from .protocol.item import BAG_END, BAG_START, build_item_object_create
 from .quests import F_PROFESSION_SKILL, load_quest_data
 
 log = logging.getLogger(__name__)

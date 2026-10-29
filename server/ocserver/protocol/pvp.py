@@ -158,9 +158,6 @@ def build_duel_accepted(accepter: int, flag) -> bytes:
     return PacketWriter().u64(accepter).f32(flag[0]).f32(flag[2]).bytes()
 
 
-def build_duel_defeated(winner: int, loser: int) -> bytes:
-    return PacketWriter().u64(winner).u64(loser).bytes()
-
 
 def build_duel_defeated_names(winner: str, loser: str) -> bytes:
     return PacketWriter().str16(winner).str16(loser).bytes()

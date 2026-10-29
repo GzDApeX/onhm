@@ -1,7 +1,7 @@
 """World-entry sequence: select -> CharacterLoginResp + LoadMap; LoadMapFinish -> EnterMapResp + FirstPush.
 
 Shapes are reversed from the client (PROTOCOL.md §4); these tests pin the server's wire output
-to those shapes. They do NOT prove the real client accepts the sequence (see ISSUES.md)."""
+to those shapes. They do NOT prove the real client accepts the sequence (see docs/history/ISSUES_2026-10-17.md)."""
 import asyncio
 import tempfile
 import unittest

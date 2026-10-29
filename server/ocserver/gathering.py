@@ -32,7 +32,7 @@ from .crafting import GREY_RANGE, MAX_SKILL, SKILL_GAIN
 from .protocol import character as ch, spell
 from .protocol import loot as loot_proto
 from .protocol import staticobject as so
-from .protocol.item import build_inventory_init, build_item_object_create, build_object_remove
+from .protocol.item import build_item_object_create, build_object_remove
 from .quests import F_PROFESSION_SKILL
 
 log = logging.getLogger(__name__)

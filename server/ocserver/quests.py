@@ -46,7 +46,7 @@ from . import services
 from .item_service import delete_bag_item
 from .protocol import character as ch
 from .protocol import quest as proto
-from .protocol.item import build_inventory_init, build_item_object_create, BAG_END, BAG_START
+from .protocol.item import build_item_object_create, BAG_END, BAG_START
 
 log = logging.getLogger(__name__)
 
