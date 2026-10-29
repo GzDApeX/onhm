@@ -84,6 +84,9 @@ feature are in HANDOVER.md; the opcode reference is docs/PROTOCOL.md, and the pl
 6. Operations: nightly database backup on the PC (needs the owner's OK), a way to hand testing builds
    to other players (iPhone), Android dropped.
 
+## Removed
+- World bots (roaming open-world players), 2026-10-29, owner's call.
+
 ## Automated whole-game check
 `python3 scripts/smoke.py` (28 wire-level scenarios on a throwaway server, `--load N` players at
 once; all pass, 100 players at once too, 2026-10-28). Run it before each gameplay deploy.

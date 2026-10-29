@@ -77,7 +77,6 @@ SCENARIOS = [
                       'say:.dungeon leave'], [r'0x0691', r'map 25']),
     ('dungeon-queue', 1, ['say:.level 20', 'raw:0x0A07:0000000000000000', 'wait:4', 'raw:0x0A0C:01', 'wait:6'],
      [r'0x0A0A', r'0x0A0B', r'0x004D CharacterLoadMap']),
-    ('world-bots', 1, ['say:.worldbots on', 'say:.worldbots near', 'wait:15'], [r'0x0094.*player', r'0x0223']),
     ('guild', 1, ['say:.guild create Smokers', 'gmembers', 'gnotice:hello', 'say:.guild'],
      [r'AddGuild +4B result 1', r"notice 'hello'"]),
     ('titles-achievements', 1, ['say:.level 20', 'wait:4', 'titles', 'say:.title'], [r'0x0897 Achievement', r'0x089B']),
@@ -124,7 +123,7 @@ def free(port):
 def start_server(tmp, port):
     cfg = dict(bind_host='127.0.0.1', game_port=port, db_path=str(tmp / 'db.sqlite3'),
                capture_dir=str(tmp / 'captures'), auto_register=True, accept_any_token=True,
-               auth_enabled=False, admin_enabled=False, gameplay_enabled=True, world_bots_enabled=True)
+               auth_enabled=False, admin_enabled=False, gameplay_enabled=True)
     (tmp / 'config.json').write_text(json.dumps(cfg))
     log = open(tmp / 'server.log', 'w')
     proc = subprocess.Popen([sys.executable, '-m', 'ocserver', '--config', str(tmp / 'config.json')],
