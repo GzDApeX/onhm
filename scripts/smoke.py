@@ -53,6 +53,13 @@ SCENARIOS = [
      [r'0x0329', r'0x0326', r'0x0328', r'Minor Healing Potion x']),
     ('stat-buffs', 1, ['say:.stats', 'say:.spawn 3759 1', 'say:.spawn 7268 1', 'use:3759', 'wait:2', 'use:7268',
                        'wait:3', 'say:.stats'], [r'0x02B6', r'0x0099', r'HP (\d+)/\1(.|\n)*HP (?!\1/)\d+/']),
+    # gems: a legendary in the Axe of Phoenix-Killing (socket 3 takes Malachite), a second one is
+    # refused (0x11), removal is free; the old weapons land in bag slots 23/24, the gems in 25/26
+    ('gems', 1, ['say:.level 70', 'say:.spawn 9932', 'equip:9932', 'say:.spawn 9939', 'equip:9939', 'say:.spawn 10046',
+                 'raw:0x0A7A:0d0000000300000019000000', 'say:.stats', 'say:.spawn 10047', 'raw:0x0A7A:0e0000000200000019000000',
+                 'raw:0x0A7B:0d00000003000000'],
+     [r'0x0A7E EmbedItemGem +16B', r'0x0A7E EmbedItemGem +4B', r'0x0A7F RemoveItemGem +12B', r'crit 7\.4%']),
+    ('loot-box', 1, ['say:.spawn 10722', 'use:10722', 'say:.bag'], [r'You open Mysterious Heart Box']),
     ('death-release', 1, ['say:.mob 975', 'say:.mob 975', 'say:.mob 975', 'attack:@975', 'wait:40', 'release',
                           'wait:3', 'say:.gps'], [r'0x0507 UnitDead', r'0x050[2-4]']),
     # a world boss (Gelinu) loots through the client's personal-loot window (personal_loot.py)
